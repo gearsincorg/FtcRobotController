@@ -36,7 +36,7 @@ public class Path_G1A {
 
         // Add paths and other subsystem commands here
         auto.addCommands(robot.shooter.startTrackingCommand());
-        auto.addCommands(new ParallelCommandGroup(path_start(), robot.aimAndShootTransferOnlyCommand())); // Move and shoot when ready.
+        auto.addCommands(path_start(), robot.aimAndShootTransferOnlyCommand()); // Drive there and shoot when ready.
         auto.addCommands(robot.intake.intakeUntilFullCommand(2000), path_1()); // go and check on hive tilt.
         auto.addCommands(new ConditionalCommand(
             //  Hive is still up, so go get more pollen
