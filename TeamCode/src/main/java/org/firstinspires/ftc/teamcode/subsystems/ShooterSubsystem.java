@@ -233,6 +233,11 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     // == Shot table ==========================================================
+    // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).  0.96 since 2026-11-29
+    // for the new shooter wheel, which needs about 4% less speed; 1.0 = the table as calibrated.
+    // Shooter Calibration sets its RPM directly, so it (and the CSV) never sees this.
+    public static final double SHOT_RPM_SCALE = 0.96;
+
     // TODO placeholder: measure with util/ShooterCalibrationOpMode, then run tools/shotcal.py,
     // which rewrites everything between the BEGIN/END markers below (don't edit by hand there).
     // Rows sorted by distance: { distance (in), flywheel RPM, hood angle (deg), flight time (s) }
@@ -699,7 +704,7 @@ public class ShooterSubsystem extends SubsystemBase {
         }
 
         distance = dist;
-        shot = new Shot(aimX, aimY, row[1], row[2]);
+        shot = new Shot(aimX, aimY, row[1] * SHOT_RPM_SCALE, row[2]);
         turretX = tx;
         turretY = ty;
     }
