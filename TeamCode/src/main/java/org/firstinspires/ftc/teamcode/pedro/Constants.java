@@ -44,11 +44,55 @@ public class Constants {
     public static Follower create(HardwareMap h, double maxPathSpeed) {
         ForesightConfig foresight = foresightConfig();
         foresight.maxVelocityConstraint.set(maxPathSpeed);
+        OctoQuadLocalizer localizer = new OctoQuadLocalizer(h, localizerConfig());
+        setOctoQuadBusSpeed(localizer.octoQuad, OCTOQUAD_I2C_FAST);
         return new Follower(
-            new OctoQuadLocalizer(h, localizerConfig()),
+            localizer,
             new Mecanum(h, drivetrainConfig()),
             new Foresight(foresight)
         );
+    }
+
+    /**
+     * OctoQuad I2C bus speed.  The OctoQuad driver sets 400 kHz (fast) itself; false here puts it back
+     * to 100 kHz (standard) after the localizer is created.  For finding out whether bus speed causes
+     * the CRC errors (2026-11-29).  Applies to follower(s) from create() and the OctoQuad Bus Test.
+     */
+    public static final boolean OCTOQUAD_I2C_FAST = false;
+
+    /** Last result of setOctoQuadBusSpeed, for telemetry. */
+    public static String octoQuadBusSpeedStatus = "not set";
+
+    /**
+     * Sets the I2C bus speed of the OctoQuad's hub I2C channel.  The driver's I2C client is protected, so
+     * this finds it and the (Lynx) setBusSpeed method by reflection; it never throws, and the result is
+     * in octoQuadBusSpeedStatus.
+     */
+    public static void setOctoQuadBusSpeed(OctoQuad octoQuad, boolean fast) {
+        try {
+            for (Class<?> c = octoQuad.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (java.lang.reflect.Field f : c.getDeclaredFields()) {
+                    f.setAccessible(true);
+                    Object client = f.get(octoQuad);
+                    if (client == null) continue;
+                    for (java.lang.reflect.Method m : client.getClass().getMethods()) {
+                        if (!m.getName().equals("setBusSpeed") || m.getParameterTypes().length != 1) continue;
+                        Class<?> speedType = m.getParameterTypes()[0];
+                        if (!speedType.isEnum()) continue;
+                        for (Object speed : speedType.getEnumConstants()) {
+                            if (speed.toString().contains(fast ? "FAST" : "STANDARD")) {
+                                m.invoke(client, speed);
+                                octoQuadBusSpeedStatus = "set " + speed;
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+            octoQuadBusSpeedStatus = "FAILED: no setBusSpeed found";
+        } catch (Exception e) {
+            octoQuadBusSpeedStatus = "FAILED: " + e;
+        }
     }
 
     /** Which chassis we're on, from the active robot configuration name. */
