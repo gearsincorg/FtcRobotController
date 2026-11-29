@@ -93,8 +93,8 @@ public class IntakeSubsystem extends SubsystemBase {
     // BUMPER: the flower arm used as a deflector so nectars don't catch on the front while
     // driving in auto (flowerBumpCommand()).
     public static final double FLOWER_UP           = 0.02;
-    public static final double FLOWER_BUMPER       = 0.40;  // pushes the Nectar
-    public static final double FLOWER_DOWN         = 0.45;  // was 0.475
+    public static final double FLOWER_BUMPER       = 0.45;  // pushes the Nectar
+    public static final double FLOWER_DOWN         = 0.50;  // was 0.475
     public static final long   FLOWER_MOVE_MS      = 200;   // flowerUp/Down/BumpCommand wait this long for the servo
 
     public enum FlowerPosition {

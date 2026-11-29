@@ -99,8 +99,8 @@ public class ShooterSubsystem extends SubsystemBase {
     private static final double TURRET_MOTOR_TICKS_PER_REV = 28;
     private static final double TURRET_GEAR_RATIO     = (40.0 / 20.0) * (176.0 / 24.0);   // motor revs per turret rev
     private static final double TURRET_TICKS_PER_RAD  = TURRET_MOTOR_TICKS_PER_REV * TURRET_GEAR_RATIO / (2 * Math.PI);
-    private static final double TURRET_MIN_RAD        = Math.toRadians(-190);
-    private static final double TURRET_MAX_RAD        = Math.toRadians(190);
+    private static final double TURRET_MIN_RAD        = Math.toRadians(-260);
+    private static final double TURRET_MAX_RAD        = Math.toRadians( 260);
     // Turret loop gains (the defaults; the loop uses the instance fields below, which TurretTuneOpMode
     // can change live through setTurretGains()).  First tuned with Turret Tune, 2026-11-24, 12.4 V
     // (Kp 1.2, Ki 1.0, Kd 0.11, Ks 0.14) on 10 and 20 deg steps.  2026-11-27, 12.6 V: on 45-90 deg
@@ -126,7 +126,7 @@ public class ShooterSubsystem extends SubsystemBase {
     // Not shooting: the turret is kept within +-180 deg; it flips only once the aim is this far past
     // 180, so it doesn't flip back and forth with the goal straight ahead.  Keep 180 + this inside
     // TURRET_MIN/MAX_RAD.
-    private static final double TURRET_FLIP_MARGIN_RAD = Math.toRadians(10);
+    private static final double TURRET_FLIP_MARGIN_RAD = Math.toRadians(30);
 
     // == Flywheel ============================================================
     // The encoder is on the motor; a belt drives the flywheel.  Every RPM in this code (the shot
@@ -233,10 +233,10 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     // == Shot table ==========================================================
-    // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).  0.96 since 2026-11-29
-    // for the new shooter wheel, which needs about 4% less speed; 1.0 = the table as calibrated.
+    // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).  0.93 since 2026-11-29
+    // for the new shooter wheel, which needs about 3% less speed; 1.0 = the table as calibrated.
     // Shooter Calibration sets its RPM directly, so it (and the CSV) never sees this.
-    public static final double SHOT_RPM_SCALE = 0.96;
+    public static final double SHOT_RPM_SCALE = 0.97;
 
     // TODO placeholder: measure with util/ShooterCalibrationOpMode, then run tools/shotcal.py,
     // which rewrites everything between the BEGIN/END markers below (don't edit by hand there).
@@ -346,7 +346,7 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     public void init() {
-        targetHoodDeg = HOOD_MIN_DEG;
+        targetHoodDeg = HOOD_MAX_DEG;
 
         // All three are always commanded; the *_SIMULATED flags only change what is read back.
         turret   = opMode.hardwareMap.get(DcMotorEx.class, "turret");
