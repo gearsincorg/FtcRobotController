@@ -36,6 +36,7 @@ import java.util.Locale;
  *             right stick; press Circle again to finish and get the Kv that cancels the residual
  *             error (Ki is off during it).
  *   Options   Abort.
+ *   L1 (held) Turret loop off, 0 power (aborts any test); on release it holds where the turret is.
  */
 @Utility(name = "Turret Tune", description = "Turret PID / Kv tuning (Panels)")
 public class TurretTuneOpMode extends CommandOpMode {
@@ -48,7 +49,7 @@ public class TurretTuneOpMode extends CommandOpMode {
     private Stage stage = Stage.IDLE;
 
     // Previous button states
-    private boolean pCross, pSquare, pTriangle, pCircle, pOptions;
+    private boolean pCross, pSquare, pTriangle, pCircle, pOptions, pFree;   // pFree: L1
 
     private final ElapsedTime stageTimer = new ElapsedTime();   // since the current action began
     private final ElapsedTime loopTimer  = new ElapsedTime();
@@ -146,8 +147,24 @@ public class TurretTuneOpMode extends CommandOpMode {
         boolean cross = gamepad1.cross, square = gamepad1.square,
                 triangle = gamepad1.triangle, circle = gamepad1.circle, options = gamepad1.options;
 
+        // Hold L1 (left bumper): turret loop off, 0 power (aborts any test; other buttons ignored).
+        // Released: closed loop again, holding wherever the turret is then (no jump back).
+        boolean free = gamepad1.left_bumper;
+        if (free) {
+            if (stage != Stage.IDLE) abort("ABORTED (L1)");
+            shooter.setTurretOpenLoop(0);
+            if (!pFree) status = "L1 held: turret loop OFF, 0 power";
+        } else if (pFree) {
+            shooter.setTurretOpenLoop(Double.NaN);
+            shooter.holdTurretAt(angle);
+            status = "L1 released: turret held here";
+        }
+        pFree = free;
+
         if (options && !pOptions) abort("ABORTED");
-        if (stage == Stage.IDLE) {
+        if (free) {
+            // ignore the test buttons while the turret is free
+        } else if (stage == Stage.IDLE) {
             if (cross && !pCross)       startPlant();
             if (triangle && !pTriangle) startSteps();
             if (circle && !pCircle)     startKv();
@@ -170,6 +187,10 @@ public class TurretTuneOpMode extends CommandOpMode {
             case KV:    runKv();    break;
             default:    break;
         }
+
+        // No drive power except the Kv test's right-stick spin: an IDLE follower sends the drive
+        // motors zero every update (odometry still runs), whatever was commanded before.
+        if (stage != Stage.KV) robot.drive.stop();
 
         robot.update();
         showTelemetry();
@@ -203,7 +224,7 @@ public class TurretTuneOpMode extends CommandOpMode {
         shooter.setTurretOpenLoop(Double.NaN);
         shooter.setTurretKvAlways(false);
         shooter.holdTurretAt(angle);
-        robot.drive.manual(ManualDrive.fieldCentric(0, 0, 0, 0));
+        robot.drive.stop();
         stage = Stage.IDLE;
         status = why;
     }
@@ -463,7 +484,7 @@ public class TurretTuneOpMode extends CommandOpMode {
     private void finishKv(String why) {
         shooter.setTurretKvAlways(false);
         shooter.holdTurretAt(angle);
-        robot.drive.manual(ManualDrive.fieldCentric(0, 0, 0, 0));
+        robot.drive.stop();
         stage = Stage.IDLE;
         if (kvN < 40) { status = "Kv test (" + why + "): only " + kvN + " samples; spin the chassis more"; return; }
         double[] fit = TurretTuneMath.lineFit(kvOmega, kvError, kvN);
@@ -488,7 +509,7 @@ public class TurretTuneOpMode extends CommandOpMode {
             telemetry.addData("Suggest", "Kp %.3f Ki %.3f Kd %.3f Ks %.3f Kv %.3f", sKp, sKi, sKd, sKs, sKv);
         }
         for (int i = Math.max(0, results.size() - 4); i < results.size(); i++) telemetry.addLine(results.get(i));
-        telemetry.addLine("Cross plant ID  Square apply  Triangle steps  Circle Kv  Options abort");
+        telemetry.addLine("Cross plant ID  Square apply  Triangle steps  Circle Kv  Options abort  hold L1 turret off");
         telemetry.addData("Cycle", "%.1f ms", loopAvgS * 1000);
         telemetry.update();
 
