@@ -42,8 +42,11 @@ public class OctoQuadBusTestOpMode extends LinearOpMode {
         telemetry.update();
         OctoQuadLocalizer localizer = new OctoQuadLocalizer(hardwareMap, Constants.localizerConfig());
         OctoQuad octoQuad = localizer.octoQuad;
+        Constants.setOctoQuadBusSpeed(octoQuad, Constants.OCTOQUAD_I2C_FAST);
         OctoQuad.LocalizerDataBlock block = new OctoQuad.LocalizerDataBlock();
 
+        telemetry.addLine("I2C bus: " + Constants.octoQuadBusSpeedStatus
+                + " (Constants.OCTOQUAD_I2C_FAST = " + Constants.OCTOQUAD_I2C_FAST + ")");
         telemetry.addLine("ROBOT ON BLOCKS.  Hold Triangle FL, Circle FR, Square BL, Cross BR.");
         telemetry.update();
         waitForStart();
@@ -61,6 +64,7 @@ public class OctoQuadBusTestOpMode extends LinearOpMode {
                 held[i] = now[i];
             }
 
+            telemetry.addLine("I2C bus: " + Constants.octoQuadBusSpeedStatus);
             telemetry.addLine("Hold Triangle FL, Circle FR, Square BL, Cross BR  (power " + POWER + ")");
             for (int i = 0; i < 4; i++) {
                 double pct = loops[i] > 0 ? 100.0 * bad[i] / loops[i] : 0;
