@@ -83,3 +83,6 @@ lint/tmp/
 # (which hold all the data) are committed.
 tools/logs/*.csv
 tools/logs/*.csv.nopage
+# Turret Link runs (tools/turretlink.py): only the journal is committed.
+tools/turret_runs/*.csv
+tools/turret_runs/*.json

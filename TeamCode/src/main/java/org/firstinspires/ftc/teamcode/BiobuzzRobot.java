@@ -98,7 +98,7 @@ public class BiobuzzRobot {
     public void update() {
         drive.update();
         if (startPoseSet) savedPose = drive.pose();   // for the next opmode (see savedPose)
-        if (shooterLog != null) shooterLog.row(shooter, intake);   // after the subsystems ran this loop
+        if (shooterLog != null) shooterLog.row(shooter, intake, drive);   // after the subsystems ran this loop
     }
 
     /** One telemetry line about the shooter log: its file and row count, or why it isn't logging. */

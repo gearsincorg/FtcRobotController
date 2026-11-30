@@ -102,7 +102,7 @@ public class ShooterSubsystem extends SubsystemBase {
     private static final double TURRET_MIN_RAD        = Math.toRadians(-260);
     private static final double TURRET_MAX_RAD        = Math.toRadians( 260);
     // Turret loop gains (the defaults; the loop uses the instance fields below, which TurretTuneOpMode
-    // can change live through setTurretGains()).  First tuned with Turret Tune, 2026-11-24, 12.4 V
+    // can change live through turretParams()).  First tuned with Turret Tune, 2026-11-24, 12.4 V
     // (Kp 1.2, Ki 1.0, Kd 0.11, Ks 0.14) on 10 and 20 deg steps.  2026-11-27, 12.6 V: on 45-90 deg
     // steps those ran at full power, then stalled a few degrees short on static friction until the
     // integral freed the turret (jump, pause, jump); retuned to Kp 1.3, Ki 2.0, Ks 0.05 (Kd kept;
@@ -122,6 +122,14 @@ public class ShooterSubsystem extends SubsystemBase {
     // 0.3 deg on 10 and 20 deg steps).  0.6 tick (0.53 deg): the nearest tick is always inside.
     public static final double TURRET_KS_DEADBAND_RAD = 0.6 / TURRET_TICKS_PER_RAD;
     private static final double TURRET_MAX_POWER      = 0.8;
+    // Terms added 2026-11-30 for Turret Link; all 0 = the loop exactly as before.
+    //   KV_TRANS   0..1: share of Kv applied to the aim's turning caused by driving past the goal
+    //              (chassis rotation always gets all of Kv).
+    //   LATENCY_S  aim this far ahead in time (the pose is from the end of the last loop, and the motor lags).
+    //   KS_RAMP    Ks grows from 0 at the deadband to full over this much error (0 = full at once).
+    public static final double TURRET_KV_TRANS    = 0;
+    public static final double TURRET_LATENCY_S   = 0;
+    public static final double TURRET_KS_RAMP_RAD = 0;
     private static final double TURRET_TOLERANCE_RAD  = Math.toRadians(5);
     // Not shooting: the turret is kept within +-180 deg; it flips only once the aim is this far past
     // 180, so it doesn't flip back and forth with the goal straight ahead.  Keep 180 + this inside
@@ -319,14 +327,19 @@ public class ShooterSubsystem extends SubsystemBase {
 
     // Turret loop state and live gains (see TURRET_KP).  openLoop: NaN = closed loop; else a raw power
     // for characterization (soft limits still cut it).  kvAlways: apply Kv outside TRACKING (tuning).
-    private double  turretKp = TURRET_KP, turretKi = TURRET_KI, turretKd = TURRET_KD,
-                    turretKs = TURRET_KS, turretKv = TURRET_KV;
+    private final TurretParams tp = new TurretParams();
     private double  turretOpenLoopPower = Double.NaN;
     private boolean turretKvAlways      = false;
     private double  turretIntegral      = 0;
     private double  turretDTerm         = 0;
     private double  lastTurretRad       = 0;
     private double  turretPower         = 0;    // last power sent to the turret
+    private double  turretPTerm = 0, turretITerm = 0, turretKsTerm = 0, turretFfTerm = 0;   // this loop's parts (log)
+    private double  turretTransRate     = 0;    // rad/s the turret must turn because the robot drives past the goal
+    private double  turretRotRate       = 0;    // rad/s because the chassis rotates (-omega)
+    private double  turretHoldRate      = 0;    // rad/s of a tuning trajectory (holdTurretAt(rad, rate))
+    private double  turretLeadRad       = 0;    // TURRET_LATENCY_S lead included in targetTurretRad
+    private boolean flywheelInhibited   = false; // tuning: TRACKING without the flywheel
     private final ElapsedTime turretTimer = new ElapsedTime();
 
     // Static: the hub keeps the encoder count between opmodes, so one homing lasts until the app
@@ -388,14 +401,16 @@ public class ShooterSubsystem extends SubsystemBase {
         computeSolution();
 
         if (mode == Mode.TRACKING) {
-            targetRPM       = shot.rpm;
+            targetRPM       = flywheelInhibited ? 0 : shot.rpm;
             targetHoodDeg   = shot.hoodDeg;
             if (TURRET_ENABLED) {
                 updateTurretTarget();
             } else {
                 targetTurretRad = turretWantRad = turretOverflowRad = 0;
+                clearTurretRates();
             }
         } else {
+            clearTurretRates();
             turretWantRad = targetTurretRad;
             turretOverflowRad = 0;
         }
@@ -466,6 +481,7 @@ public class ShooterSubsystem extends SubsystemBase {
         if (turret != null) {
             targetTurretRad = getactualTurretRad();
         }
+        turretHoldRate = 0;
     }
 
     /** Fixed shot, for tuning and as a fallback if odometry is lost. */
@@ -475,14 +491,28 @@ public class ShooterSubsystem extends SubsystemBase {
         targetHoodDeg   = hoodDeg;
         if (turretRad != targetTurretRad) turretIntegral = 0;
         targetTurretRad = turretRad;
+        turretHoldRate  = 0;
     }
 
-    // == Turret tuning API (TurretTuneOpMode) ====================================
+    // == Turret tuning API (TurretTuneOpMode, TurretLinkOpMode) ==================
 
-    /** Replace the turret loop gains (instance values; the TURRET_* constants stay the defaults). */
-    public void setTurretGains(double kp, double ki, double kd, double ks, double kv) {
-        turretKp = kp; turretKi = ki; turretKd = kd; turretKs = ks; turretKv = kv;
+    /** Everything the turret loop can be tuned with; starts at the TURRET_* constants. */
+    public static class TurretParams {
+        public double kp = TURRET_KP, ki = TURRET_KI, kd = TURRET_KD, ks = TURRET_KS, kv = TURRET_KV;
+        public double kvTrans   = TURRET_KV_TRANS;
+        public double latencyS  = TURRET_LATENCY_S;
+        public double ksRampRad = TURRET_KS_RAMP_RAD;
+        public double iZoneRad  = TURRET_I_ZONE_RAD;
+        public double iMaxPower = TURRET_I_MAX_POWER;
+        public double dFilter   = TURRET_D_FILTER;
+        public double maxPower  = TURRET_MAX_POWER;
     }
+
+    /** The live turret loop parameters (this instance's; the TURRET_* constants stay the defaults). */
+    public TurretParams turretParams() { return tp; }
+
+    /** Tuning: aim the turret while TRACKING with the flywheel off (isReady() stays false, so nothing is fed). */
+    public void setFlywheelInhibited(boolean on) { flywheelInhibited = on; }
 
     /** Raw turret power for characterization; Double.NaN returns to the closed loop.  Soft limits still apply. */
     public void setTurretOpenLoop(double power) {
@@ -495,6 +525,15 @@ public class ShooterSubsystem extends SubsystemBase {
         targetRPM = 0;
         if (rad != targetTurretRad) turretIntegral = 0;
         targetTurretRad = rad;
+        turretHoldRate  = 0;
+    }
+
+    /** Same, for a moving target: rate (rad/s) gets the Kv feedforward, and the integral is kept. */
+    public void holdTurretAt(double rad, double rateRadS) {
+        mode            = Mode.MANUAL;
+        targetRPM       = 0;
+        targetTurretRad = rad;
+        turretHoldRate  = rateRadS;
     }
 
     /** Apply the chassis-rotation feedforward (Kv) in every mode, not only TRACKING (tuning Kv). */
@@ -504,6 +543,15 @@ public class ShooterSubsystem extends SubsystemBase {
 
     public double getTurretTargetRad() { return targetTurretRad; }
     public double getTurretPower()     { return turretPower; }
+    public double getTurretWantRad()   { return turretWantRad; }
+    public double getTurretPTerm()     { return turretPTerm; }
+    public double getTurretITerm()     { return turretITerm; }
+    public double getTurretDTerm()     { return turretDTerm; }
+    public double getTurretKsTerm()    { return turretKsTerm; }
+    public double getTurretFfTerm()    { return turretFfTerm; }
+    public double getTurretTransRate() { return turretTransRate; }
+    public double getTurretRotRate()   { return turretRotRate; }
+    public boolean isTurretFlipping()  { return turretFlipping; }
     public static double turretMinRad() { return TURRET_MIN_RAD; }
     public static double turretMaxRad() { return TURRET_MAX_RAD; }
 
@@ -725,6 +773,11 @@ public class ShooterSubsystem extends SubsystemBase {
         turretWantRad     = 0;
         turretOverflowRad = 0;
         turretFlipping    = false;
+        clearTurretRates();
+    }
+
+    private void clearTurretRates() {
+        turretTransRate = turretRotRate = turretLeadRad = 0;
     }
 
     /** Turret angle from the encoder (radians from its zero, + CCW); the target while TURRET_SIMULATED. */
@@ -742,7 +795,8 @@ public class ShooterSubsystem extends SubsystemBase {
     private void updateTurretTarget() {
         double desired = Angle.normalizeSigned(getAimHeading() - drive.pose().heading() - TURRET_ZERO_RAD);
         double turn    = 2 * Math.PI;
-        double nearest = desired + turn * Math.round((targetTurretRad - desired) / turn);
+        double last    = targetTurretRad - turretLeadRad;     // the last target, without its lead
+        double nearest = desired + turn * Math.round((last - desired) / turn);
 
         double want = nearest;
         if (!shooting.getAsBoolean() && Math.abs(nearest) > Math.PI + TURRET_FLIP_MARGIN_RAD) {
@@ -752,6 +806,18 @@ public class ShooterSubsystem extends SubsystemBase {
         targetTurretRad   = Range.clip(want, TURRET_MIN_RAD, TURRET_MAX_RAD);
         turretWantRad     = want;
         turretOverflowRad = want - targetTurretRad;
+
+        // How fast that target is moving: the bearing to the aim point changes as the robot drives
+        // past it, and the chassis turns under the turret.  (The aim point is taken as fixed.)
+        Velocity vel = drive.velocity();
+        double dx = shot.aimX - turretX, dy = shot.aimY - turretY;
+        boolean following = !turretFlipping && turretTargetReachable();
+        turretTransRate = following ? (dy * vel.vx - dx * vel.vy) / Math.max(dx * dx + dy * dy, 36) : 0;
+        turretRotRate   = -vel.omega;
+        double lead = following ? (turretTransRate + turretRotRate) * tp.latencyS : 0;
+        double led  = Range.clip(targetTurretRad + lead, TURRET_MIN_RAD, TURRET_MAX_RAD);
+        turretLeadRad   = led - targetTurretRad;
+        targetTurretRad = led;
     }
 
     /** False while the turret wants to go past a soft limit (shooting), so the chassis must turn. */
@@ -864,43 +930,51 @@ public class ShooterSubsystem extends SubsystemBase {
         double dt    = Math.min(turretTimer.seconds(), 0.1);
         turretTimer.reset();
         double power;
+        turretPTerm = turretITerm = turretKsTerm = turretFfTerm = 0;
         if (!Double.isNaN(turretOpenLoopPower)) {
             power = turretOpenLoopPower;
             turretIntegral = 0;
             turretDTerm    = 0;
         } else {
             double error = targetTurretRad - angle;
-            power = error * turretKp;
-            if (turretKi != 0) {
+            turretPTerm = error * tp.kp;
+            if (tp.ki != 0) {
                 // Builds only between the Ks deadband and the I zone, and is held (not reset) inside
                 // the deadband: resting on the tick nearest the target leaves up to half a tick of
                 // error for good, and integrating that would creep the turret off the tick and back.
-                if (Math.abs(error) >= TURRET_I_ZONE_RAD) {
+                if (Math.abs(error) >= tp.iZoneRad) {
                     turretIntegral = 0;
                 } else if (Math.abs(error) > TURRET_KS_DEADBAND_RAD) {
-                    turretIntegral = Range.clip(turretIntegral + turretKi * error * dt,
-                                                -TURRET_I_MAX_POWER, TURRET_I_MAX_POWER);
+                    turretIntegral = Range.clip(turretIntegral + tp.ki * error * dt,
+                                                -tp.iMaxPower, tp.iMaxPower);
                 }
-                power += turretIntegral;
+                turretITerm = turretIntegral;
             }
-            if (turretKd != 0 && dt > 1e-4) {
+            if (tp.kd == 0) {
+                turretDTerm = 0;
+            } else if (dt > 1e-4) {
                 double speed = (angle - lastTurretRad) / dt;
-                turretDTerm += TURRET_D_FILTER * (-turretKd * speed - turretDTerm);
-                power += turretDTerm;
+                turretDTerm += tp.dFilter * (-tp.kd * speed - turretDTerm);
             }
-            if ((mode == Mode.TRACKING && TURRET_ENABLED) || turretKvAlways) {
-                power -= drive.velocity().omega * turretKv;
+            // Kv on how fast the target moves: tracking the goal, a tuning trajectory, or (Kv test)
+            // the chassis turning.
+            double rate = mode == Mode.TRACKING && TURRET_ENABLED
+                    ? tp.kvTrans * turretTransRate - drive.velocity().omega
+                    : turretHoldRate - (turretKvAlways ? drive.velocity().omega : 0);
+            turretFfTerm = tp.kv * rate;
+            double past = Math.abs(error) - TURRET_KS_DEADBAND_RAD;
+            if (tp.ks != 0 && past > 0) {
+                double share = tp.ksRampRad > 0 ? Math.min(1, past / tp.ksRampRad) : 1;
+                turretKsTerm = Math.copySign(tp.ks * share, error);
             }
-            if (turretKs != 0 && Math.abs(error) > TURRET_KS_DEADBAND_RAD) {
-                power += Math.copySign(turretKs, error);
-            }
+            power = turretPTerm + turretITerm + turretDTerm + turretFfTerm + turretKsTerm;
         }
         lastTurretRad = angle;
         // Never drive past the soft limits.
         if ((angle >= TURRET_MAX_RAD && power > 0) || (angle <= TURRET_MIN_RAD && power < 0)) {
             power = 0;
         }
-        turretPower = Range.clip(power, -TURRET_MAX_POWER, TURRET_MAX_POWER);
+        turretPower = Range.clip(power, -tp.maxPower, tp.maxPower);
         turret.setPower(turretPower);
 
         // Control Flywheel: our own loop holds commandRPM (targetRPM, or the spin-up ramp).  Each
