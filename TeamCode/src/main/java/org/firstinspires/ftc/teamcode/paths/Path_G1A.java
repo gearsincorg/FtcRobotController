@@ -54,8 +54,7 @@ public class Path_G1A {
         // take a double hit at shooting all the flower pollen.
         auto.addCommands(new ParallelCommandGroup(new JiggleCommand(robot, 1000), robot.aimAndShootCommand()));
         auto.addCommands(new PruneCommand(robot, 0.4, 250),robot.aimAndShootCommand(2000));
-
-
+        auto.addCommands(new ParallelCommandGroup(path_7(), new SequentialCommandGroup(new WaitCommand(250), robot.intake.flowerUpCommand())));  // Park
         auto.addCommands(robot.shooter.stopTrackingCommand());
         return auto;
     }
@@ -143,6 +142,19 @@ public class Path_G1A {
         );
 
         return new NamedFollowPathCommand(robot, "G1A_6", new String[] {"toFlower", "point2", "point3"}, path_6Path);
+    }
+
+    // Generated from G1A_7.turt
+    public FollowPathCommand path_7() {
+        final Pose start = poseFactory.of(48, 128, 90);
+        final Pose driveToShoot = poseFactory.of(14, 120, 0);
+        final Pose driveToShootControl1 = poseFactory.of(48, 120, 0);
+
+        Path path_7Path = Paths.path(
+                curve(start, driveToShootControl1, driveToShoot).linear(start, driveToShoot)
+        );
+
+        return new NamedFollowPathCommand(robot, "G1A_7", new String[] {"driveToShoot"}, path_7Path);
     }
 
     /** Caps path speed (in/s) on one line of a path; from maxSpeed in the .turt file. */

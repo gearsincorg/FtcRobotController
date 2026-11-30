@@ -61,7 +61,7 @@ public class GFORCE_Auto extends CommandOpMode {
 
         if (!autoStarted) {
             autoStarted = true;
-            schedule(robot.config.routine.command(robot, robot.config.noTurret));   // runs from START
+            schedule(robot.config.routine.command(robot, robot.config.useTurret));   // runs from START
         }
         robot.updatePose();
         super.run();

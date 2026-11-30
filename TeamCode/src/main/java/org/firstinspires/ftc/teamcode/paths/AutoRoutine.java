@@ -10,13 +10,13 @@ import org.firstinspires.ftc.teamcode.BiobuzzRobot;
  */
 public enum AutoRoutine {
     G_1_A("Garden 1 A", true, true) {
-        public Command command(BiobuzzRobot robot, boolean noTurret) {
-            return noTurret ? new Path_G1A_NT(robot).autoCommand() : new Path_G1A(robot).autoCommand();
+        public Command command(BiobuzzRobot robot, boolean useTurret) {
+            return useTurret ? new Path_G1A(robot).autoCommand() : new Path_G1A_NT(robot).autoCommand();
         }
     },
     L_1_A("Loading 1 A", true, true) {
-        public Command command(BiobuzzRobot robot, boolean noTurret) {
-            return noTurret ? new Path_L1A_NT(robot).autoCommand() : new Path_L1A(robot).autoCommand();
+        public Command command(BiobuzzRobot robot, boolean useTurret) {
+            return useTurret ? new Path_L1A(robot).autoCommand() : new Path_L1A_NT(robot).autoCommand();
         }
     };
 
@@ -30,8 +30,8 @@ public enum AutoRoutine {
         this.hasNoTurret = hasNoTurret;
     }
 
-    public abstract Command command(BiobuzzRobot robot, boolean noTurret);
+    public abstract Command command(BiobuzzRobot robot, boolean useTurret);
 
     /** True if the chosen version exists (otherwise the other one runs). */
-    public boolean hasVersion(boolean noTurret) { return noTurret ? hasNoTurret : hasTurret; }
+    public boolean hasVersion(boolean useTurret) { return useTurret ? hasTurret : hasNoTurret; }
 }

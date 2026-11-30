@@ -90,6 +90,10 @@ public class ShooterSubsystem extends SubsystemBase {
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
 
+    // == Shot table ==========================================================
+    // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).
+    public static final double SHOT_RPM_SCALE = 0.98;
+
     // == Field targets ========================================================
     // Goal locations in Pedro coordinates (inches, origin at a field corner, 0-144).
     // RED side is x = 60, BLUE side x = 84.  Blue is red with y flipped about 72.
@@ -272,11 +276,6 @@ public class ShooterSubsystem extends SubsystemBase {
         return HOOD_SERVO_A + t * (HOOD_SERVO_B - HOOD_SERVO_A);
     }
 
-    // == Shot table ==========================================================
-    // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).  0.93 since 2026-11-29
-    // for the new shooter wheel, which needs about 3% less speed; 1.0 = the table as calibrated.
-    // Shooter Calibration sets its RPM directly, so it (and the CSV) never sees this.
-    public static final double SHOT_RPM_SCALE = 0.97;
 
     // TODO placeholder: measure with util/ShooterCalibrationOpMode, then run tools/shotcal.py,
     // which rewrites everything between the BEGIN/END markers below (don't edit by hand there).

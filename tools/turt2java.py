@@ -9,7 +9,7 @@ _start; its starting position becomes getStartPose().  Within a group the files 
 
 It also writes paths/AutoRoutine.java, an enum with one entry per path FAMILY that the auto setup
 menu (util/AutoConfig) lists and GFORCE_Auto runs.  A group named <Family>_NT (e.g. Fred_NT) is the
-no-turret version of <Family> (Fred); the menu's "No turret" option picks which one runs.
+no-turret version of <Family> (Fred); the menu's "Use turret" option picks which one runs.
 
 A new Path_<Group>.java is created from the template Path_GroupName.java (or, if that file
 is gone, from any existing Path_*.java).  After that,
@@ -384,8 +384,8 @@ def families(groups):
 def build_routines(groups):
     """Text of AutoRoutine.java: one enum entry per family, for the auto setup menu.
 
-    command(robot, noTurret) runs the Fred_NT paths when noTurret is true and Fred_NT exists,
-    otherwise Fred; if only one version exists it is used either way.
+    command(robot, useTurret) runs the Fred paths when useTurret is true and Fred exists,
+    otherwise Fred_NT; if only one version exists it is used either way.
     """
     entries = []
     for base, versions in families(groups).items():
@@ -401,8 +401,8 @@ def build_routines(groups):
         has_t, has_n = ("true" if turret else "false"), ("true" if nt else "false")
         entries.append(
             f'    {const}("{menu_label(words)}", {has_t}, {has_n}) {{\n'
-            f"        public Command command(BiobuzzRobot robot, boolean noTurret) {{\n"
-            f"            return noTurret ? {n_call} : {t_call};\n"
+            f"        public Command command(BiobuzzRobot robot, boolean useTurret) {{\n"
+            f"            return useTurret ? {t_call} : {n_call};\n"
             f"        }}\n"
             f"    }}")
     return ("package org.firstinspires.ftc.teamcode.paths;\n\n"
@@ -422,9 +422,9 @@ def build_routines(groups):
             "        this.hasTurret = hasTurret;\n"
             "        this.hasNoTurret = hasNoTurret;\n"
             "    }\n\n"
-            "    public abstract Command command(BiobuzzRobot robot, boolean noTurret);\n\n"
+            "    public abstract Command command(BiobuzzRobot robot, boolean useTurret);\n\n"
             "    /** True if the chosen version exists (otherwise the other one runs). */\n"
-            "    public boolean hasVersion(boolean noTurret) { return noTurret ? hasNoTurret : hasTurret; }\n"
+            "    public boolean hasVersion(boolean useTurret) { return useTurret ? hasTurret : hasNoTurret; }\n"
             "}\n"), PATHS_DIR / "AutoRoutine.java"
 
 

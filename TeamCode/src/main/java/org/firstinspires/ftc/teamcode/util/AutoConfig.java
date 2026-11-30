@@ -20,14 +20,14 @@ public class AutoConfig {
     public static final int MAX_DELAY_SEC = 15;
 
     private static final String FILE_NAME = "GFORCE_auto.properties";
-    private static final int ITEMS = 4;     // alliance, delay, path, no turret
+    private static final int ITEMS = 4;     // alliance, delay, path, use turret
 
     // Settings
     public boolean       red      = true;
     public int           delaySec = 0;
     public AutoRoutine   routine  = AutoRoutine.values()[0];
-    // Run the family's _NT (no turret, robot-only goal pointing) paths instead of the turret ones.
-    public boolean       noTurret = false;
+    // true: run the family's turret paths.  false: run its _NT (no turret, robot-only goal pointing) paths.
+    public boolean       useTurret = true;
     // Step mode (testing only): pause after each path until gamepad 1 Cross is pressed.
     // DISABLED: no menu item turns it on, so it is always off.  To bring it back, add a menu item that toggles it.
     // Never saved, so it is off every time the opmode starts and can't be left on for a match.
@@ -68,7 +68,7 @@ public class AutoConfig {
             case 0: red = !red; break;
             case 1: delaySec = clamp(delaySec + dir, 0, MAX_DELAY_SEC); break;
             case 2: routine = AutoRoutine.values()[wrap(routine.ordinal() + dir, AutoRoutine.values().length)]; break;
-            case 3: noTurret = !noTurret; break;
+            case 3: useTurret = !useTurret; break;
         }
     }
 
@@ -77,10 +77,10 @@ public class AutoConfig {
         line(0, "Alliance",    red ? "RED" : "BLUE");
         line(1, "Start delay", delaySec + " s");
         line(2, "Path",        routine.label);
-        line(3, "No turret",   noTurret ? "TRUE" : "FALSE");
-        if (!routine.hasVersion(noTurret)) {
-            opMode.telemetry.addLine("   (no " + (noTurret ? "no-turret" : "turret") + " version of this path: running the "
-                    + (noTurret ? "turret" : "no-turret") + " one)");
+        line(3, "Use turret",  useTurret ? "TRUE" : "FALSE");
+        if (!routine.hasVersion(useTurret)) {
+            opMode.telemetry.addLine("   (no " + (useTurret ? "turret" : "no-turret") + " version of this path: running the "
+                    + (useTurret ? "no-turret" : "turret") + " one)");
         }
     }
 
@@ -95,7 +95,7 @@ public class AutoConfig {
             p.setProperty("red", Boolean.toString(red));
             p.setProperty("delaySec", Integer.toString(delaySec));
             p.setProperty("routine", routine.name());
-            p.setProperty("noTurret", Boolean.toString(noTurret));
+            p.setProperty("useTurret", Boolean.toString(useTurret));
             p.store(out, "G-FORCE auto setup");
         } catch (Exception e) {
             opMode.telemetry.addData("Auto setup", "save failed: " + e);
@@ -108,7 +108,10 @@ public class AutoConfig {
             p.load(in);
             red      = Boolean.parseBoolean(p.getProperty("red", "true"));
             delaySec = clamp(parseInt(p.getProperty("delaySec"), 0), 0, MAX_DELAY_SEC);
-            noTurret = Boolean.parseBoolean(p.getProperty("noTurret", "false"));
+            // Older saved files have "noTurret" (the opposite): use it if there is no "useTurret" yet.
+            String use = p.getProperty("useTurret");
+            useTurret = use != null ? Boolean.parseBoolean(use)
+                                    : !Boolean.parseBoolean(p.getProperty("noTurret", "false"));
             routine  = parseEnum(AutoRoutine.class, p.getProperty("routine"), AutoRoutine.values()[0]);
         } catch (Exception e) {
             // No file yet (or unreadable): keep the defaults.
