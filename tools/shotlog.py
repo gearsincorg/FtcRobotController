@@ -48,7 +48,8 @@ NUMERIC = ["t_s", "dt_ms", "target_rpm", "command_rpm", "actual_rpm", "rpm_err",
            "aim_err_deg", "volts", "power", "ff_power", "i_power"]
 # Turret columns (ShooterLog from 2026-11-30); logs without them get no turret panel.
 TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i", "tur_d", "tur_ks", "tur_ff",
-          "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega"]
+          "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega",
+          "pose_age_ms", "pose_update_ms", "log_ms"]
 
 
 def fail(msg):
@@ -173,6 +174,17 @@ def summary(rows):
     dts = [r["dt_ms"] for r in rows[1:] if r["dt_ms"] > 0]
     print(f"\n{len(rows)} rows over {dur:.1f} s;  loop {sum(dts) / len(dts):.1f} ms mean, "
           f"{max(dts):.0f} ms worst" if dts else f"\n{len(rows)} rows")
+    ages = sorted(r["pose_age_ms"] for r in rows if r.get("pose_age_ms", 0) > 0)
+    if ages:
+        ups = [r["pose_update_ms"] for r in rows if "pose_update_ms" in r]
+        med = ages[len(ages) // 2]
+        print(f"Pose age at the turret: {med:.1f} ms median, {ages[int(0.95 * (len(ages) - 1))]:.1f} ms p95 "
+              f"(drive update {sum(ups) / len(ups):.1f} ms mean);  TURRET_LATENCY_S ~ {med / 1000:.3f}")
+
+    logs = sorted(r["log_ms"] for r in rows if r.get("log_ms", 0) > 0)
+    if logs:
+        print(f"Writing the log: {sum(logs) / len(logs):.2f} ms per loop mean, {logs[len(logs) // 2]:.2f} median, "
+              f"{logs[-1]:.1f} worst")
 
     opens = sum(1 for a, b in zip(rows, rows[1:]) if b["gate_open"] and not a["gate_open"])
     print(f"Gate opened {opens} time(s)")
@@ -415,7 +427,8 @@ function draw() {
       (R_TUR ? `\\nturret target ${r.tur_target}  actual ${r.tur_actual}  err ${r.tur_err.toFixed(1)}${r.tur_flip ? '  FLIP' : ''}\\n` +
                `  power ${r.tur_power}  (p ${r.tur_p}  i ${r.tur_i}  d ${r.tur_d}  ks ${r.tur_ks}  ff ${r.tur_ff})\\n` +
                `  target rate: driving ${r.tur_rate_trans}  turning ${r.tur_rate_rot} rad/s\\n` +
-               `robot vx ${r.vx}  vy ${r.vy} in/s  turn ${r.omega} rad/s` : '') +
+               `robot vx ${r.vx}  vy ${r.vy} in/s  turn ${r.omega} rad/s` +
+               (r.pose_age_ms ? `\\npose age ${r.pose_age_ms} ms  update ${r.pose_update_ms} ms` : '') : '') +
       (r.blocked ? `\\nBLOCKED: ${r.blocked}` : '');
     tip.style.display = 'block';
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';

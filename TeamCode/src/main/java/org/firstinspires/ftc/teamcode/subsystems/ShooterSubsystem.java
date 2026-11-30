@@ -108,26 +108,38 @@ public class ShooterSubsystem extends SubsystemBase {
     // integral freed the turret (jump, pause, jump); retuned to Kp 1.3, Ki 2.0, Ks 0.05 (Kd kept;
     // 0.08 overshot 7%).  A motion profile was tried and removed.  KV from the Kv test: 0.2033,
     // then 0.205 with it applied, so the tracking lag is cancelled (Plant ID's 1/K guess was 0.057).
+    // 2026-11-30, 12.7-12.9 V, tuned with Turret Link at the real ~25 ms loop (tools/turret_runs/journal.md):
+    // D_FILTER 0.3 -> 0.7 (D came too late, so the turret braked early and bounced back ~11 deg), then
+    // Kd 0.11 -> 0.065 (overdamped once D was on time; 0.05 rang), Ks 0.10 -> 0.12 (0.14 hunted), Ki 1.5 -> 2.5,
+    // Kv 0.205 -> 0.15 (0.205 led the target).  KV_TRANS 1.0 from straight passes (0.7 left 2.0 deg per rad/s,
+    // 0.85 0.4, 1.0 -0.2).  These depend on the loop time.  Before: Kp 1.2, Ki 1.5, Kd 0.11, Ks 0.10, Kv 0.205.
     public static final double TURRET_KP          = 1.2;    // power per radian of error
-    public static final double TURRET_KI          = 1.5;    // power per radian of error, per second (was 1.0)
-    public static final double TURRET_KD          = 0.11;   // power per rad/s of turret speed (on the measurement)
-    public static final double TURRET_KS          = 0.10;   // power to break static friction, added in the direction of the error (was .14)
-    public static final double TURRET_KV          = 0.205;  // power per rad/s of chassis turn
+    public static final double TURRET_KI          = 2.5;    // power per radian of error, per second
+    public static final double TURRET_KD          = 0.065;  // power per rad/s of turret speed (on the measurement)
+    public static final double TURRET_KS          = 0.12;   // power to break static friction, added in the direction of the error
+    public static final double TURRET_KV          = 0.15;   // power per rad/s of chassis turn
     private static final double TURRET_I_ZONE_RAD   = Math.toRadians(10);  // integral only builds within this error
     private static final double TURRET_I_MAX_POWER  = 0.2;                 // and is clamped to this power
-    private static final double TURRET_D_FILTER     = 0.3;                 // 0..1: weight of the newest speed sample
+    private static final double TURRET_D_FILTER     = 0.7;                 // 0..1: weight of the newest speed sample
     // No Ks push inside this error.  It must be more than half an encoder tick (0.44 deg): the angle is
     // only read in ticks, so when the target falls between two ticks, a narrower deadband has no tick
     // inside it and Ks (about breakaway) pushes the turret back and forth for ever (seen 2026-11-24 with
     // 0.3 deg on 10 and 20 deg steps).  0.6 tick (0.53 deg): the nearest tick is always inside.
     public static final double TURRET_KS_DEADBAND_RAD = 0.6 / TURRET_TICKS_PER_RAD;
     private static final double TURRET_MAX_POWER      = 0.8;
-    // Terms added 2026-11-30 for Turret Link; all 0 = the loop exactly as before.
+    // Terms added 2026-11-30 for Turret Link; 0 = off.
     //   KV_TRANS   0..1: share of Kv applied to the aim's turning caused by driving past the goal
     //              (chassis rotation always gets all of Kv).
     //   LATENCY_S  aim this far ahead in time (the pose is from the end of the last loop, and the motor lags).
     //   KS_RAMP    Ks grows from 0 at the deadband to full over this much error (0 = full at once).
-    public static final double TURRET_KV_TRANS    = 0;
+    public static final double TURRET_KV_TRANS    = 1.0;
+    // Battery compensation (2026-11-30): the turret loop's power is in units of "power at this battery
+    // voltage", and the gains were tuned at 12.7-12.9 V.  The motor's speed per power is proportional
+    // to the battery voltage, so the power sent to the motor is the loop's power x NOMINAL / volts
+    // (limited to TURRET_VOLTS_SCALE_MAX).  Teleop logs showed the tracking lag growing from about 1
+    // deg per rad/s at 11.7 V+ to 4-5 at 10-11 V.  0 = off.
+    public static final double TURRET_NOMINAL_VOLTS = 12.8;
+    private static final double TURRET_VOLTS_SCALE_MAX = 1.5;
     public static final double TURRET_LATENCY_S   = 0;
     public static final double TURRET_KS_RAMP_RAD = 0;
     private static final double TURRET_TOLERANCE_RAD  = Math.toRadians(5);
@@ -333,12 +345,16 @@ public class ShooterSubsystem extends SubsystemBase {
     private double  turretIntegral      = 0;
     private double  turretDTerm         = 0;
     private double  lastTurretRad       = 0;
-    private double  turretPower         = 0;    // last power sent to the turret
+    private double  turretPower         = 0;    // the turret loop's power (as tuned, at nominal volts); logged
+    private double  turretMotorPower    = 0;    // what was sent to the motor: turretPower x battery compensation
     private double  turretPTerm = 0, turretITerm = 0, turretKsTerm = 0, turretFfTerm = 0;   // this loop's parts (log)
     private double  turretTransRate     = 0;    // rad/s the turret must turn because the robot drives past the goal
     private double  turretRotRate       = 0;    // rad/s because the chassis rotates (-omega)
     private double  turretHoldRate      = 0;    // rad/s of a tuning trajectory (holdTurretAt(rad, rate))
     private double  turretLeadRad       = 0;    // TURRET_LATENCY_S lead included in targetTurretRad
+    // How old the pose behind this loop's aim is (log only): see setPoseTiming().
+    private long    poseReadNs = 0;
+    private double  poseAgeMs = 0, poseUpdateMs = 0;
     private boolean flywheelInhibited   = false; // tuning: TRACKING without the flywheel
     private final ElapsedTime turretTimer = new ElapsedTime();
 
@@ -506,6 +522,7 @@ public class ShooterSubsystem extends SubsystemBase {
         public double iMaxPower = TURRET_I_MAX_POWER;
         public double dFilter   = TURRET_D_FILTER;
         public double maxPower  = TURRET_MAX_POWER;
+        public double nominalVolts = TURRET_NOMINAL_VOLTS;   // 0 = no battery compensation
     }
 
     /** The live turret loop parameters (this instance's; the TURRET_* constants stay the defaults). */
@@ -542,7 +559,8 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     public double getTurretTargetRad() { return targetTurretRad; }
-    public double getTurretPower()     { return turretPower; }
+    public double getTurretPower()     { return turretPower; }   // the loop's power, before battery compensation
+    public double getTurretMotorPower() { return turretMotorPower; }
     public double getTurretWantRad()   { return turretWantRad; }
     public double getTurretPTerm()     { return turretPTerm; }
     public double getTurretITerm()     { return turretITerm; }
@@ -551,6 +569,13 @@ public class ShooterSubsystem extends SubsystemBase {
     public double getTurretFfTerm()    { return turretFfTerm; }
     public double getTurretTransRate() { return turretTransRate; }
     public double getTurretRotRate()   { return turretRotRate; }
+
+    /** Called after each Follower.update(): when it started (just before the pose read) and how long it took. */
+    public void setPoseTiming(long startNs, double updateMs) { poseReadNs = startNs; poseUpdateMs = updateMs; }
+    /** Milliseconds from just before the pose read to the turret power sent from it, this loop (0 = no pose yet). */
+    public double getPoseAgeMs()       { return poseAgeMs; }
+    /** Milliseconds the last Follower.update() took (pose read, then the drive motor writes). */
+    public double getPoseUpdateMs()    { return poseUpdateMs; }
     public boolean isTurretFlipping()  { return turretFlipping; }
     public static double turretMinRad() { return TURRET_MIN_RAD; }
     public static double turretMaxRad() { return TURRET_MAX_RAD; }
@@ -892,6 +917,12 @@ public class ShooterSubsystem extends SubsystemBase {
         }
     }
 
+    /** Battery compensation for the turret power: nominal / battery volts (1 = off or no reading). */
+    private double turretVoltsScale() {
+        if (tp.nominalVolts <= 0 || volts < MIN_VOLTS) return 1;
+        return Range.clip(tp.nominalVolts / volts, 1 / TURRET_VOLTS_SCALE_MAX, TURRET_VOLTS_SCALE_MAX);
+    }
+
     private void readVolts() {
         voltsTimer.reset();
         if (battery != null) {
@@ -974,8 +1005,10 @@ public class ShooterSubsystem extends SubsystemBase {
         if ((angle >= TURRET_MAX_RAD && power > 0) || (angle <= TURRET_MIN_RAD && power < 0)) {
             power = 0;
         }
-        turretPower = Range.clip(power, -tp.maxPower, tp.maxPower);
-        turret.setPower(turretPower);
+        turretPower = Range.clip(power, -tp.maxPower, tp.maxPower);   // the loop's power, at tp.nominalVolts
+        turretMotorPower = Range.clip(turretPower * turretVoltsScale(), -1, 1);
+        turret.setPower(turretMotorPower);
+        poseAgeMs = poseReadNs == 0 ? 0 : (System.nanoTime() - poseReadNs) / 1e6;
 
         // Control Flywheel: our own loop holds commandRPM (targetRPM, or the spin-up ramp).  Each
         // setPower is a hub write, so skip changes too small to matter.
