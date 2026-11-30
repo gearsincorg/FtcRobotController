@@ -215,6 +215,7 @@ public class TurretLinkOpMode extends CommandOpMode {
             status = "ARMED";
             shooter.holdTurretAt(shooter.getactualTurretRad());
         }
+        robot.updatePose();     // the pose, as early as possible in the loop (if BiobuzzRobot.DRIVE_UPDATE_FIRST)
         // Options is checked before the turret power is sent, so it takes effect this loop.
         if (gamepad1.options && !pOptions) disarm("Options pressed");
         pOptions = gamepad1.options;
@@ -234,11 +235,12 @@ public class TurretLinkOpMode extends CommandOpMode {
         drive();
         showTelemetry();
 
-        // Pace the loop before reading the odometry, so the next loop aims with a pose as fresh as
-        // teleop's (sleeping after it would age the pose).
+        // Pace the loop.  With DRIVE_UPDATE_FIRST the pose is read at the top of the next loop, right
+        // after this sleep; otherwise update() reads it, so the sleep must come first.
+        if (BiobuzzRobot.DRIVE_UPDATE_FIRST) robot.update();
         double left = loopMs - loopTimer.milliseconds();
         if (left > 0.5) sleep((long) left);
-        robot.update();
+        if (!BiobuzzRobot.DRIVE_UPDATE_FIRST) robot.update();
     }
 
     @Override
@@ -348,7 +350,7 @@ public class TurretLinkOpMode extends CommandOpMode {
         return new JSONObject().put("KP", p.kp).put("KI", p.ki).put("KD", p.kd).put("KS", p.ks).put("KV", p.kv)
                 .put("KV_TRANS", p.kvTrans).put("LATENCY_S", p.latencyS)
                 .put("KS_RAMP_DEG", Math.toDegrees(p.ksRampRad)).put("I_ZONE_DEG", Math.toDegrees(p.iZoneRad))
-                .put("I_MAX", p.iMaxPower).put("D_FILTER", p.dFilter).put("MAX_POWER", p.maxPower)
+                .put("I_MAX", p.iMaxPower).put("D_FILTER", p.dFilter).put("MAX_POWER", p.maxPower).put("NOMINAL_VOLTS", p.nominalVolts)
                 .put("LOOP_MS", loopMs);
     }
 
@@ -379,6 +381,7 @@ public class TurretLinkOpMode extends CommandOpMode {
             case "I_MAX":       check(n, x, 0, 0.5);    if (apply) p.iMaxPower = x; break;
             case "D_FILTER":    check(n, x, 0.05, 1);   if (apply) p.dFilter = x; break;
             case "MAX_POWER":   check(n, x, 0.1, MAX_POWER); if (apply) p.maxPower = x; break;
+            case "NOMINAL_VOLTS": check(n, x, 0, 14);   if (apply) p.nominalVolts = x; break;
             case "LOOP_MS":     check(n, x, 0, 60);     if (apply) loopMs = x; break;
             default: throw new IllegalArgumentException("unknown parameter " + n);
         }

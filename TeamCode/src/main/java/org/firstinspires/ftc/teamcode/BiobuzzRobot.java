@@ -33,6 +33,7 @@ public class BiobuzzRobot {
 
     // Per-loop shooter log (util/ShooterLog): one CSV row per loop for the whole run, on the hub in
     // /sdcard/FIRST/shooter_log/.  Pull and plot with `python tools/shotlog.py`.  false = off.
+    // Costs about 2.6 ms of a ~25 ms loop (measured 2026-11-30): set false for competition.
     public static final boolean SHOOTER_LOG_ENABLED = true;
     public ShooterLog shooterLog;
 
@@ -92,11 +93,32 @@ public class BiobuzzRobot {
         }
     }
 
+    // Where in the loop Pedro reads the pose and sends the drive command (Follower.update()).
+    //   false: at the END of the loop (update()), so the turret aims from a pose about a loop old.
+    //   true:  at the START (updatePose(), before the subsystems), so the turret aims from a fresh pose;
+    //          a drive command set during the loop goes out at the start of the next one, so teleop
+    //          sets it first (before updatePose()) to keep the stick-to-motor delay as it was, and
+    //          path commands start one loop later.  Opmodes call updatePose() first in run() and
+    //          update() last; only one of the two does the Follower.update().  The log's pose_age_ms
+    //          shows the difference.
+    public static final boolean DRIVE_UPDATE_FIRST = true;
+
+    /** Start of the loop: reads the pose and sends the drive command if DRIVE_UPDATE_FIRST. */
+    public void updatePose() {
+        if (DRIVE_UPDATE_FIRST) driveUpdate();
+    }
+
+    private void driveUpdate() {
+        long start = System.nanoTime();     // Pedro reads the pose first thing in update()
+        drive.update();
+        shooter.setPoseTiming(start, (System.nanoTime() - start) / 1e6);
+    }
+
     /***
-     * Update any required robot functions.
+     * End of the loop: update any required robot functions (the drive too, unless DRIVE_UPDATE_FIRST).
      */
     public void update() {
-        drive.update();
+        if (!DRIVE_UPDATE_FIRST) driveUpdate();
         if (startPoseSet) savedPose = drive.pose();   // for the next opmode (see savedPose)
         if (shooterLog != null) shooterLog.row(shooter, intake, drive);   // after the subsystems ran this loop
     }

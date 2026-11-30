@@ -53,6 +53,7 @@ public class ColorTrackingTestOpMode extends CommandOpMode {
 
     @Override
     public void run() {
+        robot.updatePose();
         super.run();
         drive();
         robot.update();

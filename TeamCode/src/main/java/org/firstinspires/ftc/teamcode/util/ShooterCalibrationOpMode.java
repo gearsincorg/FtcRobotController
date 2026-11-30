@@ -218,6 +218,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     @Override
     public void run() {
         timeCycle();
+        robot.updatePose();
         super.run();
         hoodTriggers();
         watchLaunches();

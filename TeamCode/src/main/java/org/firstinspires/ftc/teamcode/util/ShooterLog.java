@@ -50,6 +50,9 @@ import java.util.Locale;
  *   tur_flip          a 360 flip is under way
  *   x, y, heading_deg, vx, vy, omega   odometry read at the END of this loop: this row's turret target
  *                     was worked out from the previous row's
+ *   pose_age_ms       from just before the pose read (last loop's update()) to the turret power it led to
+ *   pose_update_ms    how long this row's update() took (pose read, then the drive motor writes)
+ *   log_ms            how long writing the PREVIOUS row took (the text, plus a flush every FLUSH_EVERY_ROWS)
  */
 public class ShooterLog {
 
@@ -61,10 +64,11 @@ public class ShooterLog {
             + "ramping,boosting,at_speed,ready,blocked,intake_mode,gate_pos,gate_open,balls,shoot_held,"
             + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power,"
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
-            + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega";
+            + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms";
 
     private final OpMode opMode;
     private BufferedWriter out;
+    private double lastRowMs = 0;
     private String fileName = "";
     private String status   = "not started";
     private int    rows     = 0;
@@ -95,6 +99,7 @@ public class ShooterLog {
     /** Write this loop's row (call once per loop, after the subsystems have run). */
     public void row(ShooterSubsystem shooter, IntakeSubsystem intake, Follower drive) {
         if (out == null) return;
+        long rowStart = System.nanoTime();
         if (lastT < 0) clock.reset();               // t = 0 at the first row (START)
         double t  = clock.seconds();
         double dt = lastT < 0 ? 0 : (t - lastT) * 1000.0;
@@ -116,13 +121,14 @@ public class ShooterLog {
         Pose pose = drive.pose();
         Velocity vel = drive.velocity();
         line += String.format(Locale.US,
-                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f",
+                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f",
                 Math.toDegrees(shooter.getTurretTargetRad()), Math.toDegrees(shooter.getactualTurretRad()),
                 Math.toDegrees(shooter.getTurretWantRad()), shooter.getTurretPower(),
                 shooter.getTurretPTerm(), shooter.getTurretITerm(), shooter.getTurretDTerm(),
                 shooter.getTurretKsTerm(), shooter.getTurretFfTerm(),
                 shooter.getTurretTransRate(), shooter.getTurretRotRate(), b(shooter.isTurretFlipping()),
-                pose.x(), pose.y(), Math.toDegrees(pose.heading()), vel.vx, vel.vy, vel.omega);
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()), vel.vx, vel.vy, vel.omega,
+                shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs);
         try {
             out.write(line);
             out.newLine();
@@ -130,6 +136,7 @@ public class ShooterLog {
         } catch (IOException e) {
             fail(e);
         }
+        lastRowMs = (System.nanoTime() - rowStart) / 1e6;
     }
 
     /** "shooter_log/<file> (n rows)", or why it isn't logging. */

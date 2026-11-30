@@ -198,9 +198,16 @@ public class GFORCE_Teleop extends CommandOpMode {
     @Override
     public void run() {
         timeCycle();
-        super.run();
-        gamepad2SimBalls();
-        manualDrive();
+        if (BiobuzzRobot.DRIVE_UPDATE_FIRST) {
+            manualDrive();          // the stick goes out as late as before; uses last loop's pose and aim
+            robot.updatePose();     // so the turret aims from a pose read just now
+            super.run();
+            gamepad2SimBalls();
+        } else {
+            super.run();
+            gamepad2SimBalls();
+            manualDrive();
+        }
         robot.update();
         showTelemetry();
     }
