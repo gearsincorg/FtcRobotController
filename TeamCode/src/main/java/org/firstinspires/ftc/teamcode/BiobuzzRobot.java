@@ -37,7 +37,7 @@ public class BiobuzzRobot {
     //          it with python tools/shotlog.py).
     //  false : no log.  Writing it costs about 2.6 ms of a 25 ms loop (measured
     //          2026-11-30), so turn it OFF for competition.
-    public static final boolean SHOOTER_LOG_ENABLED = true;
+    public static final boolean SHOOTER_LOG_ENABLED = false;
 
     // ---- DRIVE_UPDATE_FIRST ------------------------------------- Match: true
     //  true  : the pose is read at the START of each loop, so the turret aims
