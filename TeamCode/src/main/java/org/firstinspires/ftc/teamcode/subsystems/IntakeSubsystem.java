@@ -49,18 +49,35 @@ import java.util.function.BooleanSupplier;
  *              it doesn't stall against the closed gate.  A new ball at slot1 makes a gap and
  *              starts it again.
  *
- * Until the sensors are in use, SIMULATE_SENSORS swaps them for SimulatedSlots.  SIMULATED goes
+ * SIMULATE_TRANSFER_SENSORS swaps the slot sensors for SimulatedSlots.  SIMULATE_INTAKE_MOTORS goes
  * further: no intake hardware at all (motors, gate and sensors), with SimulatedSlots for the balls.
  */
 public class IntakeSubsystem extends SubsystemBase {
 
+    // #########################################################################
+    // ##  FEATURE SWITCHES - true / false settings to change in a hurry
+    // ##  Search the project for "FEATURE SWITCHES" to find them all.
+    // ##  Re-deploy after changing one.  "Match" = the setting for a match.
+    // #########################################################################
+
+    // ---- SIMULATE_TRANSFER_SENSORS ----------------------------- Match: false
+    //  true  : the ball count comes from SimulatedSlots instead of the four
+    //          slot sensors (telemetry warns).  TEST ONLY.
+    //  false : the real slot sensors are used.
+    public static final boolean SIMULATE_TRANSFER_SENSORS = false;
+
+    // ---- SIMULATE_INTAKE_MOTORS -------------------------------- Match: false
+    //  true  : no intake hardware is used at all (motors, gate and sensors may
+    //          be missing from the config); the balls come from SimulatedSlots.
+    //          TEST ONLY.
+    //  false : the real intake, transfer, gate and sensors are used.
+    public static final boolean SIMULATE_INTAKE_MOTORS = false;
+
+    // #########################################################################
+    // ##  END OF FEATURE SWITCHES
+    // #########################################################################
+
     // == Sensors =============================================================
-    // true: the ball count comes from SimulatedSlots instead of the slot sensors.
-    // TODO set false once the slot sensors are in use.
-    public static final boolean SIMULATE_SENSORS = false;
-    // true: no intake hardware is used (motors, gate and sensors can be missing).
-    // TODO set false once the intake is fitted.
-    public static final boolean SIMULATED        = false;
     private static final int    SIM_PRELOAD      = 4;
 
     // Sensor reading when a ball is in the slot (most digital sensors are active-low).
@@ -154,7 +171,7 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     public void init() {
-        if (!SIMULATED) {
+        if (!SIMULATE_INTAKE_MOTORS) {
             intake = opMode.hardwareMap.get(DcMotorEx.class, "intake");
             transfer = opMode.hardwareMap.get(DcMotorEx.class, "transfer");
             gate   = opMode.hardwareMap.tryGet(Servo.class, "gate");
@@ -169,7 +186,7 @@ public class IntakeSubsystem extends SubsystemBase {
             // but the speed for a given power now drops as the battery sags.
         }
 
-        if (SIMULATE_SENSORS || SIMULATED) {
+        if (SIMULATE_TRANSFER_SENSORS || SIMULATE_INTAKE_MOTORS) {
             sim = new SimulatedSlots(SIM_PRELOAD);
         } else {
             for (int i = 0; i < SLOT_NAMES.length; i++) {
@@ -197,7 +214,7 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     void showTelemetry() {
-        if (SIMULATED) {
+        if (SIMULATE_INTAKE_MOTORS) {
             opMode.telemetry.addLine("SIMULATED INTAKE (no hardware)");
         } else if (sim != null) {
             opMode.telemetry.addLine("SIMULATED BALL SENSORS");

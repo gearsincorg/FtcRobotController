@@ -25,6 +25,31 @@ import org.firstinspires.ftc.vision.opencv.ColorSpace;
 import org.opencv.core.Scalar;
 
 public class BiobuzzRobot {
+
+    // #########################################################################
+    // ##  FEATURE SWITCHES - true / false settings to change in a hurry
+    // ##  Search the project for "FEATURE SWITCHES" to find them all.
+    // ##  Re-deploy after changing one.  "Match" = the setting for a match.
+    // #########################################################################
+
+    // ---- SHOOTER_LOG_ENABLED ----------------------------------- Match: false
+    //  true  : write one log row per loop to /sdcard/FIRST/shooter_log/ (plot
+    //          it with python tools/shotlog.py).
+    //  false : no log.  Writing it costs about 2.6 ms of a 25 ms loop (measured
+    //          2026-11-30), so turn it OFF for competition.
+    public static final boolean SHOOTER_LOG_ENABLED = true;
+
+    // ---- DRIVE_UPDATE_FIRST ------------------------------------- Match: true
+    //  true  : the pose is read at the START of each loop, so the turret aims
+    //          from a fresh pose.  Teleop sets the stick command first; path
+    //          commands start one loop later.
+    //  false : the pose is read at the END of the loop, as before (about a loop
+    //          old when the turret aims).
+    public static final boolean DRIVE_UPDATE_FIRST = true;
+
+    // #########################################################################
+    // ##  END OF FEATURE SWITCHES
+    // #########################################################################
     public IntakeSubsystem intake;
     public VisionSubsystem vision;
     public ShooterSubsystem shooter;
@@ -32,9 +57,8 @@ public class BiobuzzRobot {
     public AutoConfig config;
 
     // Per-loop shooter log (util/ShooterLog): one CSV row per loop for the whole run, on the hub in
-    // /sdcard/FIRST/shooter_log/.  Pull and plot with `python tools/shotlog.py`.  false = off.
-    // Costs about 2.6 ms of a ~25 ms loop (measured 2026-11-30): set false for competition.
-    public static final boolean SHOOTER_LOG_ENABLED = true;
+    // /sdcard/FIRST/shooter_log/.  Pull and plot with `python tools/shotlog.py`.
+    // Switched by SHOOTER_LOG_ENABLED (FEATURE SWITCHES, top of this class).
     public ShooterLog shooterLog;
 
     private OpMode  opMode;
@@ -93,7 +117,8 @@ public class BiobuzzRobot {
         }
     }
 
-    // Where in the loop Pedro reads the pose and sends the drive command (Follower.update()).
+    // Loop order (switch DRIVE_UPDATE_FIRST, FEATURE SWITCHES at the top of this class): where in
+    // the loop Pedro reads the pose and sends the drive command (Follower.update()).
     //   false: at the END of the loop (update()), so the turret aims from a pose about a loop old.
     //   true:  at the START (updatePose(), before the subsystems), so the turret aims from a fresh pose;
     //          a drive command set during the loop goes out at the start of the next one, so teleop
@@ -101,7 +126,6 @@ public class BiobuzzRobot {
     //          path commands start one loop later.  Opmodes call updatePose() first in run() and
     //          update() last; only one of the two does the Follower.update().  The log's pose_age_ms
     //          shows the difference.
-    public static final boolean DRIVE_UPDATE_FIRST = true;
 
     /** Start of the loop: reads the pose and sends the drive command if DRIVE_UPDATE_FIRST. */
     public void updatePose() {

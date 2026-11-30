@@ -30,6 +30,25 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
  */
 public class Constants {
 
+    // #########################################################################
+    // ##  FEATURE SWITCHES - true / false settings to change in a hurry
+    // ##  Search the project for "FEATURE SWITCHES" to find them all.
+    // ##  Re-deploy after changing one.  "Match" = the setting for a match.
+    // #########################################################################
+
+    // ---- OCTOQUAD_I2C_FAST ---------------------------- Match: false (as now)
+    //  true  : leave the OctoQuad I2C bus at the 400 kHz (fast) speed its
+    //          driver sets.
+    //  false : put it back to 100 kHz (standard) after the localizer is
+    //          created.  Used to find out whether bus speed causes the OctoQuad
+    //          CRC errors (2026-11-29); applies to followers from create() and
+    //          the OctoQuad Bus Test.
+    public static final boolean OCTOQUAD_I2C_FAST = false;
+
+    // #########################################################################
+    // ##  END OF FEATURE SWITCHES
+    // #########################################################################
+
     public enum Chassis { PROTOTYPE, PRODUCTION }
 
     public static Follower create(HardwareMap h) {
@@ -52,13 +71,6 @@ public class Constants {
             new Foresight(foresight)
         );
     }
-
-    /**
-     * OctoQuad I2C bus speed.  The OctoQuad driver sets 400 kHz (fast) itself; false here puts it back
-     * to 100 kHz (standard) after the localizer is created.  For finding out whether bus speed causes
-     * the CRC errors (2026-11-29).  Applies to follower(s) from create() and the OctoQuad Bus Test.
-     */
-    public static final boolean OCTOQUAD_I2C_FAST = false;
 
     /** Last result of setOctoQuadBusSpeed, for telemetry. */
     public static String octoQuadBusSpeedStatus = "not set";
