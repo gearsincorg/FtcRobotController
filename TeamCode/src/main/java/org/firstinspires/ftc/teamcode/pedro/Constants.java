@@ -43,7 +43,7 @@ public class Constants {
     //          created.  Used to find out whether bus speed causes the OctoQuad
     //          CRC errors (2026-11-29); applies to followers from create() and
     //          the OctoQuad Bus Test.
-    public static final boolean OCTOQUAD_I2C_FAST = false;
+    public static final boolean OCTOQUAD_I2C_FAST = true;
 
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
