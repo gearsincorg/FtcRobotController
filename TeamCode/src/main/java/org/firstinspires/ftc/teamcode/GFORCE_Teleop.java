@@ -90,7 +90,7 @@ public class GFORCE_Teleop extends CommandOpMode {
     private static final double DRIVER_FORWARD = Math.toRadians(0);
 
     // Touchpad home pose (Pedro coordinates, heading 180 deg). Its own spot, not tied to any auto start.
-    private static final Pose HOME_POSE = new Pose(9, 57.75, Math.toRadians(180));
+    public static final Pose HOME_POSE = new Pose(9, 57.75, Math.toRadians(180));
 
     // class Methods
     private boolean             aimAtGoal = false;

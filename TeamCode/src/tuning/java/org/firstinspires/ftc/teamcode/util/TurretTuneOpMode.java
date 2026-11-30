@@ -207,8 +207,12 @@ public class TurretTuneOpMode extends CommandOpMode {
     // == Common ==================================================================
 
     private void pushGains(double ki) {
-        shooter.setTurretGains(TurretTuneConfig.KP, ki, TurretTuneConfig.KD,
-                               TurretTuneConfig.KS, TurretTuneConfig.KV);
+        ShooterSubsystem.TurretParams p = shooter.turretParams();
+        p.kp = TurretTuneConfig.KP;
+        p.ki = ki;
+        p.kd = TurretTuneConfig.KD;
+        p.ks = TurretTuneConfig.KS;
+        p.kv = TurretTuneConfig.KV;
     }
 
     private double windowRad() { return Math.toRadians(TurretTuneConfig.WINDOW_DEG); }

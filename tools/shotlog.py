@@ -46,6 +46,9 @@ RPM_TOLERANCE = 200          # ShooterSubsystem.RPM_TOLERANCE (isAtSpeed)
 NUMERIC = ["t_s", "dt_ms", "target_rpm", "command_rpm", "actual_rpm", "rpm_err", "ramping", "boosting",
            "at_speed", "ready", "gate_pos", "gate_open", "balls", "shoot_held", "dist_in", "hood_deg",
            "aim_err_deg", "volts", "power", "ff_power", "i_power"]
+# Turret columns (ShooterLog from 2026-11-30); logs without them get no turret panel.
+TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i", "tur_d", "tur_ks", "tur_ff",
+          "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega"]
 
 
 def fail(msg):
@@ -92,6 +95,9 @@ def read_rows(path):
                     raise ValueError("short row")
                 for k in NUMERIC:
                     row[k] = float(row[k]) if k in row else 0.0   # older logs lack newer columns
+                for k in TURRET:
+                    if k in row:
+                        row[k] = float(row[k])
                 rows.append(row)
             except (KeyError, ValueError, TypeError):
                 skipped += 1
@@ -250,6 +256,7 @@ PAGE = """<!doctype html>
   <span><b style="background:var(--boost)"></b>boost</span>
   <span><b style="background:var(--ramp)"></b>ramp</span>
   <span><i style="background:var(--volts)"></i>battery volts (lower panel)</span>
+  <span><i style="background:var(--target)"></i>/<i style="background:var(--actual);margin-left:5px"></i>turret target / actual, <i style="background:var(--boost)"></i>error (bottom panels, newer logs)</span>
 </div>
 <div class="ctl">Zoom: <input id="zoom" type="range" min="20" max="400" value="80"> <span id="zl"></span> px per second</div>
 <div class="frame">
@@ -266,7 +273,11 @@ const R = __DATA__;
 const M = {l:52, r:34, t:24};
 const H1 = 400;                   // RPM chart bottom
 const VT = H1 + 22, VB = VT + 90; // volts panel top / bottom
-const H = VB + 30;                // total (time labels below)
+const R_TUR = R.length > 0 && 'tur_target' in R[0];
+const TT = VB + 30, TB = TT + 150;  // turret angle panel
+const ET = TB + 30, EB = ET + 100;  // turret error panel (+-10 deg, clipped)
+const BOT = R_TUR ? EB : VB;        // bottom of the lowest panel
+const H = BOT + 30;               // total (time labels below)
 const svg = document.getElementById('plot'), tip = document.getElementById('tip');
 const axL = document.getElementById('axL'), axR = document.getElementById('axR');
 const t0 = R.length ? R[0].t_s : 0, tEnd = R.length ? R[R.length-1].t_s : 1;
@@ -279,6 +290,14 @@ let vMin = vs.length ? Math.min(...vs) : 11, vMax = vs.length ? Math.max(...vs) 
 vMin = Math.floor((vMin - 0.1) * 2) / 2; vMax = Math.ceil((vMax + 0.1) * 2) / 2;
 if (vMax - vMin < 1) vMax = vMin + 1;
 const vStep = vMax - vMin > 3 ? 1 : 0.5;
+let tMin = 0, tMax = 1;
+if (R_TUR) {
+  for (const r of R) { r.tur_err = r.tur_target - r.tur_actual;
+    tMin = Math.min(tMin, r.tur_target, r.tur_actual); tMax = Math.max(tMax, r.tur_target, r.tur_actual); }
+  tMin = Math.floor(tMin / 45) * 45; tMax = Math.ceil(tMax / 45) * 45;
+}
+const YT = v => TT + (TB - TT) * (1 - (v - tMin) / (tMax - tMin));
+const YE = v => ET + (EB - ET) * (0.5 - Math.max(-10, Math.min(10, v)) / 20);
 let pxs = 80, X;
 const Y  = v => M.t + (H1 - M.t) * (1 - v / rpmMax);
 const YB = v => M.t + (H1 - M.t) * (1 - v / 4.5);
@@ -342,11 +361,27 @@ function draw() {
   }
   txt(axL, 4, VT - 8, 'volts');
 
+  // Turret panels
+  if (R_TUR) {
+    bands('shoot_held', TT, TB - TT, c('--gate'));
+    bands('shoot_held', ET, EB - ET, c('--gate'));
+    for (let v = tMin; v <= tMax; v += tMax - tMin > 270 ? 90 : 45) {
+      svg.appendChild(el('line', {x1: 0, x2: W, y1: YT(v), y2: YT(v), stroke: c('--grid')}));
+      txt(axL, M.l - 6, YT(v) + 4, v, 'end');
+    }
+    txt(axL, 4, TT - 8, 'turret');
+    for (const v of [-10, -5, 0, 5, 10]) {
+      svg.appendChild(el('line', {x1: 0, x2: W, y1: YE(v), y2: YE(v), stroke: c('--grid')}));
+      txt(axL, M.l - 6, YE(v) + 4, v, 'end');
+    }
+    txt(axL, 4, ET - 8, 'error');
+  }
+
   // Time axis
   const step = pxs >= 150 ? 0.5 : pxs >= 60 ? 1 : 5;
   for (let s = Math.ceil(t0 / step) * step; s <= tEnd; s += step) {
-    svg.appendChild(el('line', {x1: X(s), x2: X(s), y1: VB, y2: VB + 4, stroke: c('--muted')}));
-    txt(svg, X(s), VB + 18, s.toFixed(step < 1 ? 1 : 0) + 's', 'middle');
+    svg.appendChild(el('line', {x1: X(s), x2: X(s), y1: BOT, y2: BOT + 4, stroke: c('--muted')}));
+    txt(svg, X(s), BOT + 18, s.toFixed(step < 1 ? 1 : 0) + 's', 'middle');
   }
 
   line('balls', c('--balls'), 1.5, YB, true);
@@ -354,8 +389,13 @@ function draw() {
   line('command_rpm', c('--command'), 1.5, Y, false);
   line('actual_rpm', c('--actual'), 2, Y, false);
   line('volts', c('--volts'), 1.5, YV, true, true);
+  if (R_TUR) {
+    line('tur_target', c('--target'), 1.5, YT, false);
+    line('tur_actual', c('--actual'), 1.5, YT, false);
+    line('tur_err', c('--boost'), 1.5, YE, false);
+  }
 
-  const cursor = el('line', {y1: M.t, y2: VB, stroke: c('--muted'), 'stroke-dasharray': '3 3', visibility: 'hidden'});
+  const cursor = el('line', {y1: M.t, y2: BOT, stroke: c('--muted'), 'stroke-dasharray': '3 3', visibility: 'hidden'});
   svg.appendChild(cursor);
   svg.onmousemove = e => {
     const box = svg.getBoundingClientRect();
@@ -372,6 +412,10 @@ function draw() {
       `gate ${r.gate_open ? 'OPEN' : 'closed'} (${r.gate_pos})  balls ${r.balls}  fire ${r.shoot_held ? 'held' : '-'}\\n` +
       `power ${r.power}  (ff ${r.ff_power}  i ${r.i_power})  battery ${r.volts} V` + '\\n' +
       `dist ${r.dist_in} in  hood ${r.hood_deg}  aim err ${r.aim_err_deg} deg` +
+      (R_TUR ? `\\nturret target ${r.tur_target}  actual ${r.tur_actual}  err ${r.tur_err.toFixed(1)}${r.tur_flip ? '  FLIP' : ''}\\n` +
+               `  power ${r.tur_power}  (p ${r.tur_p}  i ${r.tur_i}  d ${r.tur_d}  ks ${r.tur_ks}  ff ${r.tur_ff})\\n` +
+               `  target rate: driving ${r.tur_rate_trans}  turning ${r.tur_rate_rot} rad/s\\n` +
+               `robot vx ${r.vx}  vy ${r.vy} in/s  turn ${r.omega} rad/s` : '') +
       (r.blocked ? `\\nBLOCKED: ${r.blocked}` : '');
     tip.style.display = 'block';
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
@@ -395,6 +439,7 @@ def write_html(rows, src, quiet=False):
     data = []
     for r in rows:
         d = {k: r[k] for k in keep}
+        d.update((k, r[k]) for k in TURRET if k in r)
         d["boost_on"] = r["boosting"]
         d["ramp_on"] = r["ramping"]
         data.append(d)
