@@ -53,6 +53,43 @@ import java.util.function.BooleanSupplier;
  */
 public class ShooterSubsystem extends SubsystemBase {
 
+    // #########################################################################
+    // ##  FEATURE SWITCHES - true / false settings to change in a hurry
+    // ##  Search the project for "FEATURE SWITCHES" to find them all.
+    // ##  Re-deploy after changing one.  "Match" = the setting for a match.
+    // #########################################################################
+
+    // ---- TURRET_ENABLED ----------------------------------------- Match: true
+    //  true  : the turret aims the shooter and the driver controls the heading,
+    //          except while shooting with the turret at a soft limit (then the
+    //          chassis turns the rest).  isReady() checks the turret is on
+    //          target and can reach it.
+    //  false : the turret is held at 0 (backwards) and the chassis turns to aim
+    //          instead; isReady() checks the heading (if setRequireChassisAim).
+    public static final boolean TURRET_ENABLED    = true;
+
+    // ---- TURRET_SIMULATED -------------------------------------- Match: false
+    //  true  : the turret motor and hood servo are still commanded, but the
+    //          angle is read back as commanded (no encoder).  TEST ONLY.
+    //  false : the real turret encoder is used.
+    public static final boolean TURRET_SIMULATED  = false;
+
+    // ---- SHOOTER_SIMULATED ------------------------------------- Match: false
+    //  true  : the flywheel is still commanded, but its speed is read back as
+    //          commanded, so isAtSpeed() follows the command.  TEST ONLY.
+    //  false : the real flywheel encoder is used.
+    public static final boolean SHOOTER_SIMULATED = false;
+
+    // ---- BOOST_ENABLED ------------------------------------------ Match: true
+    //  true  : after a ball leaves, the flywheel runs at full power until it is
+    //          back at speed.
+    //  false : the normal speed loop only (slower recovery after each ball).
+    public static final boolean BOOST_ENABLED     = true;
+
+    // #########################################################################
+    // ##  END OF FEATURE SWITCHES
+    // #########################################################################
+
     // == Field targets ========================================================
     // Goal locations in Pedro coordinates (inches, origin at a field corner, 0-144).
     // RED side is x = 60, BLUE side x = 84.  Blue is red with y flipped about 72.
@@ -71,23 +108,6 @@ public class ShooterSubsystem extends SubsystemBase {
     // Direction the shooter points, relative to robot forward (+ is CCW), with the turret at 0.
     // 180 deg: the shooter faces straight backwards, so the chassis aims its back at the goal.
     public static final double TURRET_ZERO_RAD = Math.toRadians(180);
-
-    // == Mode flags ==========================================================
-    // TURRET_ENABLED
-    //   true : the turret aims the shooter.  The robot heading is only changed by the driver.
-    //          isReady() checks the turret is on its target (and can reach it).
-    //   false: the turret is held at 0 (backwards) and the chassis turns to aim the shooter
-    //          (teleop point-at-goal).  isReady() checks the robot heading (if setRequireChassisAim).
-    // SHOOTER_SIMULATED: the flywheel motor is still commanded as normal, but its speed is read
-    //   back as the speed commanded, not from the encoder (so isAtSpeed() follows the command).
-    // TURRET_SIMULATED: the turret motor and hood servo are still commanded as normal, but the turret
-    //   angle is read back as the angle commanded, not from the encoder.  (The hood servo has no
-    //   feedback either way.)
-    // Now: the shooter and turret both work (turret testing), so the turret aims and nothing is
-    // simulated.  The turret limits are narrowed to +-190 deg while testing.
-    public static final boolean TURRET_ENABLED    = true;
-    public static final boolean TURRET_SIMULATED  = false;
-    public static final boolean SHOOTER_SIMULATED = false;
 
     // == Turret ==============================================================
     private static final double AIM_TOLERANCE_RAD     = Math.toRadians(5);   // chassis aim (turret disabled)
@@ -217,8 +237,8 @@ public class ShooterSubsystem extends SubsystemBase {
     // flywheel runs at BOOST_POWER until it is at or above the target (BOOST_EXIT_RPM 0), then the
     // loop above takes over again with nothing reset.  The speed reading moves in ~64 RPM steps, so
     // BOOST_ENTER_RPM must be more than one step (at 50, one step down started it and it chattered
-    // on and off every 0.2-0.3 s while full).  false = loop only (boost off).
-    public static final boolean BOOST_ENABLED          = true;
+    // on and off every 0.2-0.3 s while full).  Switched by BOOST_ENABLED (FEATURE SWITCHES,
+    // top of this class).
     private static final double BOOST_ENTER_RPM        = 100;   // start boost this far below target
     private static final double BOOST_EXIT_RPM         = 0;     // stop once at or above the target
     private static final double BOOST_POWER            = 1.0;

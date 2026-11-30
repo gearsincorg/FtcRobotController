@@ -52,13 +52,28 @@ import java.util.function.DoubleSupplier;
  * SDK draws it with no results).
  */
 public class VisionSubsystem extends SubsystemBase {
+
+    // #########################################################################
+    // ##  FEATURE SWITCHES - true / false settings to change in a hurry
+    // ##  Search the project for "FEATURE SWITCHES" to find them all.
+    // ##  Re-deploy after changing one.  "Match" = the setting for a match.
+    // #########################################################################
+
+    // ---- MANUAL_EXPOSURE --------------------------------------- Match: false
+    //  true  : manual camera exposure (EXPOSURE_MS): less motion blur, better
+    //          for AprilTags, but the image darkens, so re-measure
+    //          POLLEN_YELLOW.
+    //  false : auto exposure, matching the Concept: Color-Locator (Rectangle)
+    //          test program.
+    private static final boolean MANUAL_EXPOSURE = false;
+
+    // #########################################################################
+    // ##  END OF FEATURE SWITCHES
+    // #########################################################################
     private static final String CAMERA_NAME = "Webcam 1";
     // Same as the yellow test program (Concept: Color-Locator (Rectangle)): 320x240, auto exposure.
     private static final Size   CAMERA_SIZE = new Size(320, 240);
 
-    // Manual exposure (low exposure time reduces motion blur, good for AprilTags) is off so the
-    // colors match the test program.  Turning it on darkens the image: re-measure POLLEN_YELLOW.
-    private static final boolean MANUAL_EXPOSURE = false;
     private static final int    EXPOSURE_MS = 6;
     private static final int    GAIN        = 250;
 

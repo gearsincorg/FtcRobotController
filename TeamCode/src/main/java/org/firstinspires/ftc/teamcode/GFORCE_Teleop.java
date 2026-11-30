@@ -50,6 +50,30 @@ import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
 @TeleOp(name = "G-FORCE TELEOP", group = "Competition")
 public class GFORCE_Teleop extends CommandOpMode {
 
+    // #########################################################################
+    // ##  FEATURE SWITCHES - true / false settings to change in a hurry
+    // ##  Search the project for "FEATURE SWITCHES" to find them all.
+    // ##  Re-deploy after changing one.  "Match" = the setting for a match.
+    // #########################################################################
+
+    // ---- BALL_CHASE_ENABLED ------------------------------------ Match: false
+    //  true  : hold L1 to chase the nearest yellow ball (the ball finder runs
+    //          only while L1 is held).  L1 also toggles the flower, so give the
+    //          chase another button first.
+    //  false : no ball detection in teleop; L1 only toggles the flower.
+    private static final boolean BALL_CHASE_ENABLED   = false;
+
+    // ---- CLUSTER_AIM_ENABLED ----------------------------------- Match: false
+    //  true  : holding R2 also turns the robot toward the AprilTag cluster when
+    //          it is seen (a fallback for goal aim); the tag finder runs only
+    //          while R2 is held.
+    //  false : no AprilTag work in teleop.
+    private static final boolean CLUSTER_AIM_ENABLED  = false;
+
+    // #########################################################################
+    // ##  END OF FEATURE SWITCHES
+    // #########################################################################
+
     // Declare robot Subsystems
     private BiobuzzRobot robot = new BiobuzzRobot(this);
     private final double DRIVE_SCALE_FACTOR = 1.00;  // was 1.0
@@ -70,11 +94,6 @@ public class GFORCE_Teleop extends CommandOpMode {
     // 1.0 <-> 0.5 takes 0.25 s), both into and out of the cap, and the normal drive ramp still
     // applies on top.  Turning is not capped.
     private static final double SHOOT_SPEED_CAP = 0.5;
-
-    // Optional vision features.  Off: the camera does no detection work and the button does nothing
-    // extra.  On: the finder runs only while its button (L1 / R2) is held.
-    private static final boolean BALL_CHASE_ENABLED   = false;   // hold L1: chase the nearest yellow ball (was for testing; L1 is now Flower Intake)
-    private static final boolean CLUSTER_AIM_ENABLED  = false;   // hold R2: turn toward the AprilTag cluster when seen (fallback for goal aim)
 
     // All turning uses Foresight's heading controller (robot.turnForError / turnToHeading); these
     // only limit the turn power.
@@ -99,7 +118,6 @@ public class GFORCE_Teleop extends CommandOpMode {
     private double              headingSetpoint = 0;
     private boolean             poseAutoReset = false;   // init found no start pose set, so reset it
     private int                 lastLedCount = -1;
-    private boolean             lastSimUp, lastSimDown;
 
 
     // == Standard Methods ===================================================
@@ -202,10 +220,8 @@ public class GFORCE_Teleop extends CommandOpMode {
             manualDrive();          // the stick goes out as late as before; uses last loop's pose and aim
             robot.updatePose();     // so the turret aims from a pose read just now
             super.run();
-            gamepad2SimBalls();
         } else {
             super.run();
-            gamepad2SimBalls();
             manualDrive();
         }
         robot.update();
@@ -419,14 +435,6 @@ public class GFORCE_Teleop extends CommandOpMode {
         } else {
             gamepad1.setLedColor(1, 0.5, 0, Gamepad.LED_DURATION_CONTINUOUS);
         }
-    }
-
-    /** Gamepad 2 D-pad up / down adds / removes a simulated ball. */
-    private void gamepad2SimBalls() {
-        if (gamepad2.dpad_up && !lastSimUp)     robot.intake.simAddBall();
-        if (gamepad2.dpad_down && !lastSimDown) robot.intake.simRemoveBall();
-        lastSimUp   = gamepad2.dpad_up;
-        lastSimDown = gamepad2.dpad_down;
     }
 
     public void setAlliance(boolean red) {
