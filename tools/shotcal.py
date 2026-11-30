@@ -9,8 +9,8 @@ to /sdcard/FIRST/shooter_cal.csv on the Control Hub.  This tool:
   2. uses every saved best shot (comp rows are skipped; nothing else is filtered and repeats are all
      kept), wherever it was taken from;
   3. groups the shots by measured distance to the goal into BIN_IN-inch bins and makes one table row
-     per bin: the mean distance, RPM, hood angle and flight time of its shots (an untimed bin gets its
-     flight time from a straight-line fit of the timed ones, or the current table if nothing was timed);
+     per bin: the mean distance, RPM and hood angle of its shots (flight time
+     comes from a straight-line fit of MEASURED_TOF; the CSV's flight times are ignored);
   4. prints the table and the spread within each bin, and rewrites the lines between
      "// BEGIN GENERATED SHOT_TABLE" and "// END GENERATED SHOT_TABLE" in ShooterSubsystem.java.
 
@@ -45,6 +45,12 @@ HUB_CSV = "/sdcard/FIRST/shooter_cal.csv"
 BEGIN = "// BEGIN GENERATED SHOT_TABLE"
 END = "// END GENERATED SHOT_TABLE"
 BIN_IN = 3.0        # shots whose distances round to the same multiple of this make one table row
+
+# Flight times timed by hand (stopwatch / video) at a distance, not tied to a saved shot:
+# (distance in, seconds).  These are the ONLY flight-time data: the tof_s column of the CSV is
+# ignored (timing with the gamepad was too hard), and every table row's flight time is a
+# straight-line fit through these (one point: scaled from it).  2026-11-29: 45 in 0.69 s, 78 in 0.72 s.
+MEASURED_TOF = [(45.0, 0.69), (78.0, 0.72)]
 
 COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "dist", "rpm", "hood_deg",
            "tof_s", "tof_n", "kind", "rpm_meas", "volts"]
@@ -168,7 +174,7 @@ def build_table(points, current):
     rows = []
     for set_dist in sorted(groups):
         ps = groups[set_dist]
-        timed = [p["tof"] for p in ps if p["tof"] is not None]
+        timed = []   # CSV flight times are ignored: MEASURED_TOF only
         rows.append({
             "set_dist": set_dist,
             "dist": mean([p["dist"] for p in ps]),
@@ -179,7 +185,7 @@ def build_table(points, current):
         })
 
     # Fill in untimed distances: straight-line fit of tof vs distance over the timed rows.
-    timed = [(r["dist"], r["tof"]) for r in rows if r["tof"] is not None]
+    timed = list(MEASURED_TOF)
     for r in rows:
         if r["tof"] is not None:
             r["tof_note"] = "measured"
@@ -263,11 +269,11 @@ def fit_table(points, text, degree):
     xs = [p["dist"] for p in points]
     c_rpm = polyfit(xs, [p["rpm"] for p in points], degree)
     c_hood = polyfit(xs, [p["hood"] for p in points], degree)
-    timed = [p for p in points if p["tof"] is not None]
-    tdeg = min(degree, len({round(p["dist"], 1) for p in timed}) - 1)
-    c_tof = polyfit([p["dist"] for p in timed], [p["tof"] for p in timed], tdeg) if tdeg >= 0 else None
+    timed = list(MEASURED_TOF)   # CSV flight times are ignored
+    tdeg = min(degree, len({round(d, 1) for d, _ in timed}) - 1)
+    c_tof = polyfit([d for d, _ in timed], [t for _, t in timed], tdeg) if tdeg >= 0 else None
 
-    print(f"\nFit (degree {degree}) of {len(points)} shots, {len(timed)} timed:")
+    print(f"\nFit (degree {degree}) of {len(points)} shots, {len(timed)} hand-timed flight times:")
     for p in sorted(points, key=lambda p: p["dist"]):
         print(f"   dist {p['dist']:5.1f}  rpm {p['rpm']:5.0f} (fit {poly(c_rpm, p['dist']):5.0f})  "
               f"hood {p['hood']:4.1f} (fit {poly(c_hood, p['dist']):4.1f})")
