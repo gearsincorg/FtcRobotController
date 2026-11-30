@@ -22,6 +22,17 @@ android {
     packagingOptions {
         jniLibs.useLegacyPackaging true
     }
+
+    // Two builds of the same app (same application ID, so installing one replaces the other):
+    //   competition: the robot app.  No Sloth/Panels/Pedro tuning libraries, so it boots ~17 s faster.
+    //   tuning:      adds the Pedro tuners and Panels (src/tuning/java) for the practice bench.
+    // Shared code is in src/main.  Pick the variant in Android Studio's Build Variants panel, or build
+    // :TeamCode:assembleCompetitionDebug / :TeamCode:assembleTuningDebug.
+    flavorDimensions = ['build']
+    productFlavors {
+        competition { dimension = 'build' }
+        tuning { dimension = 'build' }
+    }
 }
 
 // Generate paths/Path_<Group>.java from the .turt file groups in /turt_files.
@@ -109,4 +120,8 @@ tasks.named('preBuild') { dependsOn 'adbConnect' }
 
 dependencies {
     implementation project(':FtcRobotController')
+
+    // Only the tuning build: these bring in Sloth (a class scanner that slows app start-up).
+    tuningImplementation 'com.pedropathing:tuning:1.0.3'  // Pedro tuners
+    tuningImplementation 'com.bylazar:fullpanels:1.0.20'  // Panels dashboard (http://192.168.43.1:8001)
 }
