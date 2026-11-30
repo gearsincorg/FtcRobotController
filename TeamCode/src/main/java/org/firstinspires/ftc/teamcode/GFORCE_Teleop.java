@@ -64,6 +64,13 @@ public class GFORCE_Teleop extends CommandOpMode {
     private static final double DRIVE_ACCEL_HIGH_PER_S = 2.0;   // 2.0 alone stopped the tipping (sluggish)
     private static final double DRIVE_RAMP_MAX_DT_S = 0.05;   // a slow loop can't skip the ramp
 
+    // Speed cap while shooting (R2 held), to make shooting on the move easier: the left stick's
+    // translation is scaled by this (1.0 = no cap, so full stick = this fraction of full speed, and
+    // the stick keeps its fine control).  The scale itself changes at DRIVE_ACCEL_HIGH_PER_S (so
+    // 1.0 <-> 0.5 takes 0.25 s), both into and out of the cap, and the normal drive ramp still
+    // applies on top.  Turning is not capped.
+    private static final double SHOOT_SPEED_CAP = 0.5;
+
     // Optional vision features.  Off: the camera does no detection work and the button does nothing
     // extra.  On: the finder runs only while its button (L1 / R2) is held.
     private static final boolean BALL_CHASE_ENABLED   = false;   // hold L1: chase the nearest yellow ball (was for testing; L1 is now Flower Intake)
@@ -266,6 +273,7 @@ public class GFORCE_Teleop extends CommandOpMode {
 
      // Drive ramp state: the drive command actually sent last loop (driver frame).
     private double cmdAxial = 0, cmdLateral = 0;
+    private double speedScale = 1.0;    // current shooting speed cap scale (1.0 = none)
     private final ElapsedTime rampTimer = new ElapsedTime();
 
     /**
@@ -281,6 +289,14 @@ public class GFORCE_Teleop extends CommandOpMode {
     private double[] rampDrive(double axial, double lateral) {
         double dt = Math.min(rampTimer.seconds(), DRIVE_RAMP_MAX_DT_S);
         rampTimer.reset();
+
+        // Speed cap while shooting: move the cap scale toward its target at the drive ramp's rate,
+        // then scale the stick by it, so the ramp below sees a smooth command in both directions.
+        double capTarget = fireHeld() ? SHOOT_SPEED_CAP : 1.0;
+        double capStep = DRIVE_ACCEL_HIGH_PER_S * dt;
+        speedScale += Math.max(-capStep, Math.min(capStep, capTarget - speedScale));
+        axial   *= speedScale;
+        lateral *= speedScale;
 
         double dot = axial * cmdAxial + lateral * cmdLateral;
         boolean slowing = Math.hypot(axial, lateral) <= Math.hypot(cmdAxial, cmdLateral) && dot >= 0;
