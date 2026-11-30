@@ -47,6 +47,7 @@ Build and deploy from Android Studio. The default shell Java may be 8, which is 
 
 ## Deploying to the robot (Wi-Fi ADB)
 - The Gradle task `:TeamCode:adbConnect` (hooked to `preBuild`, so it runs on every build/Run) does `adb connect 192.168.43.1:5555` when the Control Hub is reachable. It never fails the build and skips quietly if you're not on the hub's Wi-Fi. `adb` is found via `sdk.dir` in `local.properties` or `ANDROID_HOME`.
+- Android Studio run configurations, shared in `.run/` (`.idea/` is git-ignored): "Connect and Deploy to Robot" (`adbConnect` + `installCompetitionDebug`) and "Connect and Deploy to Robot (Tuning)" (`installTuningDebug`). They ignore the Build Variants panel. There is no plain `installDebug` (ambiguous since the flavors).
 
 ## Conventions
 - Gamepads are PS4 (DualShock) style: name buttons by their PS4 names everywhere (code, comments, telemetry, docs): Cross, Circle, Square, Triangle, Share, Options, PS, Touchpad, L1/R1 (bumpers), L2/R2 (triggers), L3/R3 (stick presses), D-pad. In code use `GamepadKeys.Button.CROSS/CIRCLE/SQUARE/TRIANGLE/SHARE/OPTIONS` and `gamepad1.cross/circle/square/triangle/share/options` (same buttons as A/B/X/Y/BACK/START). Bumpers, triggers and stick presses have no PS-named field, so the code keeps `LEFT_BUMPER`, `right_trigger`, `RIGHT_STICK_BUTTON` etc. with an L1/R2/R3-style comment.
