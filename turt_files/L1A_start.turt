@@ -1,5 +1,5 @@
 {
-  "version": "2.6.0",
+  "version": "2.7.1",
   "header": {
     "info": "Created with Turtle Tracer",
     "copyright": "Copyright 2026 Matthew Allen. Licensed under the Modified Apache License, Version 2.0.",
@@ -18,8 +18,8 @@
       "id": "mvmz4gcf-38twv7",
       "name": "FarFlower",
       "endPoint": {
-        "x": 48.64679287305123,
-        "y": 130.9487750556793,
+        "x": 48,
+        "y": 128,
         "heading": "linear",
         "reverse": false,
         "startDeg": 90,
