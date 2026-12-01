@@ -163,6 +163,8 @@ public class GFORCE_Teleop extends CommandOpMode {
      */
     @Override
     public void initialize_loop() {
+        robot.vision.initLoop();   // manual exposure (periodic() doesn't run before START)
+
         boolean l1 = gamepad1.left_bumper;   // L1
         if (l1 && !lastInitL1) robot.intake.toggleFlower();
         lastInitL1 = l1;

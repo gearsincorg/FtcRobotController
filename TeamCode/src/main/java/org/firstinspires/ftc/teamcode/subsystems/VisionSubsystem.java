@@ -65,17 +65,17 @@ public class VisionSubsystem extends SubsystemBase {
     //          POLLEN_YELLOW.
     //  false : auto exposure, matching the Concept: Color-Locator (Rectangle)
     //          test program.
-    private static final boolean MANUAL_EXPOSURE = false;
+    private static final boolean MANUAL_EXPOSURE = true;
 
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
     private static final String CAMERA_NAME = "Webcam 1";
     // Same as the yellow test program (Concept: Color-Locator (Rectangle)): 320x240, auto exposure.
-    private static final Size   CAMERA_SIZE = new Size(320, 240);
+    private static final Size   CAMERA_SIZE = new Size(640, 480);
 
-    private static final int    EXPOSURE_MS = 6;
-    private static final int    GAIN        = 250;
+    private static final int    EXPOSURE_MS = 2;
+    private static final int    GAIN        = 10;
 
     // Ignore clusters that are seen from behind.
     private static final double MAX_ABS_ROLL = 90;
@@ -87,10 +87,15 @@ public class VisionSubsystem extends SubsystemBase {
 
     private String targetName = "RED";
     private AprilTagClusterDetection targetCluster = null;
+    // The cluster flickers in and out of detection frame to frame.  A cluster not seen for less than
+    // this long is still reported (its last pose), so a dropout isn't read as the hive tipping down
+    // or the target being lost.  Tune.
+    public static long LOST_TIMEOUT_MS = 250;
+    private long lastSeenNs = 0;
 
     // Hive tilt (getTiltAngleDeg(): the cluster's pitch in degrees, signed, + = tipping down).  waitForTipUpCommand()
     // waits for the tilt to drop below this, waitForTipDownCommand() for it to rise above it.  Tune.
-    public static double TILT_THRESHOLD_DEG = 10;
+    public static double TILT_THRESHOLD_DEG = 25;
     // Tilt reported when the cluster isn't seen: counts as above the threshold (tipped down).
     public static final double NO_CLUSTER_TILT_DEG = 90;
 
@@ -122,6 +127,9 @@ public class VisionSubsystem extends SubsystemBase {
         aprilTag = new AprilTagProcessor.Builder()
             .setDrawCubeProjection(true)
             .build();
+        // Image decimation 2: a compromise between range / steadiness and CPU cost (1 = full
+        // resolution, the SDK default is 3).
+        aprilTag.setDecimation(2);
 
         // Same settings as the Concept: Color-Locator (Rectangle) test program.
         ballLocator = new ColorBlobLocatorProcessor.Builder()
@@ -212,6 +220,9 @@ public class VisionSubsystem extends SubsystemBase {
                 opMode.telemetry.addData("Tags", "%s %d%%  x %4.1f y %4.1f  rng %4.1f brg %4.1f yaw %4.1f  pitch %4.1f",
                         targetCluster.metadata.name, targetCluster.percentClusterFound,
                         pose.x, pose.y, pose.range, pose.bearing, pose.yaw, pose.pitch);
+                if ((System.nanoTime() - lastSeenNs) > 50_000_000L) {
+                    opMode.telemetry.addLine(String.format("  Tags held, last seen %d ms ago", (System.nanoTime() - lastSeenNs) / 1_000_000L));
+                }
             } else {
                 opMode.telemetry.addData("Tags", "no %s cluster", targetName);
             }
@@ -368,21 +379,49 @@ public class VisionSubsystem extends SubsystemBase {
         if (visionPortal != null) visionPortal.close();
     }
 
-    private void updateTarget() {
-        targetCluster = null;
-        if (aprilTag == null || !aprilTagSwitch.hasResults()) return;
-
-        List<AprilTagDetection> detections = aprilTag.getDetections();
-        for (AprilTagDetection detection : detections) {
+    /** The cluster of our alliance colour seen from the front in the latest frame, or null.  No hold. */
+    private AprilTagClusterDetection findCluster() {
+        if (aprilTag == null) return null;
+        for (AprilTagDetection detection : aprilTag.getDetections()) {
             if (detection instanceof AprilTagClusterDetection) {
                 AprilTagClusterDetection cluster = (AprilTagClusterDetection) detection;
                 if (cluster.metadata.name.contains(targetName) &&
                     Math.abs(cluster.ftcPose.roll) < MAX_ABS_ROLL) {
-                    targetCluster = cluster;
-                    break;
+                    return cluster;
                 }
             }
         }
+        return null;
+    }
+
+    /**
+     * Telemetry line for init (periodic() doesn't run then): the pitch of the alliance cluster in the
+     * latest frame, straight from the detector (no hold window), or "not seen".  AprilTags must be on.
+     */
+    public String rawPitchText() {
+        if (aprilTag == null || !aprilTagSwitch.hasResults()) return "waiting for a frame";
+        AprilTagClusterDetection c = findCluster();
+        return (c == null) ? "not seen (" + targetName + ")"
+                : String.format("%s  pitch %5.1f deg  roll %5.1f  rng %4.1f",
+                        c.metadata.name, c.ftcPose.pitch, c.ftcPose.roll, c.ftcPose.range);
+    }
+
+    private void updateTarget() {
+        if (aprilTag == null || !aprilTagSwitch.hasResults()) {
+            targetCluster = null;   // finder off or no frame yet: nothing to hold
+            return;
+        }
+
+        AprilTagClusterDetection found = findCluster();
+
+        long now = System.nanoTime();
+        if (found != null) {
+            targetCluster = found;
+            lastSeenNs = now;
+        } else if (targetCluster != null && (now - lastSeenNs) > LOST_TIMEOUT_MS * 1_000_000L) {
+            targetCluster = null;   // gone for longer than the window: really lost
+        }
+        // else: keep the last cluster (a dropout shorter than LOST_TIMEOUT_MS)
     }
 
     /**
@@ -402,9 +441,19 @@ public class VisionSubsystem extends SubsystemBase {
         } else {
             visionPortal.getCameraControl(ExposureControl.class)
                     .setExposure((long) EXPOSURE_MS, TimeUnit.MILLISECONDS);
-            visionPortal.getCameraControl(GainControl.class).setGain(GAIN);
+            // The camera's gain range is device specific (the Arducam OV9782 is 0..100): clamp.
+            GainControl gain = visionPortal.getCameraControl(GainControl.class);
+            gain.setGain(Math.max(gain.getMinGain(), Math.min(gain.getMaxGain(), GAIN)));
             exposureStep = 2;
         }
+    }
+
+    /**
+     * Call from an opmode's initialize_loop(): the scheduler (and so periodic()) doesn't run before
+     * START, but the camera streams during init, so apply manual exposure there too.
+     */
+    public void initLoop() {
+        updateExposure();
     }
 
     // == Command methods  ==========================================

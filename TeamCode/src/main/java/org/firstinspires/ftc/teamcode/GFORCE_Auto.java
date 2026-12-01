@@ -49,10 +49,12 @@ public class GFORCE_Auto extends CommandOpMode {
 
         robot.clearBulkCache();   // the scheduler doesn't run during init, so clear it here
         robot.intake.refreshSensors();
+        robot.vision.initLoop();   // manual exposure (periodic() doesn't run before START)
 
         telemetry.addData("Preload", "%d balls  [ %s]%s", robot.intake.ballCount(),
                 robot.intake.slotPattern(), robot.intake.isSimulated() ? "  (SIMULATED)" : "");
         telemetry.addData("Turret", "homed at init: it must point straight back (re-init if not)");
+        telemetry.addData("Hive", robot.vision.rawPitchText());
         telemetry.update();
     }
 
