@@ -39,6 +39,7 @@ public class GFORCE_Auto extends CommandOpMode {
     /** Push the menu choices (goal side, start pose) to the robot whenever they change. */
     private void applyConfig() {
         robot.shooter.setAlliance(robot.config.red);
+        robot.vision.setAlliance(robot.config.red);   // which cluster the tilt waits and Hive line look at
     }
 
     /** Run the setup menu and show the preload so the drive team can check both before START. */
