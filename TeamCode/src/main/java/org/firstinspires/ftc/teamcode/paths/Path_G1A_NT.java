@@ -50,7 +50,7 @@ public class Path_G1A_NT {
     //        Create a public method below for each file in the pp folder.
     // =================================================
 
-    // Generated from G1A_NT_start.turt
+    // Generated from G1A_NT/start.turt
     public Pose getStartPose() {
         return poseFactory.of(31, 10, 270); // from start path in this name group
     }
@@ -66,7 +66,7 @@ public class Path_G1A_NT {
         return new NamedFollowPathCommand(robot, "G1A_NT_start", new String[] {"garden"}, path_startPath);
     }
 
-    // Generated from G1A_NT_1.turt
+    // Generated from G1A_NT/1.turt
     public FollowPathCommand path_1() {
         final Pose start = poseFactory.of(30.875, 16, 230);
         final Pose garden = poseFactory.of(8, 9, 270);
@@ -79,7 +79,7 @@ public class Path_G1A_NT {
         return new NamedFollowPathCommand(robot, "G1A_NT_1", new String[] {"garden"}, path_1Path);
     }
 
-    // Generated from G1A_NT_2.turt
+    // Generated from G1A_NT/2.turt
     public FollowPathCommand path_2() {
         final Pose start = poseFactory.of(8, 9, 270);
         final Pose transition = poseFactory.of(32.0671, 33.3781, 90);
@@ -98,7 +98,7 @@ public class Path_G1A_NT {
         return new NamedFollowPathCommand(robot, "G1A_NT_2", new String[] {"transition", "point2", "point3"}, path_2Path);
     }
 
-    // Generated from G1A_NT_3.turt
+    // Generated from G1A_NT/3.turt
     public FollowPathCommand path_3() {
         final Pose start = poseFactory.of(44, 120, 110);
         final Pose nearFlower = poseFactory.of(48, 125.2, 90);
@@ -112,7 +112,7 @@ public class Path_G1A_NT {
         return new NamedFollowPathCommand(robot, "G1A_NT_3", new String[] {"nearFlower", "point2"}, path_3Path);
     }
 
-    // Generated from G1A_NT_4.turt
+    // Generated from G1A_NT/4.turt
     public FollowPathCommand path_4() {
         final Pose start = poseFactory.of(48, 128, 90);
         final Pose nearShoot = poseFactory.of(15, 48, 180);
@@ -126,7 +126,7 @@ public class Path_G1A_NT {
         return new NamedFollowPathCommand(robot, "G1A_NT_4", new String[] {"nearShoot"}, path_4Path);
     }
 
-    // Generated from G1A_NT_5.turt
+    // Generated from G1A_NT/5.turt
     public FollowPathCommand path_5() {
         final Pose start = poseFactory.of(15, 48, 180);
         final Pose nearShoot = poseFactory.of(25, 34, 210);

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Convert Turtle Tracer .turt files into one path class per file-name group.
 
-Files in /turt_files are grouped by the text before the last underscore of the file name
-(G1A_start.turt, G1A_2.turt -> group "G1A").  Each group becomes
-TeamCode/.../teamcode/paths/Path_<Group>.java.  Every group needs exactly one file ending in
-_start; its starting position becomes getStartPose().  Within a group the files are sorted
-(numbers in natural order, so _2 comes before _10) and each becomes a method path_<suffix>().
+Each sub-folder of /turt_files is a group (turt_files/G1A/start.turt, turt_files/G1A/2.turt ->
+group "G1A"); the file names are just the path names.  Each group becomes
+TeamCode/.../teamcode/paths/Path_<Group>.java.  Every folder needs exactly one start.turt; its
+starting position becomes getStartPose().  Within a group the files are sorted (numbers in
+natural order, so 2 comes before 10) and each becomes a method path_<name>().
 
 It also writes paths/AutoRoutine.java, an enum with one entry per path FAMILY that the auto setup
 menu (util/AutoConfig) lists and GFORCE_Auto runs.  A group named <Family>_NT (e.g. Fred_NT) is the
@@ -217,7 +217,7 @@ def build_method(turt_path, method, is_start):
     if not segments:
         raise TurtError("file contains no paths")
 
-    out = [f"    // Generated from {turt_path.name}",
+    out = [f"    // Generated from {turt_path.parent.name}/{turt_path.name}",
            f"    public FollowPathCommand {method}() {{"]
     for name, x, y, deg in poses:
         if name == "start" and is_start:
@@ -232,7 +232,8 @@ def build_method(turt_path, method, is_start):
     # NamedFollowPathCommand (same package) is a FollowPathCommand that also reports the path
     # and line names for telemetry.
     names = ", ".join(f'"{n}"' for n in line_names)
-    out.append(f"        return new NamedFollowPathCommand(robot, \"{turt_path.stem}\", "
+    # Telemetry name keeps the old <Group>_<name> form (G1A_NT_2).
+    out.append(f"        return new NamedFollowPathCommand(robot, \"{turt_path.parent.name}_{turt_path.stem}\", "
                f"new String[] {{{names}}}, {method}Path);")
     out.append("    }")
     start_pose = (num(poses[0][1]), num(poses[0][2]), num(poses[0][3]))
@@ -240,7 +241,8 @@ def build_method(turt_path, method, is_start):
 
 
 def natural_key(text):
-    return [int(t) if t.isdigit() else t.lower() for t in re.findall(r"\d+|\D+", text)]
+    # (0, number) / (1, text) pairs, so a name that starts with a number and one that doesn't can be compared.
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t.lower()) for t in re.findall(r"\d+|\D+", text)]
 
 
 def clean(text):
@@ -265,12 +267,16 @@ def read_text(path):
 
 
 def find_groups():
+    """One group per sub-folder of turt_files; each file's stem (start, 1, 2...) is its suffix."""
+    strays = sorted(p.name for p in TURT_DIR.glob("*.turt"))
+    if strays:
+        raise TurtError(f"{', '.join(strays)}: .turt files must be in a folder named after their group "
+                        f"(turt_files/<Group>/<name>.turt)")
     groups = {}
-    for path in sorted(TURT_DIR.glob("*.turt"), key=lambda p: natural_key(p.name)):
-        if "_" not in path.stem:
-            raise TurtError(f"{path.name}: file names must be <Group>_<suffix>.turt")
-        prefix, suffix = path.stem.rsplit("_", 1)
-        groups.setdefault(clean(prefix), []).append((clean(suffix), path))
+    for folder in sorted(p for p in TURT_DIR.iterdir() if p.is_dir()):
+        files = sorted(folder.glob("*.turt"), key=lambda p: natural_key(p.name))
+        if files:
+            groups[clean(folder.name)] = [(clean(p.stem), p) for p in files]
     return groups
 
 
@@ -309,7 +315,7 @@ def build_group(group, members, template_text):
     cls = f"Path_{group}"
     starts = [m for m in members if m[0].lower() == START_SUFFIX]
     if len(starts) != 1:
-        raise TurtError(f"needs exactly one *_{START_SUFFIX}.turt file (found {len(starts)})")
+        raise TurtError(f"needs exactly one {START_SUFFIX}.turt file (found {len(starts)})")
     # The start file first, then the rest in natural order.
     ordered = starts + sorted((m for m in members if m not in starts), key=lambda m: natural_key(m[0]))
 
@@ -320,11 +326,11 @@ def build_group(group, members, template_text):
         try:
             code, pose = build_method(path, method, is_start)
         except TurtError as error:
-            raise TurtError(f"{path.name}: {error}")
+            raise TurtError(f"{path.parent.name}/{path.name}: {error}")
         except (KeyError, TypeError, ValueError) as error:
-            raise TurtError(f"{path.name}: {error!r}")
+            raise TurtError(f"{path.parent.name}/{path.name}: {error!r}")
         if is_start:
-            marker = f"    // Generated from {path.name}\n"
+            marker = f"    // Generated from {path.parent.name}/{path.name}\n"
             code = code.replace(marker,
                                 marker +
                                 "    public Pose getStartPose() {\n"
@@ -445,7 +451,7 @@ def main():
         try:
             text, target = build_group(group, members, template_text)
             outputs.append((text, target))
-            print(f"  {group}: {', '.join(p.name for _, p in members)} -> {target.name}")
+            print(f"  {group}/: {', '.join(p.name for _, p in members)} -> {target.name}")
         except TurtError as error:
             failed = True
             print(f"  {group}: ERROR {error}")

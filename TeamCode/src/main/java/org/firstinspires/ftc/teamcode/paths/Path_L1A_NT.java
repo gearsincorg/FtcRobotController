@@ -43,7 +43,7 @@ public class Path_L1A_NT {
     //        Create a public method below for each file in the pp folder.
     // =================================================
 
-    // Generated from L1A_NT_start.turt
+    // Generated from L1A_NT/start.turt
     public Pose getStartPose() {
         return poseFactory.of(65.6446, 134.7929, 90); // from start path in this name group
     }

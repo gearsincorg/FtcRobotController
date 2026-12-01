@@ -50,12 +50,12 @@ def findPython() {
 
 tasks.register('generatePaths', Exec) {
     group = 'build'
-    description = 'Converts turt_files/*.turt files into path classes in the paths folder (tools/turt2java.py)'
+    description = 'Converts turt_files/<Group>/*.turt files into path classes in the paths folder (tools/turt2java.py)'
 
     def script = rootProject.file('tools/turt2java.py')
     def python = findPython()
 
-    inputs.files(fileTree(rootProject.file('turt_files')) { include '*.turt' }, script)
+    inputs.files(fileTree(rootProject.file('turt_files')) { include '**/*.turt' }, script)
     outputs.dir('src/main/java/org/firstinspires/ftc/teamcode/paths')
 
     onlyIf {
