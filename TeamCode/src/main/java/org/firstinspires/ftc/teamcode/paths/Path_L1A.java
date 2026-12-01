@@ -53,12 +53,12 @@ public class Path_L1A {
 
     // Generated from L1A_start.turt
     public Pose getStartPose() {
-        return poseFactory.of(65.6446, 134.7929, 90); // from start path in this name group
+        return poseFactory.of(58, 134.0906, 90); // from start path in this name group
     }
 
     public FollowPathCommand path_start() {
         final Pose start = getStartPose();
-        final Pose farFlower = poseFactory.of(60, 120, 90);
+        final Pose farFlower = poseFactory.of(58, 120, 90);
 
         Path path_startPath = Paths.path(
                 line(start, farFlower).linear(start, farFlower)
@@ -69,7 +69,7 @@ public class Path_L1A {
 
     // Generated from L1A_1.turt
     public FollowPathCommand path_1() {
-        final Pose start = poseFactory.of(60, 120, 90);
+        final Pose start = poseFactory.of(58, 120, 90);
         final Pose farFlower = poseFactory.of(48, 128, 90);
         final Pose farFlowerControl1 = poseFactory.of(48, 120, 0);
 
