@@ -19,7 +19,7 @@
       "name": "Garden",
       "endPoint": {
         "x": 8,
-        "y": 10,
+        "y": 9,
         "heading": "linear",
         "startDeg": 230,
         "endDeg": 270
