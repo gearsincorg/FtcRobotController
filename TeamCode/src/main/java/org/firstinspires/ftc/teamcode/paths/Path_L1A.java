@@ -35,7 +35,8 @@ public class Path_L1A {
 
         // Add paths and other subsystem commands here
         auto.addCommands(robot.shooter.startTrackingCommand());
-        auto.addCommands(path_start(), robot.vision.waitForTipUpCommand(), robot.aimAndShootCommand());  // shoot everything.
+        auto.addCommands(path_start(), robot.intake.flowerDownCommand(), robot.vision.waitForTipUpCommand(), robot.aimAndShootCommand());  // shoot everything.
+        auto.addCommands(path_1());  
 
         auto.addCommands(new ParallelCommandGroup(new JiggleCommand(robot, 1000), robot.aimAndShootCommand()));
         auto.addCommands(new PruneCommand(robot, 0.4, 250),robot.aimAndShootCommand(2000));
@@ -57,15 +58,26 @@ public class Path_L1A {
 
     public FollowPathCommand path_start() {
         final Pose start = getStartPose();
-        final Pose farFlower = poseFactory.of(48, 128, 90);
-        final Pose farFlowerControl1 = poseFactory.of(65.6446, 116.9, 0);
-        final Pose farFlowerControl2 = poseFactory.of(48.6468, 120.6654, 0);
+        final Pose farFlower = poseFactory.of(60, 120, 90);
 
         Path path_startPath = Paths.path(
-                curve(start, farFlowerControl1, farFlowerControl2, farFlower).linear(start, farFlower)
+                line(start, farFlower).linear(start, farFlower)
         );
 
         return new NamedFollowPathCommand(robot, "L1A_start", new String[] {"farFlower"}, path_startPath);
+    }
+
+    // Generated from L1A_1.turt
+    public FollowPathCommand path_1() {
+        final Pose start = poseFactory.of(60, 120, 90);
+        final Pose farFlower = poseFactory.of(48, 128, 90);
+        final Pose farFlowerControl1 = poseFactory.of(48, 120, 0);
+
+        Path path_1Path = Paths.path(
+                curve(start, farFlowerControl1, farFlower).linear(start, farFlower)
+        );
+
+        return new NamedFollowPathCommand(robot, "L1A_1", new String[] {"farFlower"}, path_1Path);
     }
 
     // Generated from L1A_7.turt
@@ -75,7 +87,7 @@ public class Path_L1A {
         final Pose driveToShootControl1 = poseFactory.of(48, 120, 0);
 
         Path path_7Path = Paths.path(
-                curve(start, driveToShootControl1, driveToShoot).linear(start, driveToShoot)
+                curve(start, driveToShootControl1, driveToShoot).linear(start, driveToShoot).with(maxVelocity(45))
         );
 
         return new NamedFollowPathCommand(robot, "L1A_7", new String[] {"driveToShoot"}, path_7Path);

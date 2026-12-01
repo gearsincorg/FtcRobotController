@@ -74,7 +74,7 @@ public class VisionSubsystem extends SubsystemBase {
     // Same as the yellow test program (Concept: Color-Locator (Rectangle)): 320x240, auto exposure.
     private static final Size   CAMERA_SIZE = new Size(640, 480);
 
-    private static final int    EXPOSURE_MS = 2;
+    private static final int    EXPOSURE_MS = 1;
     private static final int    GAIN        = 10;
 
     // Ignore clusters that are seen from behind.
@@ -127,9 +127,9 @@ public class VisionSubsystem extends SubsystemBase {
         aprilTag = new AprilTagProcessor.Builder()
             .setDrawCubeProjection(true)
             .build();
-        // Image decimation 2: a compromise between range / steadiness and CPU cost (1 = full
-        // resolution, the SDK default is 3).
-        aprilTag.setDecimation(2);
+        // Image decimation 1: full resolution, best range / steadiness, most CPU (the SDK default
+        // is 3).
+        aprilTag.setDecimation(1);
 
         // Same settings as the Concept: Color-Locator (Rectangle) test program.
         ballLocator = new ColorBlobLocatorProcessor.Builder()

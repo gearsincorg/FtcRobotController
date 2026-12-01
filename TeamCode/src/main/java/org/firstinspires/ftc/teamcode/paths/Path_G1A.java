@@ -151,7 +151,7 @@ public class Path_G1A {
         final Pose driveToShootControl1 = poseFactory.of(48, 120, 0);
 
         Path path_7Path = Paths.path(
-                curve(start, driveToShootControl1, driveToShoot).linear(start, driveToShoot)
+                curve(start, driveToShootControl1, driveToShoot).linear(start, driveToShoot).with(maxVelocity(55))
         );
 
         return new NamedFollowPathCommand(robot, "G1A_7", new String[] {"driveToShoot"}, path_7Path);
