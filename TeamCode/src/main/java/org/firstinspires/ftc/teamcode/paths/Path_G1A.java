@@ -64,7 +64,7 @@ public class Path_G1A {
     //        Create a public method below for each file in the pp folder.
     // =================================================
 
-    // Generated from G1A_start.turt
+    // Generated from G1A/start.turt
     public Pose getStartPose() {
         return poseFactory.of(32, 10, 270); // from start path in this name group
     }
@@ -81,7 +81,7 @@ public class Path_G1A {
         return new NamedFollowPathCommand(robot, "G1A_start", new String[] {"toGarden"}, path_startPath);
     }
 
-    // Generated from G1A_1.turt
+    // Generated from G1A/1.turt
     public FollowPathCommand path_1() {
         final Pose start = poseFactory.of(8, 10, 270);
         final Pose tiltCheck = poseFactory.of(32, 24, 90);
@@ -94,7 +94,7 @@ public class Path_G1A {
         return new NamedFollowPathCommand(robot, "G1A_1", new String[] {"tiltCheck"}, path_1Path);
     }
 
-    // Generated from G1A_2.turt
+    // Generated from G1A/2.turt
     public FollowPathCommand path_2() {
         final Pose start = poseFactory.of(32, 24, 90);
         final Pose toFlower = poseFactory.of(32, 110, 90);
@@ -110,7 +110,7 @@ public class Path_G1A {
         return new NamedFollowPathCommand(robot, "G1A_2", new String[] {"toFlower", "point2"}, path_2Path);
     }
 
-    // Generated from G1A_5.turt
+    // Generated from G1A/5.turt
     public FollowPathCommand path_5() {
         final Pose start = poseFactory.of(36, 24, 90);
         final Pose toFlower = poseFactory.of(15, 48, 180);
@@ -124,7 +124,7 @@ public class Path_G1A {
         return new NamedFollowPathCommand(robot, "G1A_5", new String[] {"toFlower"}, path_5Path);
     }
 
-    // Generated from G1A_6.turt
+    // Generated from G1A/6.turt
     public FollowPathCommand path_6() {
         final Pose start = poseFactory.of(15, 48, 180);
         final Pose toFlower = poseFactory.of(32, 56, 90);
@@ -144,7 +144,7 @@ public class Path_G1A {
         return new NamedFollowPathCommand(robot, "G1A_6", new String[] {"toFlower", "point2", "point3"}, path_6Path);
     }
 
-    // Generated from G1A_7.turt
+    // Generated from G1A/7.turt
     public FollowPathCommand path_7() {
         final Pose start = poseFactory.of(48, 128, 90);
         final Pose driveToShoot = poseFactory.of(14, 120, 0);

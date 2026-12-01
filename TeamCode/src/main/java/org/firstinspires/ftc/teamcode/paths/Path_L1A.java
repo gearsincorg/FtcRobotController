@@ -51,7 +51,7 @@ public class Path_L1A {
     //        Create a public method below for each file in the pp folder.
     // =================================================
 
-    // Generated from L1A_start.turt
+    // Generated from L1A/start.turt
     public Pose getStartPose() {
         return poseFactory.of(58, 134.0906, 90); // from start path in this name group
     }
@@ -67,7 +67,7 @@ public class Path_L1A {
         return new NamedFollowPathCommand(robot, "L1A_start", new String[] {"farFlower"}, path_startPath);
     }
 
-    // Generated from L1A_1.turt
+    // Generated from L1A/1.turt
     public FollowPathCommand path_1() {
         final Pose start = poseFactory.of(58, 120, 90);
         final Pose farFlower = poseFactory.of(48, 128, 90);
@@ -80,7 +80,7 @@ public class Path_L1A {
         return new NamedFollowPathCommand(robot, "L1A_1", new String[] {"farFlower"}, path_1Path);
     }
 
-    // Generated from L1A_7.turt
+    // Generated from L1A/7.turt
     public FollowPathCommand path_7() {
         final Pose start = poseFactory.of(48, 128, 90);
         final Pose driveToShoot = poseFactory.of(14, 120, 0);

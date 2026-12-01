@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Draw every autonomous path from /turt_files over a 144x144 in field.
 
-Reads the .turt files directly (same grouping as turt2java.py: text before the
-last underscore is the group, `_start` is the first path, then 2, 3, ... in
+Reads the .turt files directly (same grouping as turt2java.py: each folder in
+turt_files is a group, `start.turt` is the first path, then 1, 2, 3, ... in
 natural order), so the picture never goes stale.  Writes tools/auto_paths.svg.
 
     python tools/paths2svg.py
@@ -71,10 +71,12 @@ def bezier(pts, n=60):
 
 def load_groups():
     groups = {}
-    for f in glob.glob(os.path.join(ROOT, "turt_files", "*.turt")):
-        name = os.path.splitext(os.path.basename(f))[0]
-        group, _, suffix = name.rpartition("_")
-        groups.setdefault(group, {})[suffix] = json.load(open(f))
+    # One folder per group: turt_files/<group>/<name>.turt (name = start, 1, 2, ...)
+    for f in glob.glob(os.path.join(ROOT, "turt_files", "*", "*.turt")):
+        group = os.path.basename(os.path.dirname(f))
+        suffix = os.path.splitext(os.path.basename(f))[0]
+        with open(f) as fh:
+            groups.setdefault(group, {})[suffix] = json.load(fh)
     return groups
 
 
