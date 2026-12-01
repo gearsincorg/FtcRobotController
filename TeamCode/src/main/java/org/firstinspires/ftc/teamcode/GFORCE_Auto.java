@@ -40,6 +40,7 @@ public class GFORCE_Auto extends CommandOpMode {
     private void applyConfig() {
         robot.shooter.setAlliance(robot.config.red);
         robot.vision.setAlliance(robot.config.red);   // which cluster the tilt waits and Hive line look at
+        robot.vision.setManualExposure(robot.config.cameraExposure, robot.config.cameraGain);
     }
 
     /** Run the setup menu and show the preload so the drive team can check both before START. */

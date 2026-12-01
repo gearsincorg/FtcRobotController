@@ -111,6 +111,10 @@ public class BiobuzzRobot {
         config = new AutoConfig(opMode);
         config.initialize();
 
+        // Camera exposure and gain come from the saved auto setup in every opmode (auto's menu
+        // changes them live during init).
+        vision.setManualExposure(config.cameraExposure, config.cameraGain);
+
         if (SHOOTER_LOG_ENABLED) {
             shooterLog = new ShooterLog(opMode);
             shooterLog.start(opMode.getClass().getSimpleName());

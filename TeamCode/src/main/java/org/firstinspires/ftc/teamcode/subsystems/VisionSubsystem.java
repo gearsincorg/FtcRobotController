@@ -74,8 +74,12 @@ public class VisionSubsystem extends SubsystemBase {
     // Same as the yellow test program (Concept: Color-Locator (Rectangle)): 320x240, auto exposure.
     private static final Size   CAMERA_SIZE = new Size(640, 480);
 
-    private static final int    EXPOSURE_MS = 1;
-    private static final int    GAIN        = 10;
+    // Defaults for manual exposure (ms) and gain, used until BiobuzzRobot passes the saved auto
+    // setup values (setManualExposure()), in every opmode.
+    public static final int     EXPOSURE_MS = 1;
+    public static final int     GAIN        = 10;
+    private int exposureMs = EXPOSURE_MS;
+    private int gainValue  = GAIN;
 
     // Ignore clusters that are seen from behind.
     private static final double MAX_ABS_ROLL = 90;
@@ -440,12 +444,24 @@ public class VisionSubsystem extends SubsystemBase {
             exposureStep = 1;
         } else {
             visionPortal.getCameraControl(ExposureControl.class)
-                    .setExposure((long) EXPOSURE_MS, TimeUnit.MILLISECONDS);
+                    .setExposure((long) exposureMs, TimeUnit.MILLISECONDS);
             // The camera's gain range is device specific (the Arducam OV9782 is 0..100): clamp.
             GainControl gain = visionPortal.getCameraControl(GainControl.class);
-            gain.setGain(Math.max(gain.getMinGain(), Math.min(gain.getMaxGain(), GAIN)));
+            gain.setGain(Math.max(gain.getMinGain(), Math.min(gain.getMaxGain(), gainValue)));
             exposureStep = 2;
         }
+    }
+
+    /**
+     * Choose the manual exposure (ms) and gain.  Safe to call every loop: it only re-applies to the
+     * camera when a value changes (so a menu change shows up live during init).  No effect unless
+     * MANUAL_EXPOSURE is on.
+     */
+    public void setManualExposure(int exposureMs, int gain) {
+        if (exposureMs == this.exposureMs && gain == this.gainValue) return;
+        this.exposureMs = exposureMs;
+        this.gainValue = gain;
+        if (exposureStep >= 2) exposureStep = 1;   // manual mode is already set: just re-send the values
     }
 
     /**
