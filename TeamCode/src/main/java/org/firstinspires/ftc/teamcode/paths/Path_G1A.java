@@ -36,7 +36,7 @@ public class Path_G1A {
 
         // Add paths and other subsystem commands here
         auto.addCommands(robot.shooter.startTrackingCommand());
-        auto.addCommands(path_start(), robot.aimAndShootTransferOnlyCommand()); // Drive there and shoot when ready.
+        auto.addCommands(path_start().withTimeout(2000), robot.aimAndShootTransferOnlyCommand()); // Drive there and shoot when ready.
         auto.addCommands(robot.intake.intakeUntilFullCommand(2000), path_1()); // go and check on hive tilt.
         auto.addCommands(new ConditionalCommand(
             //  Hive is still up, so go get more pollen
@@ -66,16 +66,16 @@ public class Path_G1A {
 
     // Generated from G1A_start.turt
     public Pose getStartPose() {
-        return poseFactory.of(30.88, 10, 270); // from start path in this name group
+        return poseFactory.of(32, 10, 270); // from start path in this name group
     }
 
     public FollowPathCommand path_start() {
         final Pose start = getStartPose();
-        final Pose toGarden = poseFactory.of(8, 10, 270);
-        final Pose toGardenControl1 = poseFactory.of(19.1833, 22.3761, 0);
+        final Pose toGarden = poseFactory.of(8, 9, 270);
+        final Pose toGardenControl1 = poseFactory.of(14.9695, 22.3761, 0);
 
         Path path_startPath = Paths.path(
-                curve(start, toGardenControl1, toGarden).linear(start, toGarden).with(maxVelocity(30))
+                curve(start, toGardenControl1, toGarden).linear(start, toGarden).with(maxVelocity(40))
         );
 
         return new NamedFollowPathCommand(robot, "G1A_start", new String[] {"toGarden"}, path_startPath);
@@ -88,7 +88,7 @@ public class Path_G1A {
         final Pose tiltCheckControl1 = poseFactory.of(19.1833, 22.3761, 0);
 
         Path path_1Path = Paths.path(
-                curve(start, tiltCheckControl1, tiltCheck).linear(start, tiltCheck)
+                curve(start, tiltCheckControl1, tiltCheck).linear(start, tiltCheck).with(maxVelocity(40))
         );
 
         return new NamedFollowPathCommand(robot, "G1A_1", new String[] {"tiltCheck"}, path_1Path);

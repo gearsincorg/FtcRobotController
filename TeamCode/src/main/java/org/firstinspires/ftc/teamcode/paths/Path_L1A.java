@@ -61,7 +61,7 @@ public class Path_L1A {
         final Pose farFlower = poseFactory.of(58, 120, 90);
 
         Path path_startPath = Paths.path(
-                line(start, farFlower).linear(start, farFlower)
+                line(start, farFlower).linear(start, farFlower).with(maxVelocity(55))
         );
 
         return new NamedFollowPathCommand(robot, "L1A_start", new String[] {"farFlower"}, path_startPath);
@@ -74,7 +74,7 @@ public class Path_L1A {
         final Pose farFlowerControl1 = poseFactory.of(48, 120, 0);
 
         Path path_1Path = Paths.path(
-                curve(start, farFlowerControl1, farFlower).linear(start, farFlower)
+                curve(start, farFlowerControl1, farFlower).linear(start, farFlower).with(maxVelocity(40))
         );
 
         return new NamedFollowPathCommand(robot, "L1A_1", new String[] {"farFlower"}, path_1Path);

@@ -37,7 +37,8 @@
       "waitAfterMs": 0,
       "waitBeforeName": "",
       "waitAfterName": "",
-      "hidden": false
+      "hidden": false,
+      "maxSpeed": 40
     }
   ],
   "sequence": [
