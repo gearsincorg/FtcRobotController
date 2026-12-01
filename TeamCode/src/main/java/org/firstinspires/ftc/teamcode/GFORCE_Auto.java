@@ -7,7 +7,7 @@ import com.seattlesolvers.solverslib.command.CommandOpMode;
 @Autonomous(name = "G-FORCE AUTO", group = "Competition", preselectTeleOp = "G-FORCE TELEOP")
 public class GFORCE_Auto extends CommandOpMode {
     // Top path speed in auto (inches/sec).  The production chassis can do about 94 forward.
-    private static final double AUTO_MAX_SPEED = 20;
+    private static final double AUTO_MAX_SPEED = 65;
     private static final long SHOOT_TIMEOUT_MS = 4000;
     private boolean autoStarted = false;
 
