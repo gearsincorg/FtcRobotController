@@ -195,38 +195,106 @@ function defaults(type) {
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 
 // ---------- named points ----------
-// A point is {name, x, y, headingDeg}.  A start pose or goto is LINKED to one when it has `point: "<name>"`:
+// A point is {id, name, x, y, headingDeg}.  The id ("p1", "p2", ...) is permanent and never reused
+// (points.js keeps `nextId`), so a point can be renamed freely.  A start pose or goto is LINKED to one when
+// it has `pointId` (the link) and `point` (the name, only a label kept in step for people reading the file):
 // editing the point moves everything linked to it.  Changing the pose any other way (typing x/y/heading,
 // dragging the heading handle, dragging away from the point) unlinks it.  The plan file keeps plain
-// x/y/headingDeg too (the robot ignores `point`), and plan_push.py re-applies the points when it pushes.
+// x/y/headingDeg too (the robot ignores both), and plan_push.py re-applies the points when it pushes.
 const SNAP_R = 4;                       // inches
-const FILE_POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
-let POINTS = [], pointInfo = { changed: 0, missing: [] }, snapHint = null;
+function normalizePoints(d) {   // {points, nextId} from a points file; gives any point without an id one (an older file)
+  const pts = JSON.parse(JSON.stringify((d && d.points) || []));
+  let next = Math.max(1, Number(d && d.nextId) || 1);
+  for (const p of pts) { const m = /^p(\d+)$/.exec(p.id || ''); if (m) next = Math.max(next, +m[1] + 1); }
+  for (const p of pts) if (!p.id) p.id = 'p' + next++;
+  return { points: pts, nextId: next };
+}
+const FILE_POINTS = normalizePoints(window.PLAN_POINTS).points;   // the file's points (one array, replaced in place)
+let FILE_NEXT = normalizePoints(window.PLAN_POINTS).nextId;
+let POINTS = [], NEXT_ID = 1, pointInfo = { changed: 0, missing: [] }, snapHint = null;
+let fileUsage = {};   // plan name -> [{id, label, where}] for every plan file in tools/plans (needs the project folder)
 function loadPoints() {
-  const base = JSON.stringify(FILE_POINTS);
+  const base = JSON.stringify({ points: FILE_POINTS, nextId: FILE_NEXT });
   try {   // a draft edit is only kept while points.js is unchanged (a newer file from the repo wins)
     const d = JSON.parse(localStorage.getItem('plannerPoints'));
-    if (d && d.base === base && Array.isArray(d.points)) { POINTS = d.points; return; }
+    if (d && d.base === base && Array.isArray(d.points)) { POINTS = d.points; NEXT_ID = d.nextId || FILE_NEXT; return; }
   } catch (e) {}
-  POINTS = JSON.parse(base);
+  POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); NEXT_ID = FILE_NEXT;
 }
-function savePoints() { try { localStorage.setItem('plannerPoints', JSON.stringify({ base: JSON.stringify(FILE_POINTS), points: POINTS })); } catch (e) {} }
+function savePoints() { try { localStorage.setItem('plannerPoints', JSON.stringify({ base: JSON.stringify({ points: FILE_POINTS, nextId: FILE_NEXT }), points: POINTS, nextId: NEXT_ID })); } catch (e) {} }
 const pointByName = n => POINTS.find(p => p.name === n);
+const pointById = id => POINTS.find(p => p.id === id);
+function unlink(o) { delete o.pointId; delete o.point; }
+function linksIn(node, out, path) {   // every linked pose in a plan object
+  if (Array.isArray(node)) node.forEach((v, i) => linksIn(v, out, path + '[' + (i + 1) + ']'));
+  else if (node && typeof node === 'object') {
+    if ('x' in node && typeof node.pointId === 'string') out.push({ id: node.pointId, label: node.point || '', where: (path || 'startPose') + (node.label ? " '" + node.label + "'" : '') });
+    for (const k of Object.keys(node)) linksIn(node[k], out, path ? path + '.' + k : k);
+  }
+  return out;
+}
+function usageOf(id) {   // [{plan, where}]: the other plan files, plus the open plan as it is now
+  const mine = planFileName(), out = [];
+  for (const [name, list] of Object.entries(fileUsage)) if (name !== mine) for (const u of list) if (u.id === id) out.push({ plan: name, where: u.where });
+  for (const u of linksIn({ startPose: plan.startPose, blocks: plan.blocks }, [], '')) if (u.id === id) out.push({ plan: mine + ' (open)', where: u.where });
+  return out;
+}
+async function refreshUsage() {   // read every plan file in tools/plans
+  fileUsage = {};
+  if (!projectDir) { renderPoints(); return; }
+  try {
+    for await (const [n, h] of (await dirAt(PLANS_DIR)).entries()) {
+      if (h.kind !== 'file' || !n.endsWith('.json')) continue;
+      try { fileUsage[n.slice(0, -5)] = linksIn(JSON.parse(await (await h.getFile()).text()), [], ''); } catch (e) {}
+    }
+  } catch (e) {}
+  renderPoints();
+}
+async function deletePoint(i) {
+  const p = POINTS[i], uses = usageOf(p.id);
+  if (uses.length) {
+    const plans = [...new Set(uses.map(u => u.plan))];
+    const shown = uses.slice(0, 8).map(u => '  ' + u.plan + ': ' + u.where).join('\n') + (uses.length > 8 ? '\n  … and ' + (uses.length - 8) + ' more' : '');
+    if (!confirm('“' + p.name + '” is used ' + uses.length + ' time(s) in ' + plans.length + ' plan(s):\n' + shown +
+      '\n\nDelete it and UNLINK it in all of them? Each pose keeps its numbers but stops following the point. Plan files in tools/plans are rewritten' +
+      (projectDir ? '.' : ' (not possible without the project folder: other plans keep a dead link and the robot will refuse them)') + '\n\nCancel keeps the point.')) return;
+    for (const o of poseObjs()) if (o.pointId === p.id) unlink(o);
+    if (projectDir) {
+      const mine = planFileName();
+      for (const name of Object.keys(fileUsage)) {
+        if (name === mine || !fileUsage[name].some(u => u.id === p.id)) continue;
+        try {
+          const data = JSON.parse(await readText(PLANS_DIR + '/' + name + '.json'));
+          (function w(n) { if (Array.isArray(n)) n.forEach(w); else if (n && typeof n === 'object') { if ('x' in n && n.pointId === p.id) unlink(n); Object.values(n).forEach(w); } })(data);
+          await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(data, null, 2) + '\n');
+        } catch (e) { alert('Could not unlink in ' + name + '.json: ' + e.message); }
+      }
+    }
+  }
+  POINTS.splice(POINTS.findIndex(q => q.id === p.id), 1);
+  pointsChanged(); renderPoints(true);
+  await refreshUsage();
+}
 function poseObjs() {   // the start pose and every goto, nested ones too
   const out = [plan.startPose];
   (function w(list) { for (const b of list) { if (b.type === 'goto') out.push(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
   return out;
 }
-function linkTo(o, p) { o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; o.point = p.name; }
+function linkTo(o, p) { o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; o.pointId = p.id; o.point = p.name; }
 function applyPoints() {   // make every linked pose match its point
-  let changed = 0; const missing = new Set();
+  let changed = 0; const missing = new Map();   // id -> {id, label, x, y, headingDeg} of the first pose using it
   for (const o of poseObjs()) {
-    if (!o.point) continue;
-    const p = pointByName(o.point);
-    if (!p) { missing.add(o.point); continue; }
-    if (o.x !== p.x || o.y !== p.y || o.headingDeg !== p.headingDeg) { o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; changed++; }
+    if (!o.pointId && o.point) {   // an older plan linked by name: take the id of the point with that name
+      const q = pointByName(o.point); if (q) o.pointId = q.id;
+    }
+    if (!o.pointId) continue;
+    const p = pointById(o.pointId);
+    if (!p) { if (!missing.has(o.pointId)) missing.set(o.pointId, { id: o.pointId, label: o.point || o.pointId, x: o.x, y: o.y, headingDeg: o.headingDeg }); continue; }
+    if (o.x !== p.x || o.y !== p.y || o.headingDeg !== p.headingDeg || o.point !== p.name) {
+      o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; o.point = p.name; changed++;
+    }
   }
-  pointInfo = { changed, missing: [...missing] };
+  pointInfo = { changed, missing: [...missing.values()] };
 }
 function snapPoint(p, e) {   // the named point to snap to near field position p, or null
   if (!document.getElementById('snapOn').checked || (e && e.altKey)) return null;
@@ -234,7 +302,7 @@ function snapPoint(p, e) {   // the named point to snap to near field position p
   for (const q of POINTS) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { best = q; bd = d; } }
   return best;
 }
-function pointsDirty() { return JSON.stringify(POINTS) !== JSON.stringify(FILE_POINTS); }
+function pointsDirty() { return JSON.stringify(POINTS) !== JSON.stringify(FILE_POINTS) || NEXT_ID !== FILE_NEXT; }
 function pointsChanged() {   // after any edit to a point: re-apply, save the draft, redraw
   applyPoints(); savePoints(); draw(); renderTree(); renderProps(); renderStart(); renderPointStatus(); updateDirty();
 }
@@ -251,10 +319,9 @@ function renderPoints(force) {
   POINTS.forEach((p, i) => {
     const row = document.createElement('div'); row.className = 'row';
     const name = document.createElement('input'); name.type = 'text'; name.value = p.name; name.style.width = '120px';
-    name.onchange = () => {   // rename: linked poses follow
+    name.onchange = () => {   // rename: links are by id, so nothing breaks; the label in the open plan follows
       const n = name.value.trim();
       if (!n || POINTS.some((q, j) => j !== i && q.name === n)) { name.value = p.name; return; }
-      for (const o of poseObjs()) if (o.point === p.name) o.point = n;
       p.name = n; pointsChanged(); renderPoints(true);
     };
     row.appendChild(name);
@@ -265,16 +332,21 @@ function renderPoints(force) {
     }
     const use = document.createElement('button'); use.className = 'small'; use.textContent = '+ goto'; use.title = 'Add a goto linked to this point';
     use.onclick = () => { const b = defaults('goto'); linkTo(b, p); b.label = p.name; addBlock(b); };
-    const del = document.createElement('button'); del.className = 'small'; del.textContent = '✕'; del.title = 'Delete the point (poses linked to it keep their numbers)';
-    del.onclick = () => { for (const o of poseObjs()) if (o.point === p.name) delete o.point; POINTS.splice(i, 1); pointsChanged(); renderPoints(true); };
-    row.append(use, del); el.appendChild(row);
+    const del = document.createElement('button'); del.className = 'small'; del.textContent = '✕'; del.title = 'Delete the point (asks first if any plan uses it)';
+    del.onclick = () => deletePoint(i);
+    const uses = usageOf(p.id), plans = [...new Set(uses.map(u => u.plan))];
+    const use2 = document.createElement('span'); use2.className = 'hint'; use2.style.minWidth = '70px';
+    use2.textContent = uses.length ? uses.length + '× in ' + plans.length : 'unused';
+    use2.title = (uses.length ? uses.map(u => u.plan + ': ' + u.where).join('\n') : 'No plan uses this point') +
+      (projectDir ? '' : '\n(only the open plan is checked: set the project folder to see every plan)');
+    row.append(use2, use, del); el.appendChild(row);
   });
 }
 function fillPointSelect(sel, obj) {   // options: (none) + every point; shows obj's link
   sel.innerHTML = ''; sel.add(new Option('(none)', ''));
-  for (const p of POINTS) sel.add(new Option(p.name, p.name));
-  if (obj.point && !pointByName(obj.point)) sel.add(new Option(obj.point + ' (missing)', obj.point));
-  sel.value = obj.point || '';
+  for (const p of POINTS) sel.add(new Option(p.name, p.id));
+  if (obj.pointId && !pointById(obj.pointId)) sel.add(new Option((obj.point || obj.pointId) + ' (missing)', obj.pointId));
+  sel.value = obj.pointId || '';
 }
 document.getElementById('ptAdd').onclick = () => {
   const src = selected && selected.type === 'goto' ? selected : plan.startPose;
@@ -282,7 +354,7 @@ document.getElementById('ptAdd').onclick = () => {
 };
 function addNamedPoint(x, y, headingDeg) {   // a new point with a placeholder name: "New Point 1", "New Point 2", ...
   let n = 1; while (pointByName('New Point ' + n)) n++;
-  POINTS.push({ name: 'New Point ' + n, x, y, headingDeg });
+  POINTS.push({ id: 'p' + NEXT_ID++, name: 'New Point ' + n, x, y, headingDeg });
   pointsChanged(); renderPoints(true);
   const rows = document.querySelectorAll('#points .row');   // ready to type the real name, without scrolling the page
   const input = rows[rows.length - 1] && rows[rows.length - 1].querySelector('input[type=text]');
@@ -293,11 +365,12 @@ function addNamedPoint(x, y, headingDeg) {   // a new point with a placeholder n
 function parsePointsText(text) {
   const d = JSON.parse(text.replace(/^\s*window\.PLAN_POINTS\s*=\s*/, '').replace(/;\s*$/, ''));
   if (!Array.isArray(d.points)) throw new Error('no "points" list');
-  return d.points;
+  return normalizePoints(d);
 }
 function loadPointsText(text) {
-  FILE_POINTS.splice(0, FILE_POINTS.length, ...parsePointsText(text));
-  POINTS = JSON.parse(JSON.stringify(FILE_POINTS));
+  const d = parsePointsText(text);
+  FILE_POINTS.splice(0, FILE_POINTS.length, ...d.points); FILE_NEXT = d.nextId;
+  POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); NEXT_ID = FILE_NEXT;
   pointsChanged(); renderPoints(true); renderPointStatus();
 }
 document.getElementById('ptLoad').onclick = () => document.getElementById('ptFile').click();
@@ -307,12 +380,12 @@ document.getElementById('ptFile').onchange = e => {
   r.onload = () => { try { loadPointsText(r.result); } catch (err) { alert('Could not load points: ' + err.message); } };
   r.readAsText(f); e.target.value = '';
 };
-const pointsFileText = () => 'window.PLAN_POINTS = ' + JSON.stringify({ points: POINTS }, null, 2) + ';\n';
+const pointsFileText = () => 'window.PLAN_POINTS = ' + JSON.stringify({ nextId: NEXT_ID, points: POINTS }, null, 2) + ';\n';
 document.getElementById('ptSave').onclick = async () => {
   if (projectDir) {   // straight into tools/planner/points.js
     try {
       await writeText(POINTS_PATH, pointsFileText());
-      FILE_POINTS.splice(0, FILE_POINTS.length, ...JSON.parse(JSON.stringify(POINTS))); savePoints(); renderPointStatus();
+      FILE_POINTS.splice(0, FILE_POINTS.length, ...JSON.parse(JSON.stringify(POINTS))); FILE_NEXT = NEXT_ID; savePoints(); renderPointStatus();
       flash('Saved tools/planner/points.js (commit it to share the points)');
     } catch (e) { alert('Could not save points: ' + e.message); }
     return;
@@ -324,7 +397,7 @@ document.getElementById('ptSave').onclick = async () => {
 };
 document.getElementById('ptReset').onclick = () => {
   if (!pointsDirty() || confirm('Throw away your point changes and go back to tools/planner/points.js?')) {
-    POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); pointsChanged(); renderPoints(true);
+    POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); NEXT_ID = FILE_NEXT; pointsChanged(); renderPoints(true);
   }
 };
 
@@ -556,9 +629,19 @@ function renderChecks(sim) {
   const over = sim.time > BUDGET_S;
   el.innerHTML = `<div class="msg ${over ? 'bad' : 'ok'}">Worst-case time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''} <span class="hint">(timeouts counted in full; drive time is a rough estimate)</span></div>` +
     (warns.length ? warns.map(w => `<div class="msg warn">⚠ ${esc(w)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>') +
-    pointInfo.missing.map(n => `<div class="msg warn">⚠ point “${esc(n)}” isn't in the named points: its saved numbers are used (add the point again, or unlink)</div>`).join('') +
+    pointInfo.missing.map(m => `<div class="msg bad">⚠ point “${esc(m.label)}” (${esc(m.id)}) is not in the named points. The robot refuses this plan until you fix it: <button class="small" data-restore="${esc(m.id)}">Restore point</button> or pick another point in the goto's point box (or “(none)” to keep the numbers).</div>`).join('') +
     (pointInfo.changed ? `<div class="msg">${pointInfo.changed} pose(s) moved to match their named point</div>` : '');
 }
+document.getElementById('checks').addEventListener('click', e => {   // Restore point
+  const id = e.target && e.target.dataset && e.target.dataset.restore; if (!id) return;
+  const m = pointInfo.missing.find(q => q.id === id); if (!m) return;
+  let name = m.label === id ? 'Restored ' + id : m.label;
+  while (pointByName(name)) name += ' (restored)';
+  POINTS.push({ id, name, x: m.x, y: m.y, headingDeg: m.headingDeg });
+  const n = /^p(\d+)$/.exec(id); if (n) NEXT_ID = Math.max(NEXT_ID, +n[1] + 1);
+  pointsChanged(); renderPoints(true);
+  flash('Restored point “' + name + '” from the numbers saved in this plan. Save the points file and push the points.');
+});
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ---------- pointer ----------
@@ -598,13 +681,13 @@ cv.addEventListener('pointermove', e => {
   snapHint = null;
   const place = (o) => {   // move a goto / the start pose: snap to a named point (linked) or go free (unlinked)
     const sp = snapPoint(p, e);
-    if (sp) { linkTo(o, sp); snapHint = sp; } else { o.x = snap(p.x); o.y = snap(p.y); delete o.point; }
+    if (sp) { linkTo(o, sp); snapHint = sp; } else { o.x = snap(p.x); o.y = snap(p.y); unlink(o); }
   };
   if (h.kind === 'end') place(b);
   else if (h.kind === 'via') { b.via[h.i] = { x: snap(p.x), y: snap(p.y) }; }
-  else if (h.kind === 'head') { b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5; delete b.point; }
+  else if (h.kind === 'head') { b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5; unlink(b); }
   else if (h.kind === 'start') place(plan.startPose);
-  else if (h.kind === 'starthead') { plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5; delete plan.startPose.point; }
+  else if (h.kind === 'starthead') { plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5; unlink(plan.startPose); }
   else if (h.kind === 'point') { h.p.x = snap(p.x); h.p.y = snap(p.y); pointsChanged(); renderPoints(true); return; }
   draw(); renderProps(); renderStart();
 });
@@ -786,8 +869,8 @@ function renderProps() {
     const lab = document.createElement('label'); lab.textContent = 'point ';
     pointSel = document.createElement('select'); fillPointSelect(pointSel, selected);
     pointSel.onchange = () => {
-      const p = pointByName(pointSel.value);
-      if (p) linkTo(selected, p); else delete selected.point;
+      const p = pointById(pointSel.value);
+      if (p) linkTo(selected, p); else unlink(selected);
       save(); document.activeElement.blur(); el.dataset.for = ''; draw(); renderTree(); renderProps();
     };
     lab.appendChild(pointSel); row.appendChild(lab);
@@ -800,7 +883,7 @@ function renderProps() {
     else { inp = document.createElement('input'); inp.type = kind === 'num' ? 'number' : 'text'; inp.step = 'any'; inp.value = selected[name]; }
     inp.oninput = inp.onchange = () => {
       selected[name] = kind === 'bool' ? inp.checked : kind === 'num' ? (inp.value === '' ? 0 : parseFloat(inp.value)) : inp.value;
-      if (['x', 'y', 'headingDeg'].includes(name) && selected.point) { delete selected.point; if (pointSel) pointSel.value = ''; }   // typed by hand: unlink
+      if (['x', 'y', 'headingDeg'].includes(name) && selected.pointId) { unlink(selected); if (pointSel) pointSel.value = ''; }   // typed by hand: unlink
       save(); draw(); renderTree();
     };
     lab.appendChild(inp); row.appendChild(lab);
@@ -840,13 +923,13 @@ function renderStart() {
 for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
   document.getElementById(id).oninput = e => {
     plan.startPose[k] = num(parseFloat(e.target.value), 0);
-    if (plan.startPose.point) { delete plan.startPose.point; document.getElementById('spPoint').value = ''; }   // typed by hand: unlink
+    if (plan.startPose.pointId) { unlink(plan.startPose); document.getElementById('spPoint').value = ''; }   // typed by hand: unlink
     save(); draw();
   };
 }
 document.getElementById('spPoint').onchange = e => {
-  const p = pointByName(e.target.value);
-  if (p) linkTo(plan.startPose, p); else delete plan.startPose.point;
+  const p = pointById(e.target.value);
+  if (p) linkTo(plan.startPose, p); else unlink(plan.startPose);
   save(); e.target.blur(); draw(); renderStart();
 };
 for (const id of ['robotL', 'robotW', 'robotC']) document.getElementById(id).oninput = () => draw();
@@ -957,7 +1040,7 @@ async function projectReady() {
 async function refreshPlanList() {
   const sel = document.getElementById('planList'), names = [];
   for await (const [n, h] of (await dirAt(PLANS_DIR)).entries()) if (h.kind === 'file' && n.endsWith('.json')) names.push(n.slice(0, -5));
-  names.sort(); planFiles = new Set(names);
+  names.sort(); planFiles = new Set(names); refreshUsage();
   sel.innerHTML = ''; sel.add(new Option('Open plan…', ''));
   for (const n of names) sel.add(new Option(n, n));
   sel.hidden = false; document.getElementById('btnDelete').hidden = false;
@@ -1004,10 +1087,10 @@ document.getElementById('btnSave').onclick = async () => {
 
 // points: take the file in the folder if it differs from the one the page loaded (a draft edit is then dropped)
 async function loadPointsFromFolder() {
-  let pts; try { pts = parsePointsText(await readText(POINTS_PATH)); } catch (e) { return; }
-  if (JSON.stringify(pts) !== JSON.stringify(FILE_POINTS)) loadPointsText(pointsTextOf(pts));
+  let d; try { d = parsePointsText(await readText(POINTS_PATH)); } catch (e) { return; }
+  if (JSON.stringify(d.points) !== JSON.stringify(FILE_POINTS) || d.nextId !== FILE_NEXT) loadPointsText(pointsTextOf(d));
 }
-const pointsTextOf = pts => 'window.PLAN_POINTS = ' + JSON.stringify({ points: pts }) + ';';
+const pointsTextOf = d => 'window.PLAN_POINTS = ' + JSON.stringify(d) + ';';
 
 // settings: robot size and snapping (tools/planner/settings.json)
 const SETTING_INPUTS = { robotL: 'robotLengthIn', robotW: 'robotWidthIn', robotC: 'robotClearanceIn' };
