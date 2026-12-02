@@ -120,7 +120,8 @@ public class GFORCE_Teleop extends CommandOpMode {
     private boolean             poseAutoReset = false;   // init found no start pose set, so reset it
     private int                 lastLedCount = -1;
 
-    // The two goBILDA RGB indicators echo the gamepad LED: red empty, orange some balls, green full.
+    // The two goBILDA RGB indicators show the ball count: red empty, blue some balls, green full (the gamepad LED
+    // uses amber for some).
     private RgbIndicators       rgb;
 
 
@@ -437,12 +438,12 @@ public class GFORCE_Teleop extends CommandOpMode {
         new Trigger(robot.intake::isEmpty).whenActive(() -> gamepad1.rumbleBlips(2));
     }
 
-    /** Gamepad LED and the two RGB indicators show the ball count: red empty, amber / orange partial, green full. */
+    /** Gamepad LED (amber for some balls) and the two RGB indicators (blue for some) show the ball count: red empty, green full. */
     private void showBallCountLed() {
         int state = robot.intake.isFull() ? 2 : robot.intake.isEmpty() ? 0 : 1;
         if (state == lastLedCount) return;
         lastLedCount = state;
-        rgb.set(state == 0 ? RgbIndicators.RED : state == 2 ? RgbIndicators.GREEN : RgbIndicators.ORANGE);
+        rgb.set(state == 0 ? RgbIndicators.RED : state == 2 ? RgbIndicators.GREEN : RgbIndicators.BLUE);   // orange looked too close to red
         if (state == 0) {
             gamepad1.setLedColor(1, 0, 0, Gamepad.LED_DURATION_CONTINUOUS);
         } else if (state == 2) {
