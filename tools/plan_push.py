@@ -2,11 +2,18 @@
 """Move autonomous plans between the PC (tools/plans/*.json) and the Control Hub
 (/sdcard/FIRST/auto_plans/*.json) over ADB.  Plans are made in tools/planner/index.html.
 
-  python tools/plan_push.py push [FILE ...]   copy plans to the hub (default: every tools/plans/*.json);
+  python tools/plan_push.py push [FILE ...]   copy plans to the hub (default: every tools/plans/*.json) and the
+                                              named points (see push-points), unless --no-points;
                                               an existing plan on the hub is kept as NAME.json.bak.
                                               Poses linked to a named point (tools/planner/points.js)
-                                              are updated to the point's current numbers in the pushed
-                                              copy (the file in tools/plans is not changed)
+                                              get the point's current numbers in the pushed copy as a
+                                              cache (the file in tools/plans is not changed)
+  python tools/plan_push.py push-points       copy ONLY the named points to the hub
+                                              (/sdcard/FIRST/auto_points.json, old one kept as .bak).  The
+                                              robot looks every linked start pose and goto up there when it
+                                              loads a plan at init, so this moves them in every plan
+  python tools/plan_push.py usage             which plans use which named points, and any link to a point
+                                              that is not in points.js (the robot refuses such a plan)
   python tools/plan_push.py pull              copy every plan on the hub into tools/plans/
   python tools/plan_push.py list              list the plans on the hub
   python tools/plan_push.py delete NAME       remove a plan from the hub (NAME without .json)
@@ -63,28 +70,36 @@ def check_plan(path):
 
 
 def load_points():
-    """The named points in tools/planner/points.js (`window.PLAN_POINTS = {...};`), by name."""
+    """The named points in tools/planner/points.js (`window.PLAN_POINTS = {...};`): ({id: point}, {name: point})."""
     if not POINTS_JS.exists():
-        return {}
+        return {}, {}
     text = POINTS_JS.read_text(encoding="utf-8").strip()
     body = text.split("=", 1)[1].strip().rstrip(";")
-    return {p["name"]: p for p in json.loads(body)["points"]}
+    pts = json.loads(body)["points"]
+    return {p["id"]: p for p in pts if "id" in p}, {p["name"]: p for p in pts}
 
 
 def resolve_points(node, points, name, notes):
-    """Copy each linked pose's numbers from its named point (a dict with a "point" and an "x"): the editor
-    links a start pose or goto to a point, and the point may have been edited since the plan was saved."""
+    """Copy each linked pose's numbers from its named point (a dict with a "pointId" and an "x"): the editor
+    links a start pose or goto to a point by its permanent id, and the point may have been edited or renamed
+    since the plan was saved.  `points` is what load_points() returns.  A plan linked only by name (older)
+    is matched by name."""
+    by_id, by_name = points
     if isinstance(node, dict):
+        pid = node.get("pointId")
         ref = node.get("point")
-        if isinstance(ref, str) and "x" in node:
-            pt = points.get(ref)
+        if "x" in node and (isinstance(pid, str) or isinstance(ref, str)):
+            pt = by_id.get(pid) if isinstance(pid, str) else by_name.get(ref)
+            label = ref if isinstance(ref, str) else pid
             if pt is None:
-                notes.append(f"{name}: point '{ref}' not in points.js, keeping the saved numbers")
+                notes.append(f"{name}: point '{label}' ({pid or 'no id'}) not in points.js (deleted?), keeping the saved numbers")
             else:
                 new = (pt["x"], pt["y"], pt["headingDeg"])
                 if (node["x"], node["y"], node["headingDeg"]) != new:
-                    notes.append(f"{name}: '{ref}' moved to ({new[0]}, {new[1]}, {new[2]})")
+                    notes.append(f"{name}: '{pt['name']}' moved to ({new[0]}, {new[1]}, {new[2]})")
                 node["x"], node["y"], node["headingDeg"] = new
+                node["point"] = pt["name"]
+                node["pointId"] = pt["id"]
         for v in node.values():
             resolve_points(v, points, name, notes)
     elif isinstance(node, list):
@@ -92,7 +107,68 @@ def resolve_points(node, points, name, notes):
             resolve_points(v, points, name, notes)
 
 
+HUB_POINTS = "/sdcard/FIRST/auto_points.json"
+
+
+def points_json():
+    """points.js as the JSON the robot reads: {"nextId": N, "points": [{id, name, x, y, headingDeg}]}."""
+    if not POINTS_JS.exists():
+        fail(f"{POINTS_JS.relative_to(ROOT)} not found")
+    text = POINTS_JS.read_text(encoding="utf-8").strip()
+    d = json.loads(text.split("=", 1)[1].strip().rstrip(";"))
+    pts = d["points"]
+    ids = [p.get("id") for p in pts]
+    if None in ids or len(set(ids)) != len(ids):
+        fail("points.js: every point needs a unique id (open the planner and save the points file)")
+    return d
+
+
+def push_points(adb=None):
+    d = points_json()
+    adb = adb or adb_path()
+    with tempfile.TemporaryDirectory() as tmp:
+        staged = Path(tmp) / "auto_points.json"
+        staged.write_text(json.dumps(d, indent=2) + "\n", encoding="utf-8")
+        run(adb, "shell", "cp", HUB_POINTS, HUB_POINTS + ".bak", check=False)
+        run(adb, "push", str(staged), HUB_POINTS)
+    print(f"Pushed {len(d['points'])} named points -> {HUB_POINTS}")
+
+
+def point_links(node, found, path=""):
+    """Every (pointId, label, where) linked pose in a plan."""
+    if isinstance(node, dict):
+        if "x" in node and isinstance(node.get("pointId"), str):
+            where = path + (f" '{node['label']}'" if node.get("label") else "")
+            found.append((node["pointId"], node.get("point", ""), where))
+        for k, v in node.items():
+            point_links(v, found, f"{path}.{k}" if path else k)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            point_links(v, found, f"{path}[{i + 1}]")
+
+
+def usage():
+    d = points_json()
+    by_id = {p["id"]: p for p in d["points"]}
+    uses = {pid: [] for pid in by_id}
+    dead = []
+    for f in sorted(LOCAL.glob("*.json")):
+        found = []
+        point_links(json.loads(f.read_text(encoding="utf-8")), found)
+        for pid, label, where in found:
+            (uses[pid] if pid in by_id else dead).append((f.stem, pid, label, where))
+    for pid, p in by_id.items():
+        n = uses[pid]
+        plans = sorted({u[0] for u in n})
+        print(f"{pid:>4}  {p['name']:<20} {len(n)} use(s)" + (" in " + ", ".join(plans) if plans else "  (unused)"))
+    for plan, pid, label, where in dead:
+        print(f"MISSING {pid} '{label}' used by {plan}: {where}")
+    return dead
+
+
 def push(files):
+    no_points = "--no-points" in files
+    files = [f for f in files if f != "--no-points"]
     paths = [Path(f) for f in files] or sorted(LOCAL.glob("*.json"))
     if not paths:
         fail(f"no plans to push (looked in {LOCAL.relative_to(ROOT)})")
@@ -102,6 +178,7 @@ def push(files):
         check_plan(p)
     points = load_points()
     adb = adb_path()
+    dead = 0
     run(adb, "shell", "mkdir", "-p", HUB_DIR)
     with tempfile.TemporaryDirectory() as tmp:
         for p in paths:
@@ -110,12 +187,17 @@ def push(files):
             resolve_points(plan, points, p.name, notes)
             for n in notes:
                 print("  " + n)
+                dead += "not in points.js" in n
             staged = Path(tmp) / p.name   # the pushed copy has the points applied; the file in tools/plans is untouched
             staged.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
             dest = f"{HUB_DIR}/{p.name}"
             run(adb, "shell", "cp", dest, dest + ".bak", check=False)
             run(adb, "push", str(staged), dest)
             print(f"Pushed {p.name} -> {dest}")
+    if not no_points:
+        push_points(adb)
+    if dead:
+        print(f"WARNING: {dead} link(s) to points that are not in points.js; the robot refuses those plans at init.")
 
 
 def hub_names(adb):
@@ -153,6 +235,10 @@ def main():
         print(__doc__)
     elif args[0] == "push":
         push(args[1:])
+    elif args[0] == "push-points":
+        push_points()
+    elif args[0] == "usage":
+        usage()
     elif args[0] == "pull":
         pull()
     elif args[0] == "list":

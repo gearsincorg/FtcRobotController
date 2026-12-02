@@ -137,8 +137,8 @@ public class AutoConfig {
             if (plan == null) {
                 opMode.telemetry.addLine("   PLAN ERROR: " + planError);
             } else {
-                opMode.telemetry.addLine(String.format("   %d blocks, start (%.0f, %.0f, %.0f deg)", plan.blockCount,
-                        plan.startPose.x(), plan.startPose.y(), Math.toDegrees(plan.startPose.heading())));
+                opMode.telemetry.addLine(String.format("   %d blocks, start (%.0f, %.0f, %.0f deg), %s", plan.blockCount,
+                        plan.startPose.x(), plan.startPose.y(), Math.toDegrees(plan.startPose.heading()), plan.pointsInfo));
                 for (String w : plan.warnings) opMode.telemetry.addLine("   WARNING: " + w);
             }
         } else if (!routine.hasVersion(useTurret)) {

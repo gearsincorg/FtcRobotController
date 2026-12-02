@@ -2,23 +2,106 @@
   "name": "sample_l1a",
   "version": 1,
   "note": "Re-creation of Path_L1A with blocks (RED side). Differences: every goto has the default 6 s timeout, and the hive wait has no timeout (as in the generated path).",
-  "startPose": { "x": 58, "y": 134.1, "headingDeg": 90, "point": "Loading start" },
+  "startPose": {
+    "x": 58,
+    "y": 134.1,
+    "headingDeg": 90,
+    "point": "Loading start",
+    "pointId": "p10"
+  },
   "keepOut": [],
   "blocks": [
-    { "type": "goto", "label": "farFlower", "point": "Loading shoot", "x": 58, "y": 120, "headingDeg": 90, "maxSpeed": 55 },
-    { "type": "flower", "position": "down" },
-    { "type": "waitHiveUp", "timeoutMs": 0 },
-    { "type": "shoot" },
-    { "type": "goto", "label": "farFlower", "point": "Top flower", "x": 48, "y": 128, "headingDeg": 90, "via": [ { "x": 48, "y": 120 } ], "maxSpeed": 40 },
-    { "type": "parallel", "blocks": [
-      { "type": "jiggle", "ms": 1000 },
-      { "type": "shoot" }
-    ] },
-    { "type": "prune", "power": 0.4, "ms": 250 },
-    { "type": "shoot", "minShootTimeMs": 2000 },
-    { "type": "parallel", "blocks": [
-      { "type": "goto", "label": "park", "point": "Park", "x": 14, "y": 120, "headingDeg": 0, "via": [ { "x": 48, "y": 120 } ], "maxSpeed": 45 },
-      { "type": "sequence", "blocks": [ { "type": "wait", "ms": 250 }, { "type": "flower", "position": "up" } ] }
-    ] }
+    {
+      "type": "goto",
+      "label": "farFlower",
+      "point": "Loading shoot",
+      "pointId": "p11",
+      "x": 58,
+      "y": 120,
+      "headingDeg": 90,
+      "maxSpeed": 55
+    },
+    {
+      "type": "flower",
+      "position": "down"
+    },
+    {
+      "type": "waitHiveUp",
+      "timeoutMs": 0
+    },
+    {
+      "type": "shoot"
+    },
+    {
+      "type": "goto",
+      "label": "farFlower",
+      "point": "Top flower",
+      "pointId": "p8",
+      "x": 48,
+      "y": 128,
+      "headingDeg": 90,
+      "via": [
+        {
+          "x": 48,
+          "y": 120
+        }
+      ],
+      "maxSpeed": 40
+    },
+    {
+      "type": "parallel",
+      "blocks": [
+        {
+          "type": "jiggle",
+          "ms": 1000
+        },
+        {
+          "type": "shoot"
+        }
+      ]
+    },
+    {
+      "type": "prune",
+      "power": 0.4,
+      "ms": 250
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 2000
+    },
+    {
+      "type": "parallel",
+      "blocks": [
+        {
+          "type": "goto",
+          "label": "park",
+          "point": "Park",
+          "pointId": "p9",
+          "x": 14,
+          "y": 120,
+          "headingDeg": 0,
+          "via": [
+            {
+              "x": 48,
+              "y": 120
+            }
+          ],
+          "maxSpeed": 45
+        },
+        {
+          "type": "sequence",
+          "blocks": [
+            {
+              "type": "wait",
+              "ms": 250
+            },
+            {
+              "type": "flower",
+              "position": "up"
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

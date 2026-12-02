@@ -9,10 +9,15 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * An autonomous plan made on the PC (tools/planner/index.html) and pushed to the hub with
@@ -22,10 +27,17 @@ import java.util.List;
  *
  * load() checks the whole file (block types, required numbers) so a bad plan fails at init,
  * where the menu shows why, rather than halfway through a match.
+ *
+ * Named points: a start pose or goto with a "pointId" is LINKED to a named point.  The points live in
+ * /sdcard/FIRST/auto_points.json (pushed on its own with `plan_push.py push-points`) and load() copies
+ * each linked pose's x, y and heading from there, so editing a point moves it in every plan that uses
+ * it.  The numbers saved in the plan are only a cache for the editor and are NOT used for a linked pose:
+ * a missing points file or a missing point fails the load, so a plan never runs on stale positions.
  */
 public class AutoPlan {
 
     public static final String FOLDER = "auto_plans";
+    public static final String POINTS_FILE = "auto_points.json";
     public static final double FIELD_IN = 144;
 
     public final String name;
@@ -33,18 +45,36 @@ public class AutoPlan {
     public final JSONArray blocks;
     public final int blockCount;            // every block, including those inside groups and branches
     public final List<String> warnings = new ArrayList<>();
+    /** What the lookup used, for the init screen: e.g. "points: 11 (14:32:05)", or "points: none used". */
+    public final String pointsInfo;
 
     private int counted;
+    private final Map<String, JSONObject> points;   // id -> {name, x, y, headingDeg}; null if the plan links no point
 
     private AutoPlan(String name, JSONObject json) throws Exception {
         this.name = name;
         JSONObject sp = json.getJSONObject("startPose");
+        boolean linked = usesPoints(json);
+        File pf = pointsFile();
+        if (linked) {
+            this.points = readPoints(pf);
+            this.pointsInfo = "points: " + points.size() + " ("
+                    + new SimpleDateFormat("MMM d HH:mm:ss", Locale.US).format(new Date(pf.lastModified())) + ")";
+        } else {
+            this.points = null;
+            this.pointsInfo = "points: none used";
+        }
+        resolve(sp, "startPose");
         PoseFactory poses = PoseFactory.degrees();
         this.startPose = poses.of(sp.getDouble("x"), sp.getDouble("y"), sp.getDouble("headingDeg"));
         checkPoint("startPose", sp.getDouble("x"), sp.getDouble("y"));
         this.blocks = json.getJSONArray("blocks");
         check(blocks, "blocks");
         this.blockCount = counted;
+    }
+
+    public static File pointsFile() {
+        return new File(AppUtil.FIRST_FOLDER, POINTS_FILE);
     }
 
     public static File dir() {
@@ -79,6 +109,62 @@ public class AutoPlan {
         return new AutoPlan(name, new JSONObject(new String(bytes, "UTF-8")));
     }
 
+    // == Named points ==========================================================
+
+    /** True if any start pose or goto in the plan has a pointId. */
+    private static boolean usesPoints(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            if (o.has("pointId") && o.has("x")) return true;
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                if (usesPoints(o.opt(it.next()))) return true;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) if (usesPoints(a.opt(i))) return true;
+        }
+        return false;
+    }
+
+    private static Map<String, JSONObject> readPoints(File pf) throws Exception {
+        if (!pf.isFile()) {
+            throw new Exception("plan uses named points but " + pf.getName()
+                    + " is not on the hub (python tools/plan_push.py push-points)");
+        }
+        byte[] bytes = new byte[(int) pf.length()];
+        try (FileInputStream in = new FileInputStream(pf)) {
+            int off = 0;
+            while (off < bytes.length) {
+                int n = in.read(bytes, off, bytes.length - off);
+                if (n < 0) break;
+                off += n;
+            }
+        }
+        JSONArray list = new JSONObject(new String(bytes, "UTF-8")).getJSONArray("points");
+        Map<String, JSONObject> map = new HashMap<>();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject p = list.getJSONObject(i);
+            p.getDouble("x"); p.getDouble("y"); p.getDouble("headingDeg");
+            map.put(p.getString("id"), p);
+        }
+        return map;
+    }
+
+    /** If the pose is linked (has a pointId), copy x, y and headingDeg from its named point; fail if it is gone. */
+    private void resolve(JSONObject pose, String at) throws Exception {
+        String id = pose.optString("pointId", "");
+        if (id.isEmpty()) return;
+        JSONObject p = points.get(id);
+        if (p == null) {
+            String label = pose.optString("point", "");
+            throw new Exception(at + ": point " + id + (label.isEmpty() ? "" : " '" + label + "'")
+                    + " is not in " + POINTS_FILE + " (deleted? relink it in the planner and push again)");
+        }
+        pose.put("x", p.getDouble("x"));
+        pose.put("y", p.getDouble("y"));
+        pose.put("headingDeg", p.getDouble("headingDeg"));
+    }
+
     // == Checking ==============================================================
 
     private static final List<String> TYPES = Arrays.asList(
@@ -94,6 +180,7 @@ public class AutoPlan {
             if (!TYPES.contains(type)) throw new Exception(at + ": unknown block type");
             switch (type) {
                 case "goto":
+                    resolve(b, b.optString("label", "").isEmpty() ? at : at + " '" + b.optString("label") + "'");
                     b.getDouble("x"); b.getDouble("y"); b.getDouble("headingDeg");
                     checkPoint(at, b.getDouble("x"), b.getDouble("y"));
                     JSONArray via = b.optJSONArray("via");
