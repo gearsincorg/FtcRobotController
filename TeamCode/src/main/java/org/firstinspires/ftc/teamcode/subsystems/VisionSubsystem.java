@@ -71,8 +71,7 @@ public class VisionSubsystem extends SubsystemBase {
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
     private static final String CAMERA_NAME = "Webcam 1";
-    // Same as the yellow test program (Concept: Color-Locator (Rectangle)): 320x240, auto exposure.
-    private static final Size   CAMERA_SIZE = new Size(1280, 720 );
+    private static final Size   CAMERA_SIZE = new Size(640, 480);
 
     // Defaults for manual exposure (ms) and gain, used until BiobuzzRobot passes the saved auto
     // setup values (setManualExposure()), in every opmode.
@@ -99,7 +98,7 @@ public class VisionSubsystem extends SubsystemBase {
 
     // Hive tilt (getTiltAngleDeg(): the cluster's pitch in degrees, signed, + = tipping down).  waitForTipUpCommand()
     // waits for the tilt to drop below this, waitForTipDownCommand() for it to rise above it.  Tune.
-    public static double TILT_THRESHOLD_DEG = 25;
+    public static double TILT_THRESHOLD_DEG = 15;
     // Tilt reported when the cluster isn't seen: counts as above the threshold (tipped down).
     public static final double NO_CLUSTER_TILT_DEG = 90;
 
@@ -277,7 +276,7 @@ public class VisionSubsystem extends SubsystemBase {
      * NO_CLUSTER_TILT_DEG, i.e. above TILT_THRESHOLD_DEG (counts as tipped down).
      */
     public double getTiltAngleDeg() {
-        return (targetCluster == null) ? NO_CLUSTER_TILT_DEG : targetCluster.ftcPose.pitch;
+        return (targetCluster == null) ? NO_CLUSTER_TILT_DEG : targetCluster.ftcPose.pitch - (Math.abs(targetCluster.ftcPose.roll / 4.0));
     }
 
     /**
@@ -406,8 +405,8 @@ public class VisionSubsystem extends SubsystemBase {
         if (aprilTag == null || !aprilTagSwitch.hasResults()) return "waiting for a frame";
         AprilTagClusterDetection c = findCluster();
         return (c == null) ? "not seen (" + targetName + ")"
-                : String.format("%s  pitch %5.1f deg  roll %5.1f  rng %4.1f",
-                        c.metadata.name, c.ftcPose.pitch, c.ftcPose.roll, c.ftcPose.range);
+                : String.format("%s  pitch %5.1f deg  roll %5.1f  (%5.1f) rng %4.1f",
+                        c.metadata.name, c.ftcPose.pitch, c.ftcPose.roll, c.ftcPose.pitch - Math.abs(c.ftcPose.roll / 4.0), c.ftcPose.range);
     }
 
     private void updateTarget() {
