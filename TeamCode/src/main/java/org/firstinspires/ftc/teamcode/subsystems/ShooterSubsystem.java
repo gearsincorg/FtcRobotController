@@ -225,9 +225,16 @@ public class ShooterSubsystem extends SubsystemBase {
     // has power and volts, and `python tools/shotlog.py` prints a KS / KV fit from the steady
     // stretches: paste it in here.  The feedforward should do nearly all the work; P and I only
     // trim.  Battery volts are read every VOLTS_PERIOD_S (it costs a hub call; not in the bulk read).
+    // 2026-12-02: KS 3.14 / KV 0.00136 from the 16:15 teleop log (fresh battery, transfer empty so
+    // no boost; static stops at 3973, 4256 and 5165 RPM needed 8.6, 8.8 and 10.2 V, a straight
+    // line within 0.15 V).  The old 2.45 / 0.00116 was ~1.5 V short, which left the integral
+    // pinned near its clamp (+0.11..0.14) and, with a full intake, the speed ~30 RPM under target,
+    // so the noise kept tripping boost (hunting).  Logs from earlier that day (before the battery
+    // swap and emptying the transfer) needed 7.1-7.6 V at 4400 RPM and, at 14:51, 9.1 V, so check
+    // this against the next logs.
     private static final double NOMINAL_VOLTS          = 12.0;
-    private static final double FLYWHEEL_KS            = 2.45;    // volts (the line's offset, not a true stiction value)
-    private static final double FLYWHEEL_KV            = 0.00116;  // volts per flywheel RPM
+    private static final double FLYWHEEL_KS            = 3.14;    // volts (the line's offset, not a true stiction value)
+    private static final double FLYWHEEL_KV            = 0.00136;  // volts per flywheel RPM
     private static final double FLYWHEEL_KP            = 0.0005;  // power per RPM of error (10% per 200 RPM)
     private static final double FLYWHEEL_KI            = 0.0003;  // power per RPM*s of error
     private static final double FLYWHEEL_I_MAX_POWER   = 0.15;    // integral limit (power)
@@ -243,7 +250,13 @@ public class ShooterSubsystem extends SubsystemBase {
     // BOOST_ENTER_RPM must be more than one step (at 50, one step down started it and it chattered
     // on and off every 0.2-0.3 s while full).  Switched by BOOST_ENABLED (FEATURE SWITCHES,
     // top of this class).
-    private static final double BOOST_ENTER_RPM        = 100;   // start boost this far below target
+    // Two entry thresholds (2026-12-02): while shoot is held (setShootingSupplier) boost starts at
+    // BOOST_ENTER_RPM, so a shot never waits longer than it has to.  Not shooting (only the intake
+    // full allows it) it starts at BOOST_ENTER_IDLE_RPM: at idle the speed reading's noise (down to
+    // -116 RPM in the 2026-12-02 logs, even with the feedforward right) kept tripping the lower one
+    // 1-2 times a second; a real dip or target jump is far bigger.
+    private static final double BOOST_ENTER_RPM        = 100;   // start boost this far below target while shooting
+    private static final double BOOST_ENTER_IDLE_RPM   = 150;   // same, when not shooting (full, waiting)
     private static final double BOOST_EXIT_RPM         = 0;     // stop once at or above the target
     private static final double BOOST_POWER            = 1.0;
 
@@ -923,14 +936,14 @@ public class ShooterSubsystem extends SubsystemBase {
 
     /**
      * Boost (full open-loop power) while allowed (setBoostSupplier) whenever the flywheel is more than
-     * BOOST_ENTER_RPM below its target; stop once it is within BOOST_EXIT_RPM (or when no longer allowed).
+     * BOOST_ENTER_RPM (shooting) or BOOST_ENTER_IDLE_RPM (not shooting) below its target; stop once it is within BOOST_EXIT_RPM (or when no longer allowed).
      */
     private void updateBoost() {
         double slow = targetRPM - actualRPM;                // positive: too slow
         if (!BOOST_ENABLED || targetRPM <= 0 || ramping || !boostAllowed.getAsBoolean()) {
             boosting = false;
         } else if (!boosting) {
-            boosting = slow > BOOST_ENTER_RPM;
+            boosting = slow > (shooting.getAsBoolean() ? BOOST_ENTER_RPM : BOOST_ENTER_IDLE_RPM);
         } else {
             boosting = slow > BOOST_EXIT_RPM;
         }
