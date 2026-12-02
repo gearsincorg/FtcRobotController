@@ -1,0 +1,48 @@
+{
+  "name": "sample_g1a",
+  "version": 1,
+  "note": "Rough re-creation of Path_G1A with blocks (RED side). Not identical: multi-line paths are simplified to one curve each.",
+  "startPose": { "x": 30.85, "y": 10, "headingDeg": 270 },
+  "keepOut": [
+    { "label": "partner", "x1": 0, "y1": 60, "x2": 20, "y2": 100 }
+  ],
+  "blocks": [
+    { "type": "goto", "label": "toGarden", "x": 24, "y": 24, "headingDeg": 270, "maxSpeed": 40, "timeoutMs": 2000 },
+    { "type": "shoot", "transferOnly": true },
+    { "type": "collect", "timeoutMs": 2000 },
+    { "type": "goto", "label": "tiltCheck", "x": 24, "y": 24, "headingDeg": 90, "via": [ { "x": 19.2, "y": 22.4 } ], "maxSpeed": 40 },
+    { "type": "checkHive",
+      "ifUp": [
+        { "type": "shoot" },
+        { "type": "flower", "position": "down" },
+        { "type": "goto", "label": "toFlower", "x": 15, "y": 48, "headingDeg": 180, "via": [ { "x": 21.8, "y": 41.6 }, { "x": 19.6, "y": 49.5 } ], "maxSpeed": 40, "timeoutMs": 1500 },
+        { "type": "collect", "timeoutMs": 1000, "jiggleMs": 1000 },
+        { "type": "parallel", "blocks": [
+          { "type": "goto", "label": "point3", "x": 48, "y": 128, "headingDeg": 90, "via": [ { "x": 32, "y": 56 }, { "x": 32, "y": 104 } ], "maxSpeed": 40, "timeoutMs": 5000 },
+          { "type": "sequence", "blocks": [
+            { "type": "flower", "position": "bump" },
+            { "type": "wait", "ms": 1600 },
+            { "type": "flower", "position": "down" }
+          ] }
+        ] }
+      ],
+      "ifTipped": [
+        { "type": "parallel", "blocks": [
+          { "type": "goto", "label": "point2", "x": 48, "y": 130, "headingDeg": 90, "via": [ { "x": 32, "y": 110 } ], "maxSpeed": 55, "timeoutMs": 6000 },
+          { "type": "sequence", "blocks": [
+            { "type": "flower", "position": "bump" },
+            { "type": "wait", "ms": 1800 },
+            { "type": "flower", "position": "down" }
+          ] }
+        ] }
+      ]
+    },
+    { "type": "parallel", "blocks": [ { "type": "shoot" } ] },
+    { "type": "prune", "power": 0.4, "ms": 250 },
+    { "type": "shoot", "minShootTimeMs": 2000 },
+    { "type": "parallel", "blocks": [
+      { "type": "goto", "label": "park", "x": 14, "y": 120, "headingDeg": 0, "via": [ { "x": 48, "y": 120 } ], "maxSpeed": 55 },
+      { "type": "sequence", "blocks": [ { "type": "wait", "ms": 250 }, { "type": "flower", "position": "up" } ] }
+    ] }
+  ]
+}

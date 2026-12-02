@@ -5,10 +5,13 @@ import android.content.Context;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
 import org.firstinspires.ftc.teamcode.paths.AutoRoutine;
+import org.firstinspires.ftc.teamcode.plan.AutoPlan;
 import org.firstinspires.ftc.teamcode.subsystems.VisionSubsystem;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 
 /**
@@ -37,7 +40,13 @@ public class AutoConfig {
     // DISABLED: no menu item turns it on, so it is always off.  To bring it back, add a menu item that toggles it.
     // Never saved, so it is off every time the opmode starts and can't be left on for a match.
     public boolean       stepMode = false;
+    // A plan from /sdcard/FIRST/auto_plans/ (made with tools/planner, pushed with tools/plan_push.py).
+    // null: run `routine` instead.  `plan` is the loaded and checked plan, null if it failed (planError says why).
+    public String        planName = null;
+    public AutoPlan      plan = null;
+    public String        planError = null;
 
+    private List<String> planNames = new ArrayList<>();
     private final OpMode opMode;
     private Context context;
     private int  item;
@@ -52,6 +61,43 @@ public class AutoConfig {
         context = opMode.hardwareMap.appContext;
         item = 0;
         load();
+        refreshPlans();
+    }
+
+    /** True when the menu has a plan selected (the plan, not `routine`, runs at START). */
+    public boolean usingPlan() { return planName != null; }
+
+    /** Re-read the plan folder (a plan may have been pushed since) and load the selected plan. */
+    private void refreshPlans() {
+        planNames = AutoPlan.listNames();
+        plan = null;
+        planError = null;
+        if (planName == null) return;
+        if (!planNames.contains(planName)) {
+            planError = "plan '" + planName + "' not found on the hub";
+            return;
+        }
+        try {
+            plan = AutoPlan.load(planName);
+        } catch (Exception e) {
+            planError = e.getMessage();
+        }
+    }
+
+    /** The Path menu entries: every generated routine, then every plan on the hub. */
+    private void changePath(int dir) {
+        refreshPlans();
+        int routines = AutoRoutine.values().length;
+        int current = planName == null ? routine.ordinal()
+                                       : routines + Math.max(0, planNames.indexOf(planName));
+        int next = wrap(current + dir, routines + planNames.size());
+        if (next < routines) {
+            routine = AutoRoutine.values()[next];
+            planName = null;
+        } else {
+            planName = planNames.get(next - routines);
+        }
+        refreshPlans();
     }
 
     /** Call every init loop: handles the D-pad and shows the menu (caller does telemetry.update()). */
@@ -72,7 +118,7 @@ public class AutoConfig {
         switch (item) {
             case 0: red = !red; break;
             case 1: delaySec = clamp(delaySec + dir, 0, MAX_DELAY_SEC); break;
-            case 2: routine = AutoRoutine.values()[wrap(routine.ordinal() + dir, AutoRoutine.values().length)]; break;
+            case 2: changePath(dir); break;
             case 3: useTurret = !useTurret; break;
             case 4: cameraExposure = clamp(cameraExposure + dir, MIN_CAMERA, MAX_CAMERA); break;
             case 5: cameraGain = clamp(cameraGain + dir, MIN_CAMERA, MAX_CAMERA); break;
@@ -83,11 +129,19 @@ public class AutoConfig {
         opMode.telemetry.addLine("AUTO SETUP  (D-pad: up/down = item, left/right = change)");
         line(0, "Alliance",    red ? "RED" : "BLUE");
         line(1, "Start delay", delaySec + " s");
-        line(2, "Path",        routine.label);
+        line(2, "Path",        planName != null ? "PLAN " + planName : routine.label);
         line(3, "Use turret",  useTurret ? "TRUE" : "FALSE");
         line(4, "Camera exposure", cameraExposure + " ms");
         line(5, "Camera gain",     Integer.toString(cameraGain));
-        if (!routine.hasVersion(useTurret)) {
+        if (planName != null) {
+            if (plan == null) {
+                opMode.telemetry.addLine("   PLAN ERROR: " + planError);
+            } else {
+                opMode.telemetry.addLine(String.format("   %d blocks, start (%.0f, %.0f, %.0f deg)", plan.blockCount,
+                        plan.startPose.x(), plan.startPose.y(), Math.toDegrees(plan.startPose.heading())));
+                for (String w : plan.warnings) opMode.telemetry.addLine("   WARNING: " + w);
+            }
+        } else if (!routine.hasVersion(useTurret)) {
             opMode.telemetry.addLine("   (no " + (useTurret ? "turret" : "no-turret") + " version of this path: running the "
                     + (useTurret ? "no-turret" : "turret") + " one)");
         }
@@ -104,6 +158,7 @@ public class AutoConfig {
             p.setProperty("red", Boolean.toString(red));
             p.setProperty("delaySec", Integer.toString(delaySec));
             p.setProperty("routine", routine.name());
+            if (planName != null) p.setProperty("plan", planName);
             p.setProperty("useTurret", Boolean.toString(useTurret));
             p.setProperty("cameraExposure", Integer.toString(cameraExposure));
             p.setProperty("cameraGain", Integer.toString(cameraGain));
@@ -126,6 +181,7 @@ public class AutoConfig {
             cameraExposure = clamp(parseInt(p.getProperty("cameraExposure"), cameraExposure), MIN_CAMERA, MAX_CAMERA);
             cameraGain     = clamp(parseInt(p.getProperty("cameraGain"), cameraGain), MIN_CAMERA, MAX_CAMERA);
             routine  = parseEnum(AutoRoutine.class, p.getProperty("routine"), AutoRoutine.values()[0]);
+            planName = p.getProperty("plan");
         } catch (Exception e) {
             // No file yet (or unreadable): keep the defaults.
         }

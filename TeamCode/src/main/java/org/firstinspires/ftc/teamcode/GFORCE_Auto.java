@@ -4,6 +4,8 @@ import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 
+import org.firstinspires.ftc.teamcode.plan.PlanBuilder;
+
 @Autonomous(name = "G-FORCE AUTO", group = "Competition", preselectTeleOp = "G-FORCE TELEOP")
 public class GFORCE_Auto extends CommandOpMode {
     // Top path speed in auto (inches/sec).  The production chassis can do about 94 forward.
@@ -65,7 +67,13 @@ public class GFORCE_Auto extends CommandOpMode {
 
         if (!autoStarted) {
             autoStarted = true;
-            schedule(robot.config.routine.command(robot, robot.config.useTurret));   // runs from START
+            if (robot.config.plan != null) {
+                // A plan from the hub (tools/planner); a bad one never gets here, the menu showed why
+                // and this falls back to the generated routine below.
+                schedule(PlanBuilder.build(robot, robot.config.plan, robot.config.delaySec));
+            } else {
+                schedule(robot.config.routine.command(robot, robot.config.useTurret));   // runs from START
+            }
         }
         robot.updatePose();
         super.run();
