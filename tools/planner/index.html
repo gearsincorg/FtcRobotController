@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Planner</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2129; --muted: #667085; --line: #d5d9e0;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+    --field: #e9ecf1; --grid: #c9ced8; --keep: rgba(220,38,38,.22); --keepline: #dc2626;
+    --main: #2563eb; --alt1: #15803d; --alt2: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161a; --panel: #1e2127; --ink: #e8eaee; --muted: #9aa3b2; --line: #343944;
+      --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171;
+      --field: #23272f; --grid: #3a404c; --keep: rgba(248,113,113,.25); --keepline: #f87171;
+      --main: #60a5fa; --alt1: #4ade80; --alt2: #fbbf24;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(300px, 720px) minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  canvas { width: 100%; height: auto; aspect-ratio: 1; background: var(--field); border: 1px solid var(--line); border-radius: 8px; touch-action: none; display: block; }
+  button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  input[type=number] { width: 80px; } input[type=text] { width: 140px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+  label { color: var(--muted); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+  .tree .blk { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+  .tree .blk:hover { background: var(--bg); } .tree .blk.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px solid var(--accent); }
+  .tree .blk .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree .blk .t b { font-weight: 600; } .tree .blk .t span { color: var(--muted); }
+  .tree .sub { margin-left: 14px; border-left: 2px solid var(--line); padding-left: 6px; }
+  .tree .lh { font-size: 12px; color: var(--muted); cursor: pointer; padding: 1px 4px; border-radius: 4px; }
+  .tree .lh.tgt { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .small { padding: 0 6px; font-size: 12px; }
+  .msg { font-size: 13px; margin: 2px 0; } .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
+  .legend span { margin-right: 12px; font-size: 12px; color: var(--muted); } .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Auto Planner <span class="hint">RED side · Pedro coordinates (inches, origin bottom-left, heading 0° = +x, CCW)</span></h1>
+  <span class="row" style="margin-left:auto">
+    <label>Plan name <input type="text" id="planName"></label>
+    <button id="btnNew">New</button>
+    <button id="btnLoad">Load…</button>
+    <button id="btnSave">Save</button>
+    <input type="file" id="fileIn" accept=".json,application/json" hidden>
+  </span>
+</header>
+<main>
+  <section>
+    <canvas id="cv" width="720" height="720"></canvas>
+    <div class="row">
+      <button id="toolSel" class="on">Select / drag</button>
+      <button id="toolGoto">Click to add goto</button>
+      <button id="toolKeep">Draw keep-out</button>
+      <span class="hint" id="toolHint"></span>
+    </div>
+    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span></div>
+  </section>
+  <section>
+    <div class="card"><h2>Check</h2><div id="checks"></div></div>
+    <div class="card"><h2>Start pose</h2>
+      <div class="row">
+        <label>x <input type="number" step="0.5" id="spx"></label>
+        <label>y <input type="number" step="0.5" id="spy"></label>
+        <label>heading° <input type="number" step="5" id="sph"></label>
+      </div>
+    </div>
+    <div class="card"><h2>Blocks</h2>
+      <div class="row" id="addRow"></div>
+      <div class="tree" id="tree"></div>
+    </div>
+    <div class="card" id="propsCard"><h2>Selected block</h2><div id="props"><span class="hint">Select a block in the list or on the field.</span></div></div>
+    <div class="card"><h2>Partner keep-out zones</h2><div id="keeps"></div>
+      <div class="row"><label>Robot margin (in) <input type="number" id="margin" value="9" step="1" min="0"></label></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const FIELD = 144, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 2.5;
+const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AUDIENCE / FAR in ShooterSubsystem
+
+// Block types: [field, kind, default, options]
+const SCHEMA = {
+  goto:       { label: 'goto',       fields: [['label','text','goto'],['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num',6000]] },
+  shoot:      { label: 'shoot',      fields: [['minShootTimeMs','num',0],['transferOnly','bool',false]] },
+  collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0]] },
+  prune:      { label: 'prune',      fields: [['power','num',0.4],['ms','num',250]] },
+  flower:     { label: 'flower',     fields: [['position','select','down',['up','down','bump']]] },
+  wait:       { label: 'wait',       fields: [['ms','num',1000]] },
+  checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [] },
+  waitHiveUp: { label: 'wait hive up', fields: [['timeoutMs','num',0]] },
+  parallel:   { label: 'parallel',   lists: ['blocks'], fields: [] },
+  sequence:   { label: 'sequence',   lists: ['blocks'], fields: [] },
+};
+const HELP = {
+  goto: 'Drive to x,y,heading (curve through up to 2 via points). maxSpeed in/s, 0 = none. timeoutMs 0 = none.',
+  shoot: 'Turn to the goal and fire everything. transferOnly = only what is already in the transfer.',
+  collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting.',
+  prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
+  flower: 'Move the flower servo.', wait: 'Pause.',
+  checkHive: 'Branch on the hive tilt at this moment: ifUp blocks, or ifTipped blocks.',
+  waitHiveUp: 'Wait until the hive is up (timeoutMs 0 = for ever).',
+  parallel: 'Run the child blocks at the same time; ends when all end.',
+  sequence: 'Run the child blocks one after another (useful inside parallel).',
+};
+
+let plan, selected = null, addList = null, tool = 'sel', drag = null, hits = [], keepDraft = null;
+
+function newPlan() {
+  return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] };
+}
+function save() { try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} }
+function loadSaved() { try { const s = localStorage.getItem('autoPlannerPlan'); if (s) return JSON.parse(s); } catch (e) {} return null; }
+function defaults(type) {
+  const b = { type };
+  for (const f of SCHEMA[type].fields) b[f[0]] = f[2];
+  if (type === 'goto') b.via = [];
+  for (const l of SCHEMA[type].lists || []) b[l] = [];
+  return b;
+}
+const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+
+// ---------- geometry / simulation ----------
+function pathPts(p0, b) {
+  const via = (b.via || []).slice(0, 2);
+  const P = [p0, ...via, { x: b.x, y: b.y }];
+  const pts = [], N = 30;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, u = 1 - t;
+    if (P.length === 2) pts.push({ x: u*P[0].x + t*P[1].x, y: u*P[0].y + t*P[1].y });
+    else if (P.length === 3) pts.push({ x: u*u*P[0].x + 2*u*t*P[1].x + t*t*P[2].x, y: u*u*P[0].y + 2*u*t*P[1].y + t*t*P[2].y });
+    else pts.push({ x: u*u*u*P[0].x + 3*u*u*t*P[1].x + 3*u*t*t*P[2].x + t*t*t*P[3].x, y: u*u*u*P[0].y + 3*u*u*t*P[1].y + 3*u*t*t*P[2].y + t*t*t*P[3].y });
+  }
+  return pts;
+}
+const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i-1].x, p.y - pts[i-1].y) : 0, 0);
+function margin() { return num(parseFloat(document.getElementById('margin').value), 9); }
+function hitsKeep(pts, k) {
+  const m = margin(), x1 = Math.min(k.x1, k.x2) - m, x2 = Math.max(k.x1, k.x2) + m, y1 = Math.min(k.y1, k.y2) - m, y2 = Math.max(k.y1, k.y2) + m;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i-1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+    for (let j = 0; j <= n; j++) {
+      const x = a.x + (b.x - a.x) * j / n, y = a.y + (b.y - a.y) * j / n;
+      if (x > x1 && x < x2 && y > y1 && y < y2) return true;
+    }
+  }
+  return false;
+}
+
+// Walk the plan: collect path segments for drawing, time (worst case) and warnings.
+function simulate() {
+  const out = { segs: [], warn: [], time: 0 };
+  const start = { x: plan.startPose.x, y: plan.startPose.y, h: plan.startPose.headingDeg };
+  out.time = run(plan.blocks, start, 0, out).time;
+  return out;
+
+  function run(list, pos, alt, out) {
+    let t = 0;
+    for (const b of list) {
+      const r = one(b, pos, alt, out);
+      t += r.time; pos = r.pos;
+    }
+    return { pos, time: t };
+  }
+  function one(b, pos, alt, out) {
+    switch (b.type) {
+      case 'goto': {
+        const bx = num(b.x, pos.x), by = num(b.y, pos.y);
+        const pts = pathPts(pos, { x: bx, y: by, via: b.via });
+        out.segs.push({ b, pts, alt });
+        const len = plen(pts), spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
+        let time = len < 0.5 ? 0 : len / spd;
+        if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
+        const nm = b.label || 'goto';
+        for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD || p.y < 0 || p.y > FIELD) { out.warn.push(`${nm}: a point is off the field`); break; }
+        for (const k of plan.keepOut) if (hitsKeep(pts, k)) out.warn.push(`${nm} crosses keep-out "${k.label || 'zone'}"`);
+        return { pos: { x: bx, y: by, h: num(b.headingDeg, pos.h) }, time };
+      }
+      case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
+      case 'collect': return { pos, time: (b.timeoutMs || 0) / 1000 };
+      case 'prune': return { pos, time: 2 * (b.ms || 0) / 1000 };
+      case 'wait': return { pos, time: (b.ms || 0) / 1000 };
+      case 'waitHiveUp': return { pos, time: (b.timeoutMs || 0) / 1000 };
+      case 'flower': return { pos, time: 0.2 };
+      case 'checkHive': {
+        const a = run(b.ifUp, pos, 1, out), c = run(b.ifTipped, pos, 2, out);
+        return { pos: a.pos, time: Math.max(a.time, c.time) };
+      }
+      case 'parallel': {
+        let time = 0, np = pos, moved = false;
+        for (const k of b.blocks) {
+          const r = one(k, pos, alt, out);
+          time = Math.max(time, r.time);
+          if (!moved && (r.pos.x !== pos.x || r.pos.y !== pos.y)) { np = r.pos; moved = true; }
+        }
+        return { pos: np, time };
+      }
+      case 'sequence': return run(b.blocks, pos, alt, out);
+    }
+    return { pos, time: 0 };
+  }
+}
+
+// ---------- drawing ----------
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const S = cv.width / FIELD, px = x => x * S, py = y => (FIELD - y) * S;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ALT_COLORS = ['--main', '--alt1', '--alt2'];
+
+function draw() {
+  cx.clearRect(0, 0, cv.width, cv.height);
+  cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--muted'); cx.font = '12px system-ui';
+  for (let v = 0; v <= FIELD; v += 24) {
+    cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), cv.height); cx.stroke();
+    cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke();
+    cx.fillText(v, px(v) + 2, cv.height - 3); if (v) cx.fillText(v, 2, py(v) - 2);
+  }
+  for (const g of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(g.x), py(g.y), 6, 0, 7); cx.fill(); cx.fillStyle = css('--muted'); cx.fillText('goal', px(g.x) + 8, py(g.y) + 4); }
+  const m = margin();
+  const rects = plan.keepOut.map(k => ({ ...k }));
+  if (keepDraft) rects.push(keepDraft);
+  for (const k of rects) {
+    const x1 = Math.min(k.x1, k.x2), x2 = Math.max(k.x1, k.x2), y1 = Math.min(k.y1, k.y2), y2 = Math.max(k.y1, k.y2);
+    cx.fillStyle = css('--keep'); cx.strokeStyle = css('--keepline'); cx.setLineDash([]); cx.lineWidth = 2;
+    cx.fillRect(px(x1), py(y2), px(x2 - x1), px(y2 - y1)); cx.strokeRect(px(x1), py(y2), px(x2 - x1), px(y2 - y1));
+    cx.setLineDash([4, 4]); cx.lineWidth = 1; cx.strokeRect(px(x1 - m), py(y2 + m), px(x2 - x1 + 2 * m), px(y2 - y1 + 2 * m)); cx.setLineDash([]);
+    cx.fillStyle = css('--keepline'); cx.fillText(k.label || 'partner', px(x1) + 4, py(y2) + 14);
+  }
+  hits = [];
+  const sim = simulate();
+  for (const s of sim.segs) {
+    cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : 2.5;
+    cx.beginPath(); s.pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke();
+    const b = s.b, col = css(ALT_COLORS[s.alt]);
+    (b.via || []).forEach((v, i) => { square(v.x, v.y, col); hits.push({ kind: 'via', b, i, x: v.x, y: v.y }); });
+    dot(b.x, b.y, col, b === selected); hits.push({ kind: 'end', b, x: b.x, y: b.y });
+    const hr = num(b.headingDeg, 0) * Math.PI / 180, hx = b.x + 9 * Math.cos(hr), hy = b.y + 9 * Math.sin(hr);
+    cx.strokeStyle = col; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(b.x), py(b.y)); cx.lineTo(px(hx), py(hy)); cx.stroke();
+    cx.fillStyle = col; cx.beginPath(); cx.arc(px(hx), py(hy), 4, 0, 7); cx.fill(); hits.push({ kind: 'head', b, x: hx, y: hy });
+  }
+  const sp = plan.startPose, sr = sp.headingDeg * Math.PI / 180;
+  cx.fillStyle = css('--ink'); cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 7, 0, 7); cx.fill();
+  cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(sp.x), py(sp.y)); cx.lineTo(px(sp.x + 10 * Math.cos(sr)), py(sp.y + 10 * Math.sin(sr))); cx.stroke();
+  cx.fillText('start', px(sp.x) + 9, py(sp.y) + 4);
+  hits.push({ kind: 'start', x: sp.x, y: sp.y }, { kind: 'starthead', x: sp.x + 10 * Math.cos(sr), y: sp.y + 10 * Math.sin(sr) });
+  renderChecks(sim);
+}
+function dot(x, y, c, big) { cx.fillStyle = c; cx.beginPath(); cx.arc(px(x), py(y), big ? 8 : 6, 0, 7); cx.fill(); }
+function square(x, y, c) { cx.fillStyle = c; cx.fillRect(px(x) - 4, py(y) - 4, 8, 8); }
+
+function renderChecks(sim) {
+  const el = document.getElementById('checks'), warns = [...new Set(sim.warn)];
+  const over = sim.time > BUDGET_S;
+  el.innerHTML = `<div class="msg ${over ? 'bad' : 'ok'}">Worst-case time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''} <span class="hint">(timeouts counted in full; drive time is a rough estimate)</span></div>` +
+    (warns.length ? warns.map(w => `<div class="msg warn">⚠ ${esc(w)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>');
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- pointer ----------
+function fieldPt(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * FIELD, y: FIELD - (e.clientY - r.top) / r.height * FIELD };
+}
+const snap = v => Math.round(v * 2) / 2;
+cv.addEventListener('pointerdown', e => {
+  const p = fieldPt(e);
+  if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
+  if (tool === 'goto') {
+    const prev = lastPos();
+    const b = defaults('goto'); b.x = snap(p.x); b.y = snap(p.y); b.label = 'point' + (countType('goto') + 1);
+    b.headingDeg = Math.round(Math.atan2(p.y - prev.y, p.x - prev.x) * 180 / Math.PI);
+    addBlock(b); setTool('sel'); return;
+  }
+  let best = null, bd = 1e9; const tol = 9 * FIELD / cv.getBoundingClientRect().width * 1.6;
+  for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
+  if (best) { drag = best; if (best.b) selected = best.b; cv.setPointerCapture(e.pointerId); renderAll(); }
+  else { selected = null; renderAll(); }
+});
+cv.addEventListener('pointermove', e => {
+  const p = fieldPt(e);
+  if (keepDraft) { keepDraft.x2 = snap(p.x); keepDraft.y2 = snap(p.y); draw(); return; }
+  if (!drag) return;
+  const h = drag, b = h.b;
+  if (h.kind === 'end') { b.x = snap(p.x); b.y = snap(p.y); }
+  else if (h.kind === 'via') { b.via[h.i] = { x: snap(p.x), y: snap(p.y) }; }
+  else if (h.kind === 'head') b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5;
+  else if (h.kind === 'start') { plan.startPose.x = snap(p.x); plan.startPose.y = snap(p.y); }
+  else if (h.kind === 'starthead') plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5;
+  draw(); renderProps(); renderStart();
+});
+cv.addEventListener('pointerup', () => {
+  if (keepDraft) {
+    if (Math.abs(keepDraft.x1 - keepDraft.x2) > 2 && Math.abs(keepDraft.y1 - keepDraft.y2) > 2) plan.keepOut.push(keepDraft);
+    keepDraft = null; setTool('sel'); renderAll(); return;
+  }
+  if (drag) { drag = null; save(); renderAll(); }
+});
+function lastPos() { // where the plan's main path ends now (for the heading of a new goto)
+  let pos = { x: plan.startPose.x, y: plan.startPose.y };
+  for (const s of simulate().segs) if (s.alt === 0) pos = s.pts[s.pts.length - 1];
+  return pos;
+}
+function countType(t) { let n = 0; (function w(l) { for (const b of l) { if (b.type === t) n++; for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks); return n; }
+
+// ---------- tools ----------
+function setTool(t) {
+  tool = t;
+  for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
+  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start.', goto: 'Click the field to place the goto.', keep: 'Drag a rectangle over where a partner will drive.' }[t];
+}
+document.getElementById('toolSel').onclick = () => setTool('sel');
+document.getElementById('toolGoto').onclick = () => setTool('goto');
+document.getElementById('toolKeep').onclick = () => setTool('keep');
+
+// ---------- block list ----------
+function addBlock(b) {
+  const list = addList || plan.blocks;
+  const at = selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
+  list.splice(at, 0, b); selected = b; save(); renderAll();
+}
+function findParent(list, b) {
+  const i = list.indexOf(b); if (i >= 0) return list;
+  for (const x of list) for (const k of SCHEMA[x.type].lists || []) { const r = findParent(x[k], b); if (r) return r; }
+  return null;
+}
+function summary(b) {
+  switch (b.type) {
+    case 'goto': return `${b.label || ''} → (${b.x}, ${b.y}, ${b.headingDeg}°)${b.via && b.via.length ? ' via ' + b.via.length : ''}`;
+    case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
+    case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
+    case 'prune': return `${b.power} × ${b.ms} ms`;
+    case 'flower': return b.position;
+    case 'wait': return `${b.ms} ms`;
+    case 'waitHiveUp': return b.timeoutMs ? `${b.timeoutMs} ms` : 'no timeout';
+    default: return '';
+  }
+}
+function renderTree() {
+  const root = document.getElementById('tree'); root.innerHTML = '';
+  root.appendChild(listEl(plan.blocks, 'main sequence', true));
+}
+function listEl(list, name, isRoot) {
+  const wrap = document.createElement('div');
+  const head = document.createElement('div');
+  head.className = 'lh' + ((addList || plan.blocks) === list ? ' tgt' : '');
+  head.textContent = ((addList || plan.blocks) === list ? '▶ adding to: ' : '') + name;
+  head.onclick = () => { addList = isRoot ? null : list; renderTree(); renderAdd(); };
+  wrap.appendChild(head);
+  list.forEach((b, i) => {
+    const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '');
+    row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
+    row.onclick = e => { if (e.target.tagName !== 'BUTTON') { selected = b; renderAll(); } };
+    for (const [txt, fn] of [['↑', () => move(list, i, -1)], ['↓', () => move(list, i, 1)], ['✕', () => { list.splice(i, 1); if (selected === b) selected = null; if (addList && !findParent(plan.blocks, addList[0] || {}) && addList.length === 0) { /* keep */ } save(); renderAll(); }]]) {
+      const btn = document.createElement('button'); btn.className = 'small'; btn.textContent = txt; btn.onclick = fn; row.appendChild(btn);
+    }
+    wrap.appendChild(row);
+    for (const k of SCHEMA[b.type].lists || []) {
+      const sub = document.createElement('div'); sub.className = 'sub';
+      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if hive up' : k === 'ifTipped' ? 'if hive tipped' : 'children', false));
+      wrap.appendChild(sub);
+    }
+  });
+  return wrap;
+}
+function move(list, i, d) {
+  const j = i + d; if (j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]]; save(); renderAll();
+}
+function renderAdd() {
+  const row = document.getElementById('addRow'); row.innerHTML = '';
+  for (const t of Object.keys(SCHEMA)) {
+    const b = document.createElement('button'); b.textContent = '+ ' + SCHEMA[t].label; b.title = HELP[t];
+    b.onclick = () => addBlock(defaults(t)); row.appendChild(b);
+  }
+}
+
+// ---------- properties ----------
+function renderProps() {
+  const el = document.getElementById('props');
+  if (!selected) { el.innerHTML = '<span class="hint">Select a block in the list or on the field.</span>'; return; }
+  if (el.dataset.for === String(planId(selected)) && el.contains(document.activeElement)) return;   // don't steal focus while typing
+  el.dataset.for = String(planId(selected));
+  el.innerHTML = `<div class="hint">${esc(HELP[selected.type])}</div>`;
+  const row = document.createElement('div'); row.className = 'row'; el.appendChild(row);
+  for (const [name, kind, def, opts] of SCHEMA[selected.type].fields) {
+    const lab = document.createElement('label'); lab.textContent = name + ' ';
+    let inp;
+    if (kind === 'select') { inp = document.createElement('select'); for (const o of opts) inp.add(new Option(o, o)); inp.value = selected[name]; }
+    else if (kind === 'bool') { inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !!selected[name]; }
+    else { inp = document.createElement('input'); inp.type = kind === 'num' ? 'number' : 'text'; inp.step = 'any'; inp.value = selected[name]; }
+    inp.oninput = inp.onchange = () => {
+      selected[name] = kind === 'bool' ? inp.checked : kind === 'num' ? (inp.value === '' ? 0 : parseFloat(inp.value)) : inp.value;
+      save(); draw(); renderTree();
+    };
+    lab.appendChild(inp); row.appendChild(lab);
+  }
+  if (selected.type === 'goto') {
+    const lab = document.createElement('label'); lab.textContent = 'via (x,y; x,y — max 2) ';
+    const inp = document.createElement('input'); inp.type = 'text'; inp.style.width = '200px';
+    inp.value = (selected.via || []).map(v => `${v.x},${v.y}`).join('; ');
+    inp.onchange = () => {
+      selected.via = inp.value.split(';').map(s => s.trim()).filter(Boolean).slice(0, 2).map(s => { const [x, y] = s.split(',').map(parseFloat); return { x: num(x, 0), y: num(y, 0) }; });
+      save(); draw(); renderTree();
+    };
+    lab.appendChild(inp); row.appendChild(lab);
+  }
+}
+const ids = new WeakMap(); let nextId = 1;
+function planId(b) { if (!ids.has(b)) ids.set(b, nextId++); return ids.get(b); }
+
+// ---------- start pose, keep-outs ----------
+function renderStart() {
+  for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
+    const el = document.getElementById(id); if (document.activeElement !== el) el.value = plan.startPose[k];
+  }
+}
+for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
+  document.getElementById(id).oninput = e => { plan.startPose[k] = num(parseFloat(e.target.value), 0); save(); draw(); };
+}
+document.getElementById('margin').oninput = () => draw();
+function renderKeeps() {
+  const el = document.getElementById('keeps'); el.innerHTML = plan.keepOut.length ? '' : '<span class="hint">None. Use “Draw keep-out”, then drag on the field.</span>';
+  plan.keepOut.forEach((k, i) => {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<input type="text" value="${esc(k.label || '')}"> <span class="hint">(${k.x1}, ${k.y1}) – (${k.x2}, ${k.y2})</span>`;
+    row.firstChild.oninput = e => { k.label = e.target.value; save(); draw(); };
+    const del = document.createElement('button'); del.className = 'small'; del.textContent = '✕'; del.onclick = () => { plan.keepOut.splice(i, 1); save(); renderAll(); };
+    row.appendChild(del); el.appendChild(row);
+  });
+}
+
+// ---------- file ----------
+const nameEl = document.getElementById('planName');
+nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
+document.getElementById('btnNew').onclick = () => { if (confirm('Start a new empty plan? (Unsaved changes are lost.)')) { plan = newPlan(); selected = null; addList = null; renderAll(); } };
+document.getElementById('btnSave').onclick = () => {
+  const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(plan, null, 2) + '\n'], { type: 'application/json' }));
+  a.download = name + '.json'; a.click(); URL.revokeObjectURL(a.href);
+  alert('Saved as ' + name + '.json in your Downloads folder.\nMove it into tools/plans/, then run:\n  python tools/plan_push.py push');
+};
+document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
+document.getElementById('fileIn').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const p = JSON.parse(r.result);
+      if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
+      p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || f.name.replace(/\.json$/, '');
+      plan = p; selected = null; addList = null; renderAll();
+    } catch (err) { alert('Could not load: ' + err.message); }
+  };
+  r.readAsText(f); e.target.value = '';
+};
+
+function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); draw(); }
+plan = loadSaved() || newPlan();
+if (!plan.keepOut) plan.keepOut = [];
+setTool('sel'); renderAll();
+window.addEventListener('resize', draw);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+</script>
+</body>
+</html>

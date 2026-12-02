@@ -1,0 +1,119 @@
+package org.firstinspires.ftc.teamcode.plan;
+
+import com.seattlesolvers.solverslib.command.Command;
+import com.seattlesolvers.solverslib.command.ConditionalCommand;
+import com.seattlesolvers.solverslib.command.ParallelCommandGroup;
+import com.seattlesolvers.solverslib.command.ParallelDeadlineGroup;
+import com.seattlesolvers.solverslib.command.SequentialCommandGroup;
+import com.seattlesolvers.solverslib.command.WaitCommand;
+
+import org.firstinspires.ftc.teamcode.BiobuzzRobot;
+import org.firstinspires.ftc.teamcode.Commands.JiggleCommand;
+import org.firstinspires.ftc.teamcode.Commands.PruneCommand;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Turns an AutoPlan into one command, from the same pieces the hand-written Path_*.autoCommand()
+ * methods use.  Call at START (GFORCE_Auto.run() does), like autoCommand(): it also sets the
+ * odometry start pose.
+ *
+ * Block types and their numbers (all optional unless marked; times in ms, distances in inches):
+ *   goto       x, y, headingDeg (required); via [{x,y}] up to 2 (curve control points);
+ *              maxSpeed in/s (0 = none); timeoutMs (6000); label
+ *   shoot      minShootTimeMs (0); transferOnly (false): turn to the goal and fire everything
+ *   collect    timeoutMs (2000), jiggleMs (0): wait for a full intake, jiggling for jiggleMs
+ *   prune      power (0.4), ms (250)
+ *   flower     position: up | down | bump (required)
+ *   wait       ms (1000)
+ *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now
+ *   waitHiveUp timeoutMs (0 = wait for ever)
+ *   parallel / sequence   blocks [..] (required): run the children together / one after another
+ */
+public class PlanBuilder {
+
+    private static final long DEFAULT_GOTO_TIMEOUT_MS = 6000;
+
+    private PlanBuilder() {}
+
+    /** @param delaySec the menu's start delay, applied before anything moves */
+    public static Command build(BiobuzzRobot robot, AutoPlan plan, int delaySec) {
+        try {
+            robot.setStartPose(plan.startPose);
+            SequentialCommandGroup auto = new SequentialCommandGroup();
+            if (delaySec > 0) auto.addCommands(new WaitCommand(delaySec * 1000L));
+            auto.addCommands(robot.shooter.startTrackingCommand());
+            auto.addCommands(sequence(robot, plan.blocks));
+            auto.addCommands(robot.shooter.stopTrackingCommand());
+            return auto;
+        } catch (Exception e) {
+            throw new RuntimeException("Plan " + plan.name + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static Command sequence(BiobuzzRobot robot, JSONArray list) throws Exception {
+        SequentialCommandGroup seq = new SequentialCommandGroup();
+        for (int i = 0; i < list.length(); i++) seq.addCommands(block(robot, list.getJSONObject(i)));
+        return seq;
+    }
+
+    private static Command block(BiobuzzRobot robot, JSONObject b) throws Exception {
+        switch (b.getString("type")) {
+            case "goto": {
+                JSONArray v = b.optJSONArray("via");
+                double[][] via = new double[v == null ? 0 : v.length()][2];
+                for (int i = 0; i < via.length; i++) {
+                    via[i][0] = v.getJSONObject(i).getDouble("x");
+                    via[i][1] = v.getJSONObject(i).getDouble("y");
+                }
+                String label = b.optString("label", "goto");
+                Command go = new GoToCommand(robot, label, b.getDouble("x"), b.getDouble("y"),
+                        b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0));
+                long timeout = b.optLong("timeoutMs", DEFAULT_GOTO_TIMEOUT_MS);
+                return timeout > 0 ? go.withTimeout(timeout) : go;
+            }
+            case "shoot":
+                return b.optBoolean("transferOnly", false)
+                        ? robot.aimAndShootTransferOnlyCommand()
+                        : robot.aimAndShootCommand(b.optLong("minShootTimeMs", 0));
+            case "collect": {
+                long timeout = b.optLong("timeoutMs", 2000);
+                int jiggle = b.optInt("jiggleMs", 0);
+                return jiggle > 0
+                        ? new ParallelDeadlineGroup(robot.intake.intakeUntilFullCommand(timeout),
+                                                    new JiggleCommand(robot, jiggle))
+                        : robot.intake.intakeUntilFullCommand(timeout);
+            }
+            case "prune":
+                return new PruneCommand(robot, b.optDouble("power", 0.4), b.optInt("ms", 250));
+            case "flower":
+                switch (b.getString("position")) {
+                    case "up":   return robot.intake.flowerUpCommand();
+                    case "down": return robot.intake.flowerDownCommand();
+                    default:     return robot.intake.flowerBumpCommand();
+                }
+            case "wait":
+                return new WaitCommand(b.optLong("ms", 1000));
+            case "checkHive":
+                return new ConditionalCommand(
+                        sequence(robot, b.getJSONArray("ifUp")),
+                        sequence(robot, b.getJSONArray("ifTipped")),
+                        robot.vision::isHiveUp);
+            case "waitHiveUp": {
+                long timeout = b.optLong("timeoutMs", 0);
+                return timeout > 0 ? robot.vision.waitForTipUpCommand(timeout)
+                                   : robot.vision.waitForTipUpCommand();
+            }
+            case "parallel": {
+                JSONArray kids = b.getJSONArray("blocks");
+                ParallelCommandGroup par = new ParallelCommandGroup();
+                for (int i = 0; i < kids.length(); i++) par.addCommands(block(robot, kids.getJSONObject(i)));
+                return par;
+            }
+            case "sequence":
+                return sequence(robot, b.getJSONArray("blocks"));
+            default:
+                throw new Exception("unknown block type " + b.getString("type"));
+        }
+    }
+}
