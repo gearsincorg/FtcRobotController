@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 
 import org.firstinspires.ftc.teamcode.plan.PlanBuilder;
+import org.firstinspires.ftc.teamcode.util.RgbIndicators;
 
 @Autonomous(name = "G-FORCE AUTO", group = "Competition", preselectTeleOp = "G-FORCE TELEOP")
 public class GFORCE_Auto extends CommandOpMode {
@@ -18,12 +19,18 @@ public class GFORCE_Auto extends CommandOpMode {
 
     private boolean appliedRed;
 
+    // The two RGB indicators.  INIT: every second they swap between the alliance color (red / blue) and the
+    // AprilTag status (yellow = the alliance's hive tag is seen, off = not).  RUN: only the tag status.
+    private RgbIndicators rgb;
+    private static final long RGB_PHASE_MS = 1000;
+
     @Override
     public void initialize() {
         super.reset();
 
         // Initialize Subsystems
         robot.initialize(AUTO_MAX_SPEED);
+        rgb = new RgbIndicators(hardwareMap);
 
         // Home the turret at every auto init: it must be centered by hand (pointing straight
         // backwards).  Teleop keeps this count, so it doesn't home again.
@@ -60,6 +67,10 @@ public class GFORCE_Auto extends CommandOpMode {
         telemetry.addData("Turret", "homed at init: it must point straight back (re-init if not)");
         telemetry.addData("Hive", robot.vision.rawPitchText());
         telemetry.update();
+
+        boolean showAlliance = (System.currentTimeMillis() / RGB_PHASE_MS) % 2 == 0;
+        rgb.set(showAlliance ? (robot.config.red ? RgbIndicators.RED : RgbIndicators.BLUE)
+                             : (robot.vision.isTargetSeenNow() ? RgbIndicators.YELLOW : RgbIndicators.OFF));
     }
 
     @Override
@@ -78,6 +89,7 @@ public class GFORCE_Auto extends CommandOpMode {
         robot.updatePose();
         super.run();
         robot.update();
+        rgb.set(robot.vision.hasTarget() ? RgbIndicators.YELLOW : RgbIndicators.OFF);   // tag status only
         showTelemetry();
     }
 
