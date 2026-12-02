@@ -23,11 +23,11 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0; }
-  main { display: grid; grid-template-columns: minmax(300px, 720px) minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
+  main { display: grid; grid-template-columns: minmax(280px, 400px) minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  canvas { width: 100%; height: auto; aspect-ratio: 1; background: var(--field); border: 1px solid var(--line); border-radius: 8px; touch-action: none; display: block; }
+  canvas { width: 100%; height: auto; aspect-ratio: 1 / 2; background: var(--field); border: 1px solid var(--line); border-radius: 8px; touch-action: none; display: block; }
   button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
   button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -65,14 +65,15 @@
 </header>
 <main>
   <section>
-    <canvas id="cv" width="720" height="720"></canvas>
+    <canvas id="cv" width="360" height="720"></canvas>
     <div class="row">
       <button id="toolSel" class="on">Select / drag</button>
       <button id="toolGoto">Click to add goto</button>
       <button id="toolKeep">Draw keep-out</button>
       <span class="hint" id="toolHint"></span>
     </div>
-    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span></div>
+    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
+    <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. They are for reference only: the planner does not warn about them.</div>
   </section>
   <section>
     <div class="card"><h2>Check</h2><div id="checks"></div></div>
@@ -97,7 +98,8 @@
 
 <script>
 "use strict";
-const FIELD = 144, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 2.5;
+// Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
+const FIELD = 144, FIELD_W = 72, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 2.5;
 const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AUDIENCE / FAR in ShooterSubsystem
 
 // Block types: [field, kind, default, options]
@@ -193,7 +195,7 @@ function simulate() {
         let time = len < 0.5 ? 0 : len / spd;
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
         const nm = b.label || 'goto';
-        for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD || p.y < 0 || p.y > FIELD) { out.warn.push(`${nm}: a point is off the field`); break; }
+        for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push(`${nm}: a point is off the red half of the field`); break; }
         for (const k of plan.keepOut) if (hitsKeep(pts, k)) out.warn.push(`${nm} crosses keep-out "${k.label || 'zone'}"`);
         return { pos: { x: bx, y: by, h: num(b.headingDeg, pos.h) }, time };
       }
@@ -224,18 +226,69 @@ function simulate() {
 
 // ---------- drawing ----------
 const cv = document.getElementById('cv'), cx = cv.getContext('2d');
-const S = cv.width / FIELD, px = x => x * S, py = y => (FIELD - y) * S;
+const S = cv.width / FIELD_W, px = x => x * S, py = y => (FIELD - y) * S;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ALT_COLORS = ['--main', '--alt1', '--alt2'];
+
+// Red-side field elements, Pedro inches (origin bottom-left, y up, red wall on the left), from the
+// BIOBUZZ game manual section 9 (TU06): field 144 x 144, tiles 24 in, positions read from Figures 9-2 and
+// 9-3 and measured to about +-1 in (the manual's own tolerance).  Drawing only: the robot doesn't use these.
+const ART = {
+  loadingZone: { x1: 0, y1: 96, x2: 11, y2: 120 },                 // 23 x 11 in, set by tile seams
+  garden:      { x1: 0, y1: 0,  x2: 23, y2: 2 },                   // red tape in the bottom-left corner
+  flowers:     [{ x: 3, y: 48, wall: 'left' }, { x: 48, y: 141, wall: 'top' }],   // 4.3 in housing on the wall
+  // Hive frame: 49.46 wide (x 47.3..96.7, centred on the field) x 38.95 deep (y 52.5..91.5).  The red-side
+  // triangle's legs stand on a strip along x = 47.3; the crossbar runs from its apex to the centre line.
+  hiveX: 47.27, hiveY1: 52.5, hiveY2: 91.5, hiveCentreY: 72,
+};
+function drawArtifacts() {
+  const rect = (x1, y1, x2, y2) => cx.rect(px(x1), py(y2), px(x2) - px(x1), py(y1) - py(y2));
+  const red = css('--keepline'), mute = css('--muted');
+  cx.save(); cx.font = '11px system-ui';
+  // centre line: the blue half is not shown
+  cx.strokeStyle = mute; cx.setLineDash([6, 4]); cx.lineWidth = 1.5;
+  cx.beginPath(); cx.moveTo(px(FIELD_W) - 1, 0); cx.lineTo(px(FIELD_W) - 1, cv.height); cx.stroke();
+  cx.setLineDash([]); cx.fillStyle = mute; cx.fillText('centre line', px(FIELD_W) - 66, 14);
+  // garden + loading zone (red tape)
+  cx.fillStyle = 'rgba(220,38,38,.35)'; cx.strokeStyle = red; cx.lineWidth = 2;
+  for (const z of [ART.garden, ART.loadingZone]) { cx.beginPath(); rect(z.x1, z.y1, z.x2, z.y2); cx.fill(); cx.stroke(); }
+  cx.fillStyle = red;
+  cx.fillText('garden', px(ART.garden.x2) + 4, py(0) - 4);
+  cx.fillText('loading zone', px(ART.loadingZone.x2) + 4, py(108) + 4);
+  // flowers
+  for (const f of ART.flowers) {
+    cx.fillStyle = '#e8b923'; cx.strokeStyle = '#8a6d00'; cx.lineWidth = 1.5;
+    cx.beginPath(); rect(f.x - 2.15, f.y - 2.15, f.x + 2.15, f.y + 2.15); cx.fill(); cx.stroke();
+    cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(px(f.x), py(f.y), px(1.4), 0, 7); cx.fill(); cx.stroke();
+    cx.fillStyle = mute;
+    if (f.wall === 'left') cx.fillText('flower', px(f.x) + 14, py(f.y) + 4);
+    else cx.fillText('flower', px(f.x) + 14, py(f.y) + 4);
+  }
+  // hive frame: footprint (dashed), crossbar overhead (dashed), leg strip and feet
+  cx.strokeStyle = mute; cx.lineWidth = 1; cx.setLineDash([3, 3]);
+  cx.beginPath(); rect(ART.hiveX, ART.hiveY1, FIELD_W, ART.hiveY2); cx.stroke();
+  cx.setLineDash([]); cx.lineWidth = 2;
+  cx.beginPath(); cx.moveTo(px(ART.hiveX + 1.2), py(ART.hiveCentreY)); cx.lineTo(px(FIELD_W), py(ART.hiveCentreY)); cx.stroke();
+  cx.fillStyle = '#6b7280'; cx.beginPath(); rect(ART.hiveX, ART.hiveY1, ART.hiveX + 2.4, ART.hiveY2); cx.fill();
+  cx.fillStyle = '#374151';
+  for (const y of [ART.hiveY1, ART.hiveY2]) { cx.beginPath(); rect(ART.hiveX - 0.5, y - 1.8, ART.hiveX + 3, y + 1.8); cx.fill(); }
+  cx.fillStyle = mute; cx.fillText('hive legs', px(ART.hiveX) - 52, py(ART.hiveCentreY) - 6);
+  cx.fillText('crossbar', px(60) - 14, py(ART.hiveCentreY) - 5);
+  cx.restore();
+}
 
 function draw() {
   cx.clearRect(0, 0, cv.width, cv.height);
   cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--muted'); cx.font = '12px system-ui';
-  for (let v = 0; v <= FIELD; v += 24) {
+  for (let v = 0; v <= FIELD_W; v += 24) {
     cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), cv.height); cx.stroke();
-    cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke();
-    cx.fillText(v, px(v) + 2, cv.height - 3); if (v) cx.fillText(v, 2, py(v) - 2);
+    cx.fillText(v, Math.min(px(v) + 2, cv.width - 22), cv.height - 3);
   }
+  for (let v = 0; v <= FIELD; v += 24) {
+    cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke();
+    if (v) cx.fillText(v, 2, py(v) - 2);
+  }
+  drawArtifacts();
   for (const g of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(g.x), py(g.y), 6, 0, 7); cx.fill(); cx.fillStyle = css('--muted'); cx.fillText('goal', px(g.x) + 8, py(g.y) + 4); }
   const m = margin();
   const rects = plan.keepOut.map(k => ({ ...k }));
@@ -280,7 +333,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 // ---------- pointer ----------
 function fieldPt(e) {
   const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / r.width * FIELD, y: FIELD - (e.clientY - r.top) / r.height * FIELD };
+  return { x: (e.clientX - r.left) / r.width * FIELD_W, y: FIELD - (e.clientY - r.top) / r.height * FIELD };
 }
 const snap = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
@@ -292,7 +345,7 @@ cv.addEventListener('pointerdown', e => {
     b.headingDeg = Math.round(Math.atan2(p.y - prev.y, p.x - prev.x) * 180 / Math.PI);
     addBlock(b); setTool('sel'); return;
   }
-  let best = null, bd = 1e9; const tol = 9 * FIELD / cv.getBoundingClientRect().width * 1.6;
+  let best = null, bd = 1e9; const tol = 9 * FIELD_W / cv.getBoundingClientRect().width * 1.6;
   for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
   if (best) { drag = best; if (best.b) selected = best.b; cv.setPointerCapture(e.pointerId); renderAll(); }
   else { selected = null; renderAll(); }
