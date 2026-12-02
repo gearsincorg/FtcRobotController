@@ -32,12 +32,16 @@ public class BiobuzzRobot {
     // ##  Re-deploy after changing one.  "Match" = the setting for a match.
     // #########################################################################
 
-    // ---- SHOOTER_LOG_ENABLED ----------------------------------- Match: false
-    //  true  : write one log row per loop to /sdcard/FIRST/shooter_log/ (plot
-    //          it with python tools/shotlog.py).
-    //  false : no log.  Writing it costs about 2.6 ms of a 25 ms loop (measured
-    //          2026-11-30), so turn it OFF for competition.
-    public static final boolean SHOOTER_LOG_ENABLED = false;
+    // ---- SHOOTER_LOG ------------------------------------------- Match: OFF
+    //  FULL_LOG : one row per loop to /sdcard/FIRST/shooter_log/ with the
+    //             flywheel, state, gate and boost columns plus the turret,
+    //             odometry and timing columns (plot with python
+    //             tools/shotlog.py).  Costs about 2.6 ms of a 25 ms loop
+    //             (measured 2026-11-30).
+    //  TINY_LOG : the same file with only the flywheel, state, gate and boost
+    //             columns (cheaper; not measured).
+    //  OFF      : no log.  Use this for competition.
+    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.TINY_LOG;
 
     // ---- DRIVE_UPDATE_FIRST ------------------------------------- Match: true
     //  true  : the pose is read at the START of each loop, so the turret aims
@@ -58,7 +62,7 @@ public class BiobuzzRobot {
 
     // Per-loop shooter log (util/ShooterLog): one CSV row per loop for the whole run, on the hub in
     // /sdcard/FIRST/shooter_log/.  Pull and plot with `python tools/shotlog.py`.
-    // Switched by SHOOTER_LOG_ENABLED (FEATURE SWITCHES, top of this class).
+    // Switched by SHOOTER_LOG (FEATURE SWITCHES, top of this class).
     public ShooterLog shooterLog;
 
     private OpMode  opMode;
@@ -115,8 +119,8 @@ public class BiobuzzRobot {
         // changes them live during init).
         vision.setManualExposure(config.cameraExposure, config.cameraGain);
 
-        if (SHOOTER_LOG_ENABLED) {
-            shooterLog = new ShooterLog(opMode);
+        if (SHOOTER_LOG != ShooterLog.Mode.OFF) {
+            shooterLog = new ShooterLog(opMode, SHOOTER_LOG);
             shooterLog.start(opMode.getClass().getSimpleName());
         }
     }
