@@ -24,8 +24,10 @@
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0; }
-  main { display: grid; grid-template-columns: minmax(280px, 400px) minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } .mapcol { position: static; } #mapPane { height: 70vh; } }
+  main { display: grid; grid-template-columns: var(--leftW, 400px) 10px minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
+  #splitter { align-self: stretch; cursor: col-resize; border-radius: 4px; background: var(--line); opacity: .5; min-height: 120px; touch-action: none; }
+  #splitter:hover, #splitter.drag { opacity: 1; background: var(--accent); }
+  @media (max-width: 860px) { #splitter { display: none; } main { grid-template-columns: 1fr; } .mapcol { position: static; } #mapPane { height: 70vh; } }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   canvas { background: var(--field); touch-action: none; display: block; }
@@ -100,6 +102,7 @@
     <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
     <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
+  <div id="splitter" title="Drag to make the map wider or narrower (double-click: reset)"></div>
   <section>
     <div class="card"><h2>Check</h2><div id="checks"></div></div>
     <div class="card"><h2>Start pose</h2>
@@ -574,6 +577,25 @@ document.getElementById('zoomIn').onclick = () => zoomBy(1.25);
 document.getElementById('zoomOut').onclick = () => zoomBy(1 / 1.25);
 document.getElementById('zoomFit').onclick = () => { zoom = fitZoom(); applyZoom(); zoom = fitZoom(); applyZoom(); pane.scrollLeft = pane.scrollTop = 0; };   // twice: a scrollbar going away changes the pane's height
 document.getElementById('zoom100').onclick = () => { zoom = 1; applyZoom(); pane.scrollLeft = 0; };
+// the splitter between the map and the right-hand column
+const mainEl = document.querySelector('main'), splitter = document.getElementById('splitter');
+const LEFT_MIN = 280, RIGHT_MIN = 340;
+function setLeftW(w) {
+  const max = Math.max(LEFT_MIN, mainEl.clientWidth - 32 - 10 - RIGHT_MIN);   // main has 16px padding each side
+  w = Math.round(Math.min(max, Math.max(LEFT_MIN, w)));
+  mainEl.style.setProperty('--leftW', w + 'px');
+  try { localStorage.setItem('plannerLeftW', String(w)); } catch (e) {}
+  applyZoom();   // the pane's width changed: same zoom factor, new size
+}
+splitter.addEventListener('pointerdown', e => { e.preventDefault(); splitter.setPointerCapture(e.pointerId); splitter.classList.add('drag'); });
+splitter.addEventListener('pointermove', e => {
+  if (!splitter.classList.contains('drag')) return;
+  setLeftW(e.clientX - mainEl.getBoundingClientRect().left - 16 - 5);
+});
+splitter.addEventListener('pointerup', () => splitter.classList.remove('drag'));
+splitter.addEventListener('pointercancel', () => splitter.classList.remove('drag'));
+splitter.addEventListener('dblclick', () => setLeftW(400));
+try { const w = parseFloat(localStorage.getItem('plannerLeftW')); if (w > 0) mainEl.style.setProperty('--leftW', Math.max(LEFT_MIN, w) + 'px'); } catch (e) {}
 let panning = null;
 pane.addEventListener('pointerdown', e => {   // middle button drags the map
   if (e.button !== 1) return;
