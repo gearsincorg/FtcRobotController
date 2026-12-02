@@ -82,7 +82,7 @@ public class AutoPlan {
     // == Checking ==============================================================
 
     private static final List<String> TYPES = Arrays.asList(
-            "goto", "shoot", "collect", "prune", "flower", "wait", "checkHive", "waitHiveUp",
+            "goto", "shoot", "collect", "jiggle", "prune", "flower", "wait", "checkHive", "waitHiveUp",
             "parallel", "sequence");
 
     private void check(JSONArray list, String where) throws Exception {

@@ -23,6 +23,7 @@ import org.json.JSONObject;
  *              maxSpeed in/s (0 = none); timeoutMs (6000); label
  *   shoot      minShootTimeMs (0); transferOnly (false): turn to the goal and fire everything
  *   collect    timeoutMs (2000), jiggleMs (0): wait for a full intake, jiggling for jiggleMs
+ *   jiggle     ms (1000): strafe left/right to shake balls in (JiggleCommand); usually inside a parallel
  *   prune      power (0.4), ms (250)
  *   flower     position: up | down | bump (required)
  *   wait       ms (1000)
@@ -84,6 +85,8 @@ public class PlanBuilder {
                                                     new JiggleCommand(robot, jiggle))
                         : robot.intake.intakeUntilFullCommand(timeout);
             }
+            case "jiggle":
+                return new JiggleCommand(robot, b.optInt("ms", 1000));
             case "prune":
                 return new PruneCommand(robot, b.optDouble("power", 0.4), b.optInt("ms", 250));
             case "flower":
