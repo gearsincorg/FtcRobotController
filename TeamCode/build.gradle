@@ -118,6 +118,49 @@ tasks.register('adbConnect') {
 
 tasks.named('preBuild') { dependsOn 'adbConnect' }
 
+// Push the autonomous plans (tools/plans/*.json) and the named points (tools/planner/points.js) to the hub
+// with tools/plan_push.py.  Not hooked to any build: the "Connect and Deploy to Robot" run configurations
+// (.run/) list it after the install task.  Best effort, like adbConnect: it never fails the build, and skips
+// quietly if the hub isn't reachable, Python is missing or there are no plans.  It overwrites the hub's copies
+// (the previous one is kept as .bak), so a plan edited on the hub and never pulled would be replaced.
+tasks.register('pushPlans') {
+    group = 'build'
+    description = 'Runs tools/plan_push.py push: plans and named points to the Control Hub (skips if unreachable)'
+    mustRunAfter 'adbConnect'
+
+    def script = rootProject.file('tools/plan_push.py')
+    def plansDir = rootProject.file('tools/plans')
+    def python = findPython()
+
+    outputs.upToDateWhen { false }
+    doLast {
+        try {
+            if (python == null) { logger.warn('pushPlans: Python not found - skipping.'); return }
+            def plans = plansDir.listFiles({ File d, String n -> n.endsWith('.json') } as FilenameFilter)
+            if (plans == null || plans.length == 0) { logger.lifecycle('pushPlans: no plans in tools/plans - skipping.'); return }
+            boolean reachable = false
+            try {
+                def socket = new Socket()
+                socket.connect(new InetSocketAddress('192.168.43.1', 5555), 1500)
+                socket.close()
+                reachable = true
+            } catch (IOException ignored) { }
+            if (!reachable) { logger.lifecycle('pushPlans: Control Hub not reachable - skipping (not on its Wi-Fi?).'); return }
+            def pb = new ProcessBuilder(python, script.absolutePath, 'push')
+            pb.directory(rootProject.projectDir)
+            pb.redirectErrorStream(true)
+            def proc = pb.start()
+            def out = new StringBuilder()
+            proc.consumeProcessOutput(out, out)
+            if (!proc.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)) { proc.destroyForcibly(); logger.warn('pushPlans: timed out after 90 s.') }
+            out.toString().readLines().each { logger.lifecycle('pushPlans: ' + it) }
+            if (proc.exitValue() != 0) logger.warn('pushPlans: plan_push.py failed (exit ' + proc.exitValue() + ') - the plans on the hub may be out of date.')
+        } catch (Exception e) {
+            logger.warn('pushPlans: skipped (' + e.message + ')')
+        }
+    }
+}
+
 dependencies {
     implementation project(':FtcRobotController')
 
