@@ -19,8 +19,11 @@ import org.json.JSONObject;
  * odometry start pose.
  *
  * Block types and their numbers (all optional unless marked; times in ms, distances in inches):
- *   goto       x, y, headingDeg (required); via [{x,y}] up to 2 (curve control points);
- *              maxSpeed in/s (0 = none); timeoutMs (6000); label
+ *   goto       x, y, headingDeg, timeoutMs > 0 (required, no default); via [{x,y}] up to 2 (curve
+ *              control points); maxSpeed in/s (0 = none); label
+ *   path       blocks [goto, ...] (required, gotos only): the gotos followed as ONE continuous Pedro
+ *              path (the way the generated Path_*.java run a multi-line path); its time limit is the
+ *              SUM of the gotos' timeoutMs
  *   shoot      minShootTimeMs (0); transferOnly (false): turn to the goal and fire everything
  *   collect    timeoutMs (2000), jiggleMs (0): wait for a full intake, jiggling for jiggleMs
  *   jiggle     ms (1000): strafe left/right to shake balls in (JiggleCommand); usually inside a parallel
@@ -32,8 +35,6 @@ import org.json.JSONObject;
  *   parallel / sequence   blocks [..] (required): run the children together / one after another
  */
 public class PlanBuilder {
-
-    private static final long DEFAULT_GOTO_TIMEOUT_MS = 6000;
 
     private PlanBuilder() {}
 
@@ -52,6 +53,17 @@ public class PlanBuilder {
         }
     }
 
+    private static GoToCommand.Leg leg(JSONObject b) throws Exception {
+        JSONArray v = b.optJSONArray("via");
+        double[][] via = new double[v == null ? 0 : v.length()][2];
+        for (int i = 0; i < via.length; i++) {
+            via[i][0] = v.getJSONObject(i).getDouble("x");
+            via[i][1] = v.getJSONObject(i).getDouble("y");
+        }
+        return new GoToCommand.Leg(b.optString("label", "goto"), b.getDouble("x"), b.getDouble("y"),
+                b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0));
+    }
+
     private static Command sequence(BiobuzzRobot robot, JSONArray list) throws Exception {
         SequentialCommandGroup seq = new SequentialCommandGroup();
         for (int i = 0; i < list.length(); i++) seq.addCommands(block(robot, list.getJSONObject(i)));
@@ -60,18 +72,18 @@ public class PlanBuilder {
 
     private static Command block(BiobuzzRobot robot, JSONObject b) throws Exception {
         switch (b.getString("type")) {
-            case "goto": {
-                JSONArray v = b.optJSONArray("via");
-                double[][] via = new double[v == null ? 0 : v.length()][2];
-                for (int i = 0; i < via.length; i++) {
-                    via[i][0] = v.getJSONObject(i).getDouble("x");
-                    via[i][1] = v.getJSONObject(i).getDouble("y");
+            case "goto":
+                return new GoToCommand(robot, java.util.Collections.singletonList(leg(b)))
+                        .withTimeout(b.getLong("timeoutMs"));
+            case "path": {
+                JSONArray kids = b.getJSONArray("blocks");
+                java.util.List<GoToCommand.Leg> legs = new java.util.ArrayList<>();
+                long total = 0;
+                for (int i = 0; i < kids.length(); i++) {
+                    legs.add(leg(kids.getJSONObject(i)));
+                    total += kids.getJSONObject(i).getLong("timeoutMs");
                 }
-                String label = b.optString("label", "goto");
-                Command go = new GoToCommand(robot, label, b.getDouble("x"), b.getDouble("y"),
-                        b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0));
-                long timeout = b.optLong("timeoutMs", DEFAULT_GOTO_TIMEOUT_MS);
-                return timeout > 0 ? go.withTimeout(timeout) : go;
+                return new GoToCommand(robot, legs).withTimeout(total);
             }
             case "shoot":
                 return b.optBoolean("transferOnly", false)

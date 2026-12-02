@@ -1,5 +1,5 @@
 window.PLAN_POINTS = {
-  "nextId": 12,
+  "nextId": 13,
   "points": [
     {
       "id": "p1",
@@ -76,6 +76,13 @@ window.PLAN_POINTS = {
       "name": "Loading shoot",
       "x": 58,
       "y": 120,
+      "headingDeg": 90
+    },
+    {
+      "id": "p12",
+      "name": "Top flower far",
+      "x": 48,
+      "y": 130,
       "headingDeg": 90
     }
   ]
