@@ -12,6 +12,7 @@
         <list>
           <option value=":TeamCode:adbConnect" />
           <option value=":TeamCode:installTuningDebug" />
+          <option value=":TeamCode:pushPlans" />
         </list>
       </option>
       <option name="vmOptions" />
