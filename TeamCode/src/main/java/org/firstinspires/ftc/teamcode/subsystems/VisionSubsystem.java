@@ -402,6 +402,14 @@ public class VisionSubsystem extends SubsystemBase {
      * Telemetry line for init (periodic() doesn't run then): the pitch of the alliance cluster in the
      * latest frame, straight from the detector (no hold window), or "not seen".  AprilTags must be on.
      */
+    /**
+     * True if the alliance's cluster is in the latest processed frame, read straight from the detector
+     * (no hold window), for init, where periodic() doesn't run.  False until a frame has been processed.
+     */
+    public boolean isTargetSeenNow() {
+        return aprilTag != null && aprilTagSwitch.hasResults() && findCluster() != null;
+    }
+
     public String rawPitchText() {
         if (aprilTag == null || !aprilTagSwitch.hasResults()) return "waiting for a frame";
         AprilTagClusterDetection c = findCluster();
