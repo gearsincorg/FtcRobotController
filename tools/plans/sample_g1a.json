@@ -22,13 +22,23 @@
     {
       "type": "goto",
       "label": "start toGarden",
-      "point": "Garden shoot",
-      "pointId": "p2",
-      "x": 24,
-      "y": 24,
+      "point": "Garden corner",
+      "pointId": "p4",
+      "x": 7,
+      "y": 9,
       "headingDeg": 270,
       "maxSpeed": 40,
-      "timeoutMs": 2000
+      "timeoutMs": 2000,
+      "via": [
+        {
+          "x": 24,
+          "y": 19.5
+        },
+        {
+          "x": 10,
+          "y": 18.5
+        }
+      ]
     },
     {
       "type": "shoot",
@@ -75,12 +85,12 @@
           "headingDeg": 180,
           "via": [
             {
-              "x": 21.7711,
-              "y": 41.5611
+              "x": 22.5,
+              "y": 41.5
             },
             {
-              "x": 19.5736,
-              "y": 49.5015
+              "x": 22.5,
+              "y": 48
             }
           ],
           "maxSpeed": 40,
@@ -105,8 +115,8 @@
                   "headingDeg": 90,
                   "via": [
                     {
-                      "x": 27.9812,
-                      "y": 48
+                      "x": 28,
+                      "y": 48.5
                     },
                     {
                       "x": 31.0172,
@@ -139,8 +149,8 @@
                       "y": 123.6474
                     },
                     {
-                      "x": 49,
-                      "y": 112.1035
+                      "x": 49.5,
+                      "y": 110.5
                     }
                   ],
                   "maxSpeed": 40,
@@ -184,15 +194,21 @@
                   "y": 110,
                   "headingDeg": 90,
                   "maxSpeed": 55,
-                  "timeoutMs": 3000
+                  "timeoutMs": 3000,
+                  "via": [
+                    {
+                      "x": 34,
+                      "y": 28
+                    }
+                  ]
                 },
                 {
                   "type": "goto",
                   "label": "2 point2",
-                  "point": "Top flower far",
-                  "pointId": "p12",
+                  "point": "Top flower",
+                  "pointId": "p8",
                   "x": 48,
-                  "y": 130,
+                  "y": 128,
                   "headingDeg": 90,
                   "via": [
                     {

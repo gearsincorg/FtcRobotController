@@ -32,8 +32,8 @@ window.PLAN_POINTS = {
     {
       "id": "p5",
       "name": "Near shoot",
-      "x": 25,
-      "y": 34,
+      "x": 31.5,
+      "y": 33.5,
       "headingDeg": 210
     },
     {
@@ -76,13 +76,6 @@ window.PLAN_POINTS = {
       "name": "Loading shoot",
       "x": 58,
       "y": 120,
-      "headingDeg": 90
-    },
-    {
-      "id": "p12",
-      "name": "Top flower far",
-      "x": 48,
-      "y": 130,
       "headingDeg": 90
     }
   ]
