@@ -73,7 +73,7 @@
       <span class="hint" id="toolHint"></span>
     </div>
     <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
-    <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. They are for reference only: the planner does not warn about them.</div>
+    <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
   <section>
     <div class="card"><h2>Check</h2><div id="checks"></div></div>
@@ -91,7 +91,13 @@
     </div>
     <div class="card" id="propsCard"><h2>Selected block</h2><div id="props"><span class="hint">Select a block in the list or on the field.</span></div></div>
     <div class="card"><h2>Partner keep-out zones</h2><div id="keeps"></div>
-      <div class="row"><label>Robot margin (in) <input type="number" id="margin" value="9" step="1" min="0"></label></div>
+      <div class="row"><span class="hint">Robot (used for every keep-out and obstacle check; shown on the field at the start and each goto end):</span></div>
+      <div class="row">
+        <label>length <input type="number" id="robotL" value="15" step="0.5" min="1"></label>
+        <label>width <input type="number" id="robotW" value="12" step="0.5" min="1"></label>
+        <label>clearance <input type="number" id="robotC" value="1" step="0.5" min="0"></label>
+        <span class="hint">in (length = front to back, along the heading)</span>
+      </div>
     </div>
   </section>
 </main>
@@ -157,17 +163,44 @@ function pathPts(p0, b) {
   return pts;
 }
 const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i-1].x, p.y - pts[i-1].y) : 0, 0);
-function margin() { return num(parseFloat(document.getElementById('margin').value), 9); }
-function hitsKeep(pts, k) {
-  const m = margin(), x1 = Math.min(k.x1, k.x2) - m, x2 = Math.max(k.x1, k.x2) + m, y1 = Math.min(k.y1, k.y2) - m, y2 = Math.max(k.y1, k.y2) + m;
+// Robot footprint: LENGTH along the heading (front to back) x WIDTH across it, plus a clearance gap all round.
+function robotSize() {
+  const v = id => num(parseFloat(document.getElementById(id).value), 0);
+  return { L: v('robotL') || 15, W: v('robotW') || 12, C: v('robotC') };
+}
+// Does the robot, centred at (x, y) and facing hRad, overlap the axis-aligned rectangle k?  (separating axes)
+function robotHits(x, y, hRad, k, r) {
+  const a = r.L / 2 + r.C, b = r.W / 2 + r.C, c = Math.cos(hRad), s = Math.sin(hRad);
+  const x1 = Math.min(k.x1, k.x2), x2 = Math.max(k.x1, k.x2), y1 = Math.min(k.y1, k.y2), y2 = Math.max(k.y1, k.y2);
+  const hx = (x2 - x1) / 2, hy = (y2 - y1) / 2, dx = x - (x1 + x2) / 2, dy = y - (y1 + y2) / 2;
+  if (Math.abs(dx) >= hx + a * Math.abs(c) + b * Math.abs(s)) return false;       // world x axis
+  if (Math.abs(dy) >= hy + a * Math.abs(s) + b * Math.abs(c)) return false;       // world y axis
+  if (Math.abs(dx * c + dy * s) >= a + hx * Math.abs(c) + hy * Math.abs(s)) return false;     // robot's forward axis
+  if (Math.abs(-dx * s + dy * c) >= b + hx * Math.abs(s) + hy * Math.abs(c)) return false;    // robot's side axis
+  return true;
+}
+// Does a goto's path hit k?  Walks the path about every inch with the heading turning linearly from h0 to h1
+// degrees (the shortest way round), as the generated paths' linear heading does.
+function hitsRobot(pts, h0, h1, k) {
+  const r = robotSize(); let dh = ((h1 - h0) % 360 + 540) % 360 - 180;
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i-1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
-    for (let j = 0; j <= n; j++) {
-      const x = a.x + (b.x - a.x) * j / n, y = a.y + (b.y - a.y) * j / n;
-      if (x > x1 && x < x2 && y > y1 && y < y2) return true;
+    for (let j = i === 1 ? 0 : 1; j <= n; j++) {
+      const f = j / n, t = ((i - 1) + f) / (pts.length - 1);
+      if (robotHits(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, (h0 + dh * t) * Math.PI / 180, k, r)) return true;
     }
   }
   return false;
+}
+function drawRobot(x, y, hDeg, col, w) {
+  const r = robotSize(), h = hDeg * Math.PI / 180, c = Math.cos(h), s = Math.sin(h);
+  const pt = (f, sd) => [px(x + f * c - sd * s), py(y + f * s + sd * c)];
+  cx.strokeStyle = col; cx.lineWidth = w; cx.globalAlpha = 0.55;
+  cx.beginPath();
+  [[r.L / 2, r.W / 2], [r.L / 2, -r.W / 2], [-r.L / 2, -r.W / 2], [-r.L / 2, r.W / 2]].forEach(([f, sd], i) => { const p = pt(f, sd); i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]); });
+  cx.closePath(); cx.stroke(); cx.globalAlpha = 1;
+  const nose = pt(r.L / 2, 0), mid = pt(0, 0);   // front edge mark
+  cx.beginPath(); cx.moveTo(mid[0], mid[1]); cx.lineTo(nose[0], nose[1]); cx.stroke();
 }
 
 // Walk the plan: collect path segments for drawing, time (worst case) and warnings.
@@ -196,7 +229,7 @@ function simulate() {
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
         const nm = b.label || 'goto';
         for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push(`${nm}: a point is off the red half of the field`); break; }
-        for (const k of plan.keepOut) if (hitsKeep(pts, k)) out.warn.push(`${nm} crosses keep-out "${k.label || 'zone'}"`);
+        for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, pos.h), k)) out.warn.push(k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`);
         return { pos: { x: bx, y: by, h: num(b.headingDeg, pos.h) }, time };
       }
       case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
@@ -241,6 +274,10 @@ const ART = {
   // triangle's legs stand on a strip along x = 47.3; the crossbar runs from its apex to the centre line.
   hiveX: 47.27, hiveY1: 52.5, hiveY2: 91.5, hiveCentreY: 72,
 };
+// Field elements a path must not run into (checked like keep-out zones, with the robot's footprint).  The hive
+// legs: the whole leg strip is treated as solid.  That is cautious: the sloped legs only block low
+// down, so a robot may fit through the middle of the gap, but the planner doesn't assume it.
+const OBSTACLES = [{ label: 'hive legs', fixed: true, x1: ART.hiveX, y1: ART.hiveY1, x2: ART.hiveX + 2.4, y2: ART.hiveY2 }];
 function drawArtifacts() {
   const rect = (x1, y1, x2, y2) => cx.rect(px(x1), py(y2), px(x2) - px(x1), py(y1) - py(y2));
   const red = css('--keepline'), mute = css('--muted');
@@ -290,14 +327,12 @@ function draw() {
   }
   drawArtifacts();
   for (const g of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(g.x), py(g.y), 6, 0, 7); cx.fill(); cx.fillStyle = css('--muted'); cx.fillText('goal', px(g.x) + 8, py(g.y) + 4); }
-  const m = margin();
   const rects = plan.keepOut.map(k => ({ ...k }));
   if (keepDraft) rects.push(keepDraft);
   for (const k of rects) {
     const x1 = Math.min(k.x1, k.x2), x2 = Math.max(k.x1, k.x2), y1 = Math.min(k.y1, k.y2), y2 = Math.max(k.y1, k.y2);
     cx.fillStyle = css('--keep'); cx.strokeStyle = css('--keepline'); cx.setLineDash([]); cx.lineWidth = 2;
     cx.fillRect(px(x1), py(y2), px(x2 - x1), px(y2 - y1)); cx.strokeRect(px(x1), py(y2), px(x2 - x1), px(y2 - y1));
-    cx.setLineDash([4, 4]); cx.lineWidth = 1; cx.strokeRect(px(x1 - m), py(y2 + m), px(x2 - x1 + 2 * m), px(y2 - y1 + 2 * m)); cx.setLineDash([]);
     cx.fillStyle = css('--keepline'); cx.fillText(k.label || 'partner', px(x1) + 4, py(y2) + 14);
   }
   hits = [];
@@ -306,6 +341,7 @@ function draw() {
     cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : 2.5;
     cx.beginPath(); s.pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke();
     const b = s.b, col = css(ALT_COLORS[s.alt]);
+    drawRobot(b.x, b.y, num(b.headingDeg, 0), col, b === selected ? 2 : 1);   // where the robot ends up
     (b.via || []).forEach((v, i) => { square(v.x, v.y, col); hits.push({ kind: 'via', b, i, x: v.x, y: v.y }); });
     dot(b.x, b.y, col, b === selected); hits.push({ kind: 'end', b, x: b.x, y: b.y });
     const hr = num(b.headingDeg, 0) * Math.PI / 180, hx = b.x + 9 * Math.cos(hr), hy = b.y + 9 * Math.sin(hr);
@@ -313,6 +349,7 @@ function draw() {
     cx.fillStyle = col; cx.beginPath(); cx.arc(px(hx), py(hy), 4, 0, 7); cx.fill(); hits.push({ kind: 'head', b, x: hx, y: hy });
   }
   const sp = plan.startPose, sr = sp.headingDeg * Math.PI / 180;
+  drawRobot(sp.x, sp.y, sp.headingDeg, css('--ink'), 1.5);
   cx.fillStyle = css('--ink'); cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 7, 0, 7); cx.fill();
   cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(sp.x), py(sp.y)); cx.lineTo(px(sp.x + 10 * Math.cos(sr)), py(sp.y + 10 * Math.sin(sr))); cx.stroke();
   cx.fillText('start', px(sp.x) + 9, py(sp.y) + 4);
@@ -526,7 +563,7 @@ function renderStart() {
 for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
   document.getElementById(id).oninput = e => { plan.startPose[k] = num(parseFloat(e.target.value), 0); save(); draw(); };
 }
-document.getElementById('margin').oninput = () => draw();
+for (const id of ['robotL', 'robotW', 'robotC']) document.getElementById(id).oninput = () => draw();
 function renderKeeps() {
   const el = document.getElementById('keeps'); el.innerHTML = plan.keepOut.length ? '' : '<span class="hint">None. Use “Draw keep-out”, then drag on the field.</span>';
   plan.keepOut.forEach((k, i) => {
