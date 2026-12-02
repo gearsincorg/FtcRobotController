@@ -78,7 +78,7 @@ public class GFORCE_Teleop extends CommandOpMode {
     // Declare robot Subsystems
     private BiobuzzRobot robot = new BiobuzzRobot(this);
     private final double DRIVE_SCALE_FACTOR = 1.00;  // was 1.0
-    private final double STEER_SCALE_FACTOR = 0.7;  // was 0.7
+    private final double STEER_SCALE_FACTOR = 0.9;  // was 0.7
 
     // Drive ramp (anti-wheelie): the most the drive command (stick units, 0-1) may grow per second.
     // The rate is blended in a straight line from LOW (command near 0) to HIGH (full command), so
