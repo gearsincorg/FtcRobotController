@@ -124,8 +124,9 @@ public class AutoPlan {
     }
 
     private void checkPoint(String at, double x, double y) {
-        if (x < 0 || x > FIELD_IN || y < 0 || y > FIELD_IN) {
-            warnings.add(at + ": (" + x + ", " + y + ") is off the field");
+        // Red half only: x up to the centre line.
+        if (x < 0 || x > FIELD_IN / 2 || y < 0 || y > FIELD_IN) {
+            warnings.add(at + ": (" + x + ", " + y + ") is off the red half of the field");
         }
     }
 }
