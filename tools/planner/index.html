@@ -72,6 +72,7 @@
       <button id="toolKeep">Draw keep-out</button>
       <span class="hint" id="toolHint"></span>
     </div>
+    <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label></div>
     <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
     <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
@@ -82,6 +83,7 @@
         <label>x <input type="number" step="0.5" id="spx"></label>
         <label>y <input type="number" step="0.5" id="spy"></label>
         <label>heading° <input type="number" step="5" id="sph"></label>
+        <label>point <select id="spPoint"></select></label>
       </div>
     </div>
     <div class="card"><h2>Blocks</h2>
@@ -99,9 +101,22 @@
         <span class="hint">in (length = front to back, along the heading)</span>
       </div>
     </div>
+    <div class="card"><h2>Named points</h2>
+      <div class="hint">Reusable poses. Snap a start or goto to one and it stays <b>linked</b>: edit the point (here, or drag it on the field) and every start/goto using it moves too. Saved plans keep plain numbers; <code>plan_push.py</code> re-applies the points when it pushes.</div>
+      <div id="points"></div>
+      <div class="row">
+        <button id="ptAdd">+ Add point</button>
+        <button id="ptSave">Save points file</button>
+        <button id="ptReset">Reset to file</button>
+        <button id="ptLoad">Load points…</button>
+        <input type="file" id="ptFile" accept=".js,.json" hidden>
+      </div>
+      <div class="msg" id="ptStatus"></div>
+    </div>
   </section>
 </main>
 
+<script src="points.js"></script>
 <script>
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
@@ -122,7 +137,7 @@ const SCHEMA = {
   sequence:   { label: 'sequence',   lists: ['blocks'], fields: [] },
 };
 const HELP = {
-  goto: 'Drive to x,y,heading (curve through up to 2 via points). maxSpeed in/s, 0 = none. timeoutMs 0 = none.',
+  goto: 'Drive to x,y,heading, curving through up to 2 via points (+ via, or double-click the path on the field; right-click a ■ to remove it). maxSpeed in/s, 0 = none. timeoutMs 0 = none.',
   shoot: 'Turn to the goal and fire everything. transferOnly = only what is already in the transfer.',
   collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting.',
   prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
@@ -148,6 +163,123 @@ function defaults(type) {
   return b;
 }
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+
+// ---------- named points ----------
+// A point is {name, x, y, headingDeg}.  A start pose or goto is LINKED to one when it has `point: "<name>"`:
+// editing the point moves everything linked to it.  Changing the pose any other way (typing x/y/heading,
+// dragging the heading handle, dragging away from the point) unlinks it.  The plan file keeps plain
+// x/y/headingDeg too (the robot ignores `point`), and plan_push.py re-applies the points when it pushes.
+const SNAP_R = 4;                       // inches
+const FILE_POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
+let POINTS = [], pointInfo = { changed: 0, missing: [] }, snapHint = null;
+function loadPoints() {
+  const base = JSON.stringify(FILE_POINTS);
+  try {   // a draft edit is only kept while points.js is unchanged (a newer file from the repo wins)
+    const d = JSON.parse(localStorage.getItem('plannerPoints'));
+    if (d && d.base === base && Array.isArray(d.points)) { POINTS = d.points; return; }
+  } catch (e) {}
+  POINTS = JSON.parse(base);
+}
+function savePoints() { try { localStorage.setItem('plannerPoints', JSON.stringify({ base: JSON.stringify(FILE_POINTS), points: POINTS })); } catch (e) {} }
+const pointByName = n => POINTS.find(p => p.name === n);
+function poseObjs() {   // the start pose and every goto, nested ones too
+  const out = [plan.startPose];
+  (function w(list) { for (const b of list) { if (b.type === 'goto') out.push(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+  return out;
+}
+function linkTo(o, p) { o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; o.point = p.name; }
+function applyPoints() {   // make every linked pose match its point
+  let changed = 0; const missing = new Set();
+  for (const o of poseObjs()) {
+    if (!o.point) continue;
+    const p = pointByName(o.point);
+    if (!p) { missing.add(o.point); continue; }
+    if (o.x !== p.x || o.y !== p.y || o.headingDeg !== p.headingDeg) { o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; changed++; }
+  }
+  pointInfo = { changed, missing: [...missing] };
+}
+function snapPoint(p, e) {   // the named point to snap to near field position p, or null
+  if (!document.getElementById('snapOn').checked || (e && e.altKey)) return null;
+  let best = null, bd = SNAP_R;
+  for (const q of POINTS) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { best = q; bd = d; } }
+  return best;
+}
+function pointsDirty() { return JSON.stringify(POINTS) !== JSON.stringify(FILE_POINTS); }
+function pointsChanged() {   // after any edit to a point: re-apply, save the draft, redraw
+  applyPoints(); savePoints(); draw(); renderTree(); renderProps(); renderStart(); renderPointStatus();
+}
+function renderPointStatus() {
+  const el = document.getElementById('ptStatus');
+  el.className = 'msg' + (pointsDirty() || !window.PLAN_POINTS ? ' warn' : '');
+  el.textContent = !window.PLAN_POINTS && !FILE_POINTS.length ? 'points.js was not found next to this page. Open index.html straight from tools/planner/, or use “Load points…” and pick tools/planner/points.js.'
+    : pointsDirty() ?'Points changed. “Save points file”, move it over tools/planner/points.js and commit it to share them.' : '';
+}
+function renderPoints(force) {
+  const el = document.getElementById('points');
+  if (!force && el.contains(document.activeElement)) return;
+  el.innerHTML = POINTS.length ? '' : '<span class="hint">None yet.</span>';
+  POINTS.forEach((p, i) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const name = document.createElement('input'); name.type = 'text'; name.value = p.name; name.style.width = '120px';
+    name.onchange = () => {   // rename: linked poses follow
+      const n = name.value.trim();
+      if (!n || POINTS.some((q, j) => j !== i && q.name === n)) { name.value = p.name; return; }
+      for (const o of poseObjs()) if (o.point === p.name) o.point = n;
+      p.name = n; pointsChanged(); renderPoints(true);
+    };
+    row.appendChild(name);
+    for (const [k, step] of [['x', 0.5], ['y', 0.5], ['headingDeg', 5]]) {
+      const inp = document.createElement('input'); inp.type = 'number'; inp.step = step; inp.value = p[k]; inp.title = k;
+      inp.oninput = () => { p[k] = num(parseFloat(inp.value), 0); pointsChanged(); };
+      row.appendChild(inp);
+    }
+    const use = document.createElement('button'); use.className = 'small'; use.textContent = '+ goto'; use.title = 'Add a goto linked to this point';
+    use.onclick = () => { const b = defaults('goto'); linkTo(b, p); b.label = p.name; addBlock(b); };
+    const del = document.createElement('button'); del.className = 'small'; del.textContent = '✕'; del.title = 'Delete the point (poses linked to it keep their numbers)';
+    del.onclick = () => { for (const o of poseObjs()) if (o.point === p.name) delete o.point; POINTS.splice(i, 1); pointsChanged(); renderPoints(true); };
+    row.append(use, del); el.appendChild(row);
+  });
+}
+function fillPointSelect(sel, obj) {   // options: (none) + every point; shows obj's link
+  sel.innerHTML = ''; sel.add(new Option('(none)', ''));
+  for (const p of POINTS) sel.add(new Option(p.name, p.name));
+  if (obj.point && !pointByName(obj.point)) sel.add(new Option(obj.point + ' (missing)', obj.point));
+  sel.value = obj.point || '';
+}
+document.getElementById('ptAdd').onclick = () => {
+  const src = selected && selected.type === 'goto' ? selected : plan.startPose;
+  let n = 1; while (pointByName('point ' + n)) n++;
+  POINTS.push({ name: 'point ' + n, x: num(src.x, 36), y: num(src.y, 72), headingDeg: num(src.headingDeg, 0) });
+  pointsChanged(); renderPoints(true);
+};
+// Read a points file (points.js, or plain JSON with a "points" list).  For when the page can't load
+// points.js by itself (e.g. opened from a preview rather than straight from tools/planner/).
+function loadPointsText(text) {
+  const body = text.replace(/^\s*window\.PLAN_POINTS\s*=\s*/, '').replace(/;\s*$/, '');
+  const d = JSON.parse(body);
+  if (!Array.isArray(d.points)) throw new Error('no "points" list');
+  FILE_POINTS.splice(0, FILE_POINTS.length, ...d.points);
+  POINTS = JSON.parse(JSON.stringify(FILE_POINTS));
+  pointsChanged(); renderPoints(true); renderPointStatus();
+}
+document.getElementById('ptLoad').onclick = () => document.getElementById('ptFile').click();
+document.getElementById('ptFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { loadPointsText(r.result); } catch (err) { alert('Could not load points: ' + err.message); } };
+  r.readAsText(f); e.target.value = '';
+};
+document.getElementById('ptSave').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['window.PLAN_POINTS = ' + JSON.stringify({ points: POINTS }, null, 2) + ';\n'], { type: 'text/javascript' }));
+  a.download = 'points.js'; a.click(); URL.revokeObjectURL(a.href);
+  alert('Saved points.js in your Downloads folder.\nMove it over tools/planner/points.js and commit it so everyone shares the points.');
+};
+document.getElementById('ptReset').onclick = () => {
+  if (!pointsDirty() || confirm('Throw away your point changes and go back to tools/planner/points.js?')) {
+    POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); pointsChanged(); renderPoints(true);
+  }
+};
 
 // ---------- geometry / simulation ----------
 function pathPts(p0, b) {
@@ -354,6 +486,18 @@ function draw() {
   cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(sp.x), py(sp.y)); cx.lineTo(px(sp.x + 10 * Math.cos(sr)), py(sp.y + 10 * Math.sin(sr))); cx.stroke();
   cx.fillText('start', px(sp.x) + 9, py(sp.y) + 4);
   hits.push({ kind: 'start', x: sp.x, y: sp.y }, { kind: 'starthead', x: sp.x + 10 * Math.cos(sr), y: sp.y + 10 * Math.sin(sr) });
+  // named points last, so a block's own handle wins when they sit on the same spot
+  cx.save(); cx.font = '10px system-ui';
+  for (const p of POINTS) {
+    const col = '#a855f7', r = p.headingDeg * Math.PI / 180;
+    cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = 1.5;
+    cx.beginPath(); cx.moveTo(px(p.x), py(p.y) - 6); cx.lineTo(px(p.x) + 6, py(p.y)); cx.lineTo(px(p.x), py(p.y) + 6); cx.lineTo(px(p.x) - 6, py(p.y)); cx.closePath(); cx.stroke();
+    cx.beginPath(); cx.moveTo(px(p.x), py(p.y)); cx.lineTo(px(p.x + 6 * Math.cos(r)), py(p.y + 6 * Math.sin(r))); cx.stroke();
+    cx.fillText(p.name, px(p.x) + 8, py(p.y) - 7);
+    hits.push({ kind: 'point', p, x: p.x, y: p.y });
+  }
+  if (snapHint) { cx.strokeStyle = '#a855f7'; cx.lineWidth = 2; cx.beginPath(); cx.arc(px(snapHint.x), py(snapHint.y), px(SNAP_R), 0, 7); cx.stroke(); }
+  cx.restore();
   renderChecks(sim);
 }
 function dot(x, y, c, big) { cx.fillStyle = c; cx.beginPath(); cx.arc(px(x), py(y), big ? 8 : 6, 0, 7); cx.fill(); }
@@ -363,7 +507,9 @@ function renderChecks(sim) {
   const el = document.getElementById('checks'), warns = [...new Set(sim.warn)];
   const over = sim.time > BUDGET_S;
   el.innerHTML = `<div class="msg ${over ? 'bad' : 'ok'}">Worst-case time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''} <span class="hint">(timeouts counted in full; drive time is a rough estimate)</span></div>` +
-    (warns.length ? warns.map(w => `<div class="msg warn">⚠ ${esc(w)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>');
+    (warns.length ? warns.map(w => `<div class="msg warn">⚠ ${esc(w)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>') +
+    pointInfo.missing.map(n => `<div class="msg warn">⚠ point “${esc(n)}” isn't in the named points: its saved numbers are used (add the point again, or unlink)</div>`).join('') +
+    (pointInfo.changed ? `<div class="msg">${pointInfo.changed} pose(s) moved to match their named point</div>` : '');
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -378,8 +524,12 @@ cv.addEventListener('pointerdown', e => {
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
   if (tool === 'goto') {
     const prev = lastPos();
-    const b = defaults('goto'); b.x = snap(p.x); b.y = snap(p.y); b.label = 'point' + (countType('goto') + 1);
-    b.headingDeg = Math.round(Math.atan2(p.y - prev.y, p.x - prev.x) * 180 / Math.PI);
+    const b = defaults('goto'), sp = snapPoint(p, e);
+    if (sp) { linkTo(b, sp); b.label = sp.name; }
+    else {
+      b.x = snap(p.x); b.y = snap(p.y); b.label = 'point' + (countType('goto') + 1);
+      b.headingDeg = Math.round(Math.atan2(p.y - prev.y, p.x - prev.x) * 180 / Math.PI);
+    }
     addBlock(b); setTool('sel'); return;
   }
   let best = null, bd = 1e9; const tol = 9 * FIELD_W / cv.getBoundingClientRect().width * 1.6;
@@ -392,11 +542,17 @@ cv.addEventListener('pointermove', e => {
   if (keepDraft) { keepDraft.x2 = snap(p.x); keepDraft.y2 = snap(p.y); draw(); return; }
   if (!drag) return;
   const h = drag, b = h.b;
-  if (h.kind === 'end') { b.x = snap(p.x); b.y = snap(p.y); }
+  snapHint = null;
+  const place = (o) => {   // move a goto / the start pose: snap to a named point (linked) or go free (unlinked)
+    const sp = snapPoint(p, e);
+    if (sp) { linkTo(o, sp); snapHint = sp; } else { o.x = snap(p.x); o.y = snap(p.y); delete o.point; }
+  };
+  if (h.kind === 'end') place(b);
   else if (h.kind === 'via') { b.via[h.i] = { x: snap(p.x), y: snap(p.y) }; }
-  else if (h.kind === 'head') b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5;
-  else if (h.kind === 'start') { plan.startPose.x = snap(p.x); plan.startPose.y = snap(p.y); }
-  else if (h.kind === 'starthead') plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5;
+  else if (h.kind === 'head') { b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5; delete b.point; }
+  else if (h.kind === 'start') place(plan.startPose);
+  else if (h.kind === 'starthead') { plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5; delete plan.startPose.point; }
+  else if (h.kind === 'point') { h.p.x = snap(p.x); h.p.y = snap(p.y); pointsChanged(); renderPoints(true); return; }
   draw(); renderProps(); renderStart();
 });
 cv.addEventListener('pointerup', () => {
@@ -404,7 +560,45 @@ cv.addEventListener('pointerup', () => {
     if (Math.abs(keepDraft.x1 - keepDraft.x2) > 2 && Math.abs(keepDraft.y1 - keepDraft.y2) > 2) plan.keepOut.push(keepDraft);
     keepDraft = null; setTool('sel'); renderAll(); return;
   }
-  if (drag) { drag = null; save(); renderAll(); }
+  if (drag) { drag = null; snapHint = null; save(); renderAll(); }
+});
+// ---------- via points (curve control points: 0, 1 or 2 per goto) ----------
+function segStart(b) {   // where the goto starts (the end of the previous move)
+  const s = simulate().segs.find(x => x.b === b);
+  return s ? s.pts[0] : { x: plan.startPose.x, y: plan.startPose.y };
+}
+// Add a via point, keeping the two in order along the way from the goto's start to its target.
+function addVia(b, pt) {
+  b.via = b.via || [];
+  if (b.via.length >= 2) return false;
+  b.via.push(pt);
+  const a = segStart(b), dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy || 1;
+  b.via.sort((u, v) => ((u.x - a.x) * dx + (u.y - a.y) * dy) / len2 - ((v.x - a.x) * dx + (v.y - a.y) * dy) / len2);
+  return true;
+}
+function viaAt(p) {   // the via handle under field position p, or null
+  const tol = 9 * FIELD_W / cv.getBoundingClientRect().width * 1.6;
+  return hits.find(h => h.kind === 'via' && Math.hypot(h.x - p.x, h.y - p.y) < tol) || null;
+}
+function removeVia(h) { h.b.via.splice(h.i, 1); selected = h.b; save(); renderAll(); }
+cv.addEventListener('dblclick', e => {   // double-click a path to add a via point there; double-click a ■ to remove it
+  if (tool !== 'sel') return;
+  const p = fieldPt(e), v = viaAt(p);
+  if (v) { removeVia(v); return; }
+  let best = null, bd = 3;   // inches from the line
+  for (const s of simulate().segs) {
+    for (let i = 1; i < s.pts.length; i++) {
+      const a = s.pts[i - 1], c = s.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+      const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+      if (d < bd) { bd = d; best = s; }
+    }
+  }
+  if (best && addVia(best.b, { x: snap(p.x), y: snap(p.y) })) { selected = best.b; save(); renderAll(); }
+});
+cv.addEventListener('contextmenu', e => {   // right-click a ■ to remove it
+  const v = viaAt(fieldPt(e));
+  if (v) { e.preventDefault(); removeVia(v); }
 });
 function lastPos() { // where the plan's main path ends now (for the heading of a new goto)
   let pos = { x: plan.startPose.x, y: plan.startPose.y };
@@ -417,7 +611,7 @@ function countType(t) { let n = 0; (function w(l) { for (const b of l) { if (b.t
 function setTool(t) {
   tool = t;
   for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
-  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start.', goto: 'Click the field to place the goto.', keep: 'Drag a rectangle over where a partner will drive.' }[t];
+  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', keep: 'Drag a rectangle over where a partner will drive.' }[t];
 }
 document.getElementById('toolSel').onclick = () => setTool('sel');
 document.getElementById('toolGoto').onclick = () => setTool('goto');
@@ -436,7 +630,7 @@ function findParent(list, b) {
 }
 function summary(b) {
   switch (b.type) {
-    case 'goto': return `${b.label || ''} → (${b.x}, ${b.y}, ${b.headingDeg}°)${b.via && b.via.length ? ' via ' + b.via.length : ''}`;
+    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${b.headingDeg}°)${b.via && b.via.length ? ' via ' + b.via.length : ''}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
     case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;
@@ -528,6 +722,17 @@ function renderProps() {
   el.dataset.for = String(planId(selected));
   el.innerHTML = `<div class="hint">${esc(HELP[selected.type])}</div>`;
   const row = document.createElement('div'); row.className = 'row'; el.appendChild(row);
+  let pointSel = null;
+  if (selected.type === 'goto') {   // link to a named point
+    const lab = document.createElement('label'); lab.textContent = 'point ';
+    pointSel = document.createElement('select'); fillPointSelect(pointSel, selected);
+    pointSel.onchange = () => {
+      const p = pointByName(pointSel.value);
+      if (p) linkTo(selected, p); else delete selected.point;
+      save(); document.activeElement.blur(); el.dataset.for = ''; draw(); renderTree(); renderProps();
+    };
+    lab.appendChild(pointSel); row.appendChild(lab);
+  }
   for (const [name, kind, def, opts] of SCHEMA[selected.type].fields) {
     const lab = document.createElement('label'); lab.textContent = name + ' ';
     let inp;
@@ -536,6 +741,7 @@ function renderProps() {
     else { inp = document.createElement('input'); inp.type = kind === 'num' ? 'number' : 'text'; inp.step = 'any'; inp.value = selected[name]; }
     inp.oninput = inp.onchange = () => {
       selected[name] = kind === 'bool' ? inp.checked : kind === 'num' ? (inp.value === '' ? 0 : parseFloat(inp.value)) : inp.value;
+      if (['x', 'y', 'headingDeg'].includes(name) && selected.point) { delete selected.point; if (pointSel) pointSel.value = ''; }   // typed by hand: unlink
       save(); draw(); renderTree();
     };
     lab.appendChild(inp); row.appendChild(lab);
@@ -546,9 +752,20 @@ function renderProps() {
     inp.value = (selected.via || []).map(v => `${v.x},${v.y}`).join('; ');
     inp.onchange = () => {
       selected.via = inp.value.split(';').map(s => s.trim()).filter(Boolean).slice(0, 2).map(s => { const [x, y] = s.split(',').map(parseFloat); return { x: num(x, 0), y: num(y, 0) }; });
-      save(); draw(); renderTree();
+      save(); draw(); renderTree(); renderProps();
     };
     lab.appendChild(inp); row.appendChild(lab);
+    const add = document.createElement('button'); add.textContent = '+ via'; add.title = 'Add a curve point between the start and the target (drag it on the field)';
+    add.disabled = (selected.via || []).length >= 2;
+    add.onclick = () => {
+      const a = segStart(selected), t = (selected.via || []).length ? 0.75 : 0.5;
+      if (addVia(selected, { x: snap(a.x + (selected.x - a.x) * t), y: snap(a.y + (selected.y - a.y) * t) })) {
+        inp.value = selected.via.map(v => `${v.x},${v.y}`).join('; ');
+        add.disabled = selected.via.length >= 2;
+        save(); draw(); renderTree();
+      }
+    };
+    row.appendChild(add);
   }
 }
 const ids = new WeakMap(); let nextId = 1;
@@ -559,10 +776,20 @@ function renderStart() {
   for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
     const el = document.getElementById(id); if (document.activeElement !== el) el.value = plan.startPose[k];
   }
+  const sel = document.getElementById('spPoint'); if (document.activeElement !== sel) fillPointSelect(sel, plan.startPose);
 }
 for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
-  document.getElementById(id).oninput = e => { plan.startPose[k] = num(parseFloat(e.target.value), 0); save(); draw(); };
+  document.getElementById(id).oninput = e => {
+    plan.startPose[k] = num(parseFloat(e.target.value), 0);
+    if (plan.startPose.point) { delete plan.startPose.point; document.getElementById('spPoint').value = ''; }   // typed by hand: unlink
+    save(); draw();
+  };
 }
+document.getElementById('spPoint').onchange = e => {
+  const p = pointByName(e.target.value);
+  if (p) linkTo(plan.startPose, p); else delete plan.startPose.point;
+  save(); e.target.blur(); draw(); renderStart();
+};
 for (const id of ['robotL', 'robotW', 'robotC']) document.getElementById(id).oninput = () => draw();
 function renderKeeps() {
   const el = document.getElementById('keeps'); el.innerHTML = plan.keepOut.length ? '' : '<span class="hint">None. Use “Draw keep-out”, then drag on the field.</span>';
@@ -595,15 +822,16 @@ document.getElementById('fileIn').onchange = e => {
       const p = JSON.parse(r.result);
       if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
       p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || f.name.replace(/\.json$/, '');
-      plan = p; selected = null; addList = null; renderAll();
+      plan = p; selected = null; addList = null; applyPoints(); renderAll();
     } catch (err) { alert('Could not load: ' + err.message); }
   };
   r.readAsText(f); e.target.value = '';
 };
 
-function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); draw(); }
+function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); }
 plan = loadSaved() || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
+loadPoints(); applyPoints();
 setTool('sel'); renderAll();
 window.addEventListener('resize', draw);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);

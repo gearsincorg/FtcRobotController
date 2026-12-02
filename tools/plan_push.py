@@ -3,7 +3,10 @@
 (/sdcard/FIRST/auto_plans/*.json) over ADB.  Plans are made in tools/planner/index.html.
 
   python tools/plan_push.py push [FILE ...]   copy plans to the hub (default: every tools/plans/*.json);
-                                              an existing plan on the hub is kept as NAME.json.bak
+                                              an existing plan on the hub is kept as NAME.json.bak.
+                                              Poses linked to a named point (tools/planner/points.js)
+                                              are updated to the point's current numbers in the pushed
+                                              copy (the file in tools/plans is not changed)
   python tools/plan_push.py pull              copy every plan on the hub into tools/plans/
   python tools/plan_push.py list              list the plans on the hub
   python tools/plan_push.py delete NAME       remove a plan from the hub (NAME without .json)
@@ -14,6 +17,7 @@ The PC must be on the hub's Wi-Fi.  After a push, the plan shows up in the auto 
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -22,6 +26,7 @@ from shotcal import find_adb  # noqa: E402  (same adb lookup as the other tools)
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL = ROOT / "tools" / "plans"
 HUB_DIR = "/sdcard/FIRST/auto_plans"
+POINTS_JS = ROOT / "tools" / "planner" / "points.js"
 
 
 def fail(msg):
@@ -57,6 +62,36 @@ def check_plan(path):
         fail(f"{path.name} is not a valid plan: {e}")
 
 
+def load_points():
+    """The named points in tools/planner/points.js (`window.PLAN_POINTS = {...};`), by name."""
+    if not POINTS_JS.exists():
+        return {}
+    text = POINTS_JS.read_text(encoding="utf-8").strip()
+    body = text.split("=", 1)[1].strip().rstrip(";")
+    return {p["name"]: p for p in json.loads(body)["points"]}
+
+
+def resolve_points(node, points, name, notes):
+    """Copy each linked pose's numbers from its named point (a dict with a "point" and an "x"): the editor
+    links a start pose or goto to a point, and the point may have been edited since the plan was saved."""
+    if isinstance(node, dict):
+        ref = node.get("point")
+        if isinstance(ref, str) and "x" in node:
+            pt = points.get(ref)
+            if pt is None:
+                notes.append(f"{name}: point '{ref}' not in points.js, keeping the saved numbers")
+            else:
+                new = (pt["x"], pt["y"], pt["headingDeg"])
+                if (node["x"], node["y"], node["headingDeg"]) != new:
+                    notes.append(f"{name}: '{ref}' moved to ({new[0]}, {new[1]}, {new[2]})")
+                node["x"], node["y"], node["headingDeg"] = new
+        for v in node.values():
+            resolve_points(v, points, name, notes)
+    elif isinstance(node, list):
+        for v in node:
+            resolve_points(v, points, name, notes)
+
+
 def push(files):
     paths = [Path(f) for f in files] or sorted(LOCAL.glob("*.json"))
     if not paths:
@@ -65,13 +100,22 @@ def push(files):
         if not p.exists():
             fail(f"{p} not found")
         check_plan(p)
+    points = load_points()
     adb = adb_path()
     run(adb, "shell", "mkdir", "-p", HUB_DIR)
-    for p in paths:
-        dest = f"{HUB_DIR}/{p.name}"
-        run(adb, "shell", "cp", dest, dest + ".bak", check=False)
-        run(adb, "push", str(p), dest)
-        print(f"Pushed {p.name} -> {dest}")
+    with tempfile.TemporaryDirectory() as tmp:
+        for p in paths:
+            plan = json.loads(p.read_text(encoding="utf-8"))
+            notes = []
+            resolve_points(plan, points, p.name, notes)
+            for n in notes:
+                print("  " + n)
+            staged = Path(tmp) / p.name   # the pushed copy has the points applied; the file in tools/plans is untouched
+            staged.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+            dest = f"{HUB_DIR}/{p.name}"
+            run(adb, "shell", "cp", dest, dest + ".bak", check=False)
+            run(adb, "push", str(staged), dest)
+            print(f"Pushed {p.name} -> {dest}")
 
 
 def hub_names(adb):
