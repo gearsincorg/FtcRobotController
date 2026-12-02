@@ -28,6 +28,11 @@ import java.util.Locale;
  * slow the loop; the last half second may be lost when the opmode stops.  Any file error stops the
  * log (see getStatus()) but never the robot.
  *
+ * Two sizes (BiobuzzRobot.SHOOTER_LOG, FEATURE SWITCHES): TINY_LOG writes only what is needed to look at the
+ * flywheel speed against the shooting state, the gate and boost (the first group of columns below);
+ * FULL_LOG adds the turret, odometry and timing columns (from tur_target on).  tools/shotlog.py reads
+ * either.
+ *
  * Columns (RPM = flywheel RPM; booleans 0/1):
  *   t_s, dt_ms        time since the first row, and since the previous row
  *   shooter_mode      IDLE / MANUAL / TRACKING
@@ -56,17 +61,22 @@ import java.util.Locale;
  */
 public class ShooterLog {
 
+    /** OFF: no log.  TINY_LOG: flywheel, state, gate, boost.  FULL_LOG: also turret, odometry and timing. */
+    public enum Mode { OFF, TINY_LOG, FULL_LOG }
+
     public static final String FOLDER = "shooter_log";
     private static final int    MAX_FILES        = 10;
     private static final int    FLUSH_EVERY_ROWS = 25;
 
-    private static final String HEADER = "t_s,dt_ms,shooter_mode,target_rpm,command_rpm,actual_rpm,rpm_err,"
+    private static final String HEADER_TINY = "t_s,dt_ms,shooter_mode,target_rpm,command_rpm,actual_rpm,rpm_err,"
             + "ramping,boosting,at_speed,ready,blocked,intake_mode,gate_pos,gate_open,balls,shoot_held,"
-            + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power,"
+            + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power";
+    private static final String HEADER_FULL = HEADER_TINY + ","
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
             + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms";
 
     private final OpMode opMode;
+    private final Mode   mode;
     private BufferedWriter out;
     private double lastRowMs = 0;
     private String fileName = "";
@@ -76,8 +86,9 @@ public class ShooterLog {
     private final ElapsedTime clock      = new ElapsedTime();
     private double            lastT      = -1;
 
-    public ShooterLog(OpMode opMode) {
+    public ShooterLog(OpMode opMode, Mode mode) {
         this.opMode = opMode;
+        this.mode = mode;
     }
 
     /** Open a new log file for this opmode run (call once, during init). */
@@ -87,7 +98,7 @@ public class ShooterLog {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("can't create " + dir);
             fileName = opModeName + "_" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".csv";
             out = new BufferedWriter(new FileWriter(new File(dir, fileName)));
-            out.write(HEADER);
+            out.write(mode == Mode.FULL_LOG ? HEADER_FULL : HEADER_TINY);
             out.newLine();
             pruneOldFiles(dir);
             status = "ok";
@@ -118,17 +129,7 @@ public class ShooterLog {
                 shooter.getDistance(), shooter.getTargetHoodDeg(), Math.toDegrees(shooter.getAimError()),
                 shooter.getBatteryVolts(), shooter.getFlywheelPower(),
                 shooter.getFeedforwardPower(), shooter.getIntegralPower());
-        Pose pose = drive.pose();
-        Velocity vel = drive.velocity();
-        line += String.format(Locale.US,
-                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f",
-                Math.toDegrees(shooter.getTurretTargetRad()), Math.toDegrees(shooter.getactualTurretRad()),
-                Math.toDegrees(shooter.getTurretWantRad()), shooter.getTurretPower(),
-                shooter.getTurretPTerm(), shooter.getTurretITerm(), shooter.getTurretDTerm(),
-                shooter.getTurretKsTerm(), shooter.getTurretFfTerm(),
-                shooter.getTurretTransRate(), shooter.getTurretRotRate(), b(shooter.isTurretFlipping()),
-                pose.x(), pose.y(), Math.toDegrees(pose.heading()), vel.vx, vel.vy, vel.omega,
-                shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs);
+        if (mode == Mode.FULL_LOG) line += fullColumns(shooter, drive);
         try {
             out.write(line);
             out.newLine();
@@ -137,6 +138,21 @@ public class ShooterLog {
             fail(e);
         }
         lastRowMs = (System.nanoTime() - rowStart) / 1e6;
+    }
+
+    /** The FULL_LOG columns: turret, odometry (read at the end of this loop) and timing. */
+    private String fullColumns(ShooterSubsystem shooter, Follower drive) {
+        Pose pose = drive.pose();
+        Velocity vel = drive.velocity();
+        return String.format(Locale.US,
+                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f",
+                Math.toDegrees(shooter.getTurretTargetRad()), Math.toDegrees(shooter.getactualTurretRad()),
+                Math.toDegrees(shooter.getTurretWantRad()), shooter.getTurretPower(),
+                shooter.getTurretPTerm(), shooter.getTurretITerm(), shooter.getTurretDTerm(),
+                shooter.getTurretKsTerm(), shooter.getTurretFfTerm(),
+                shooter.getTurretTransRate(), shooter.getTurretRotRate(), b(shooter.isTurretFlipping()),
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()), vel.vx, vel.vy, vel.omega,
+                shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs);
     }
 
     /** "shooter_log/<file> (n rows)", or why it isn't logging. */

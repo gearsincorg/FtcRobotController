@@ -86,3 +86,5 @@ tools/logs/*.csv.nopage
 # Turret Link runs (tools/turretlink.py): only the journal is committed.
 tools/turret_runs/*.csv
 tools/turret_runs/*.json
+
+__pycache__/

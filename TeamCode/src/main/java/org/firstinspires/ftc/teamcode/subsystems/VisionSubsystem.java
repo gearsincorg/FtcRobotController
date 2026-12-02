@@ -271,7 +271,8 @@ public class VisionSubsystem extends SubsystemBase {
     }
 
     /**
-     * Hive tilt in degrees: the target cluster's pitch, signed; positive as the hive tips down.
+     * Hive tilt in degrees: the target cluster's pitch minus a quarter of the size of its roll (a
+     * correction for roll leaking into the pitch reading), signed; positive as the hive tips down.
      * With no valid cluster (not seen, AprilTags off, or no frame processed yet) it is
      * NO_CLUSTER_TILT_DEG, i.e. above TILT_THRESHOLD_DEG (counts as tipped down).
      */

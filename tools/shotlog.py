@@ -46,7 +46,8 @@ RPM_TOLERANCE = 200          # ShooterSubsystem.RPM_TOLERANCE (isAtSpeed)
 NUMERIC = ["t_s", "dt_ms", "target_rpm", "command_rpm", "actual_rpm", "rpm_err", "ramping", "boosting",
            "at_speed", "ready", "gate_pos", "gate_open", "balls", "shoot_held", "dist_in", "hood_deg",
            "aim_err_deg", "volts", "power", "ff_power", "i_power"]
-# Turret columns (ShooterLog from 2026-11-30); logs without them get no turret panel.
+# Turret, odometry and timing columns: only in a FULL_LOG file (ShooterLog.Mode, 2026-11-30); a TINY_LOG file or an
+# older log without them gets no turret panel.
 TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i", "tur_d", "tur_ks", "tur_ff",
           "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega",
           "pose_age_ms", "pose_update_ms", "log_ms"]
