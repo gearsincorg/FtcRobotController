@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Auto Planner</title>
+<title>G-FORCE Path AI</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,5 55.5,18.5 55.5,45.5 32,59 8.5,45.5 8.5,18.5' fill='%23f7c600' stroke='%232e9e4f' stroke-width='6' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2129; --muted: #667085; --line: #d5d9e0;
@@ -47,6 +48,9 @@
   .tree .blk.drop-after { box-shadow: 0 3px 0 var(--accent); }
   .tree .lh.drop { outline: 2px dashed var(--accent); }
   .small { padding: 0 6px; font-size: 12px; }
+  /* save confirmations float over the page so they never change the layout */
+  #saveMsg { position: fixed; right: 16px; bottom: 16px; z-index: 10; max-width: min(420px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 8px; background: var(--panel); color: var(--ok); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13px; pointer-events: none; }
+  #saveMsg:empty { display: none; }
   .msg { font-size: 13px; margin: 2px 0; } .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
   .legend span { margin-right: 12px; font-size: 12px; color: var(--muted); } .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
   .hint { color: var(--muted); font-size: 12px; }
@@ -56,10 +60,15 @@
 <header>
   <h1>Auto Planner <span class="hint">RED side · Pedro coordinates (inches, origin bottom-left, heading 0° = +x, CCW)</span></h1>
   <span class="row" style="margin-left:auto">
+    <button id="btnProject" title="Pick the FtcRobotController folder once: plans save to tools/plans, points and settings to tools/planner">Set project folder</button>
+    <select id="planList" hidden title="Plans in tools/plans"></select>
+    <button id="btnDelete" hidden disabled title="Delete this plan's file from tools/plans">Delete…</button>
     <label>Plan name <input type="text" id="planName"></label>
+    <span id="dirtyMark" class="msg warn" style="visibility:hidden;margin:0" title="This plan has changes that are not saved to its file">● unsaved</span>
     <button id="btnNew">New</button>
-    <button id="btnLoad">Load…</button>
+    <button id="btnLoad" title="Open a plan file from anywhere">Load…</button>
     <button id="btnSave">Save</button>
+    <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </span>
 </header>
@@ -68,7 +77,8 @@
     <canvas id="cv" width="360" height="720"></canvas>
     <div class="row">
       <button id="toolSel" class="on">Select / drag</button>
-      <button id="toolGoto">Click to add goto</button>
+      <button id="toolGoto">Add Goto</button>
+      <button id="toolPoint">Add Named Pt</button>
       <button id="toolKeep">Draw keep-out</button>
       <span class="hint" id="toolHint"></span>
     </div>
@@ -116,6 +126,7 @@
   </section>
 </main>
 
+<div id="saveMsg" role="status"></div>
 <script src="points.js"></script>
 <script>
 "use strict";
@@ -155,7 +166,25 @@ let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag 
 function newPlan() {
   return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] };
 }
-function save() { try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} }
+function save() { try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} updateDirty(); }   // the browser's working copy; the FILE is only written by Save
+
+// ---------- unsaved-change tracking ----------
+// savedSnapshot = the plan as it is in its file (taken when it is saved, opened or new).  null = a working copy
+// restored from the last session whose file we haven't compared yet (counts as unsaved).
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : x);
+let savedSnapshot = null;
+const isDirty = () => savedSnapshot === null || canon(plan) !== savedSnapshot;
+function markClean() { savedSnapshot = canon(plan); updateDirty(); }
+function updateDirty() {
+  const d = isDirty(), el = document.getElementById('dirtyMark');
+  if (el) el.style.visibility = d ? 'visible' : 'hidden';   // always takes its space, so the header never resizes
+  document.title = (d ? '● ' : '') + 'G-FORCE Path AI';
+  if (typeof updateDeleteButton === 'function') updateDeleteButton();   // follows the plan's name
+}
+function confirmDiscard() {   // true if it is OK to replace the current plan
+  return !isDirty() || confirm('The plan "' + plan.name + '" has unsaved changes (the file in tools/plans is older).\nDiscard them?');
+}
+window.addEventListener('beforeunload', e => { if (isDirty() || pointsDirty()) { e.preventDefault(); e.returnValue = ''; } });
 function loadSaved() { try { const s = localStorage.getItem('autoPlannerPlan'); if (s) return JSON.parse(s); } catch (e) {} return null; }
 function defaults(type) {
   const b = { type };
@@ -208,7 +237,7 @@ function snapPoint(p, e) {   // the named point to snap to near field position p
 }
 function pointsDirty() { return JSON.stringify(POINTS) !== JSON.stringify(FILE_POINTS); }
 function pointsChanged() {   // after any edit to a point: re-apply, save the draft, redraw
-  applyPoints(); savePoints(); draw(); renderTree(); renderProps(); renderStart(); renderPointStatus();
+  applyPoints(); savePoints(); draw(); renderTree(); renderProps(); renderStart(); renderPointStatus(); updateDirty();
 }
 function renderPointStatus() {
   const el = document.getElementById('ptStatus');
@@ -250,17 +279,25 @@ function fillPointSelect(sel, obj) {   // options: (none) + every point; shows o
 }
 document.getElementById('ptAdd').onclick = () => {
   const src = selected && selected.type === 'goto' ? selected : plan.startPose;
-  let n = 1; while (pointByName('point ' + n)) n++;
-  POINTS.push({ name: 'point ' + n, x: num(src.x, 36), y: num(src.y, 72), headingDeg: num(src.headingDeg, 0) });
-  pointsChanged(); renderPoints(true);
+  addNamedPoint(num(src.x, 36), num(src.y, 72), num(src.headingDeg, 0));
 };
+function addNamedPoint(x, y, headingDeg) {   // a new point with a placeholder name: "New Point 1", "New Point 2", ...
+  let n = 1; while (pointByName('New Point ' + n)) n++;
+  POINTS.push({ name: 'New Point ' + n, x, y, headingDeg });
+  pointsChanged(); renderPoints(true);
+  const rows = document.querySelectorAll('#points .row');   // ready to type the real name, without scrolling the page
+  const input = rows[rows.length - 1] && rows[rows.length - 1].querySelector('input[type=text]');
+  if (input) { input.focus({ preventScroll: true }); input.select(); }
+}
 // Read a points file (points.js, or plain JSON with a "points" list).  For when the page can't load
 // points.js by itself (e.g. opened from a preview rather than straight from tools/planner/).
-function loadPointsText(text) {
-  const body = text.replace(/^\s*window\.PLAN_POINTS\s*=\s*/, '').replace(/;\s*$/, '');
-  const d = JSON.parse(body);
+function parsePointsText(text) {
+  const d = JSON.parse(text.replace(/^\s*window\.PLAN_POINTS\s*=\s*/, '').replace(/;\s*$/, ''));
   if (!Array.isArray(d.points)) throw new Error('no "points" list');
-  FILE_POINTS.splice(0, FILE_POINTS.length, ...d.points);
+  return d.points;
+}
+function loadPointsText(text) {
+  FILE_POINTS.splice(0, FILE_POINTS.length, ...parsePointsText(text));
   POINTS = JSON.parse(JSON.stringify(FILE_POINTS));
   pointsChanged(); renderPoints(true); renderPointStatus();
 }
@@ -271,11 +308,20 @@ document.getElementById('ptFile').onchange = e => {
   r.onload = () => { try { loadPointsText(r.result); } catch (err) { alert('Could not load points: ' + err.message); } };
   r.readAsText(f); e.target.value = '';
 };
-document.getElementById('ptSave').onclick = () => {
+const pointsFileText = () => 'window.PLAN_POINTS = ' + JSON.stringify({ points: POINTS }, null, 2) + ';\n';
+document.getElementById('ptSave').onclick = async () => {
+  if (projectDir) {   // straight into tools/planner/points.js
+    try {
+      await writeText(POINTS_PATH, pointsFileText());
+      FILE_POINTS.splice(0, FILE_POINTS.length, ...JSON.parse(JSON.stringify(POINTS))); savePoints(); renderPointStatus();
+      flash('Saved tools/planner/points.js (commit it to share the points)');
+    } catch (e) { alert('Could not save points: ' + e.message); }
+    return;
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['window.PLAN_POINTS = ' + JSON.stringify({ points: POINTS }, null, 2) + ';\n'], { type: 'text/javascript' }));
+  a.href = URL.createObjectURL(new Blob([pointsFileText()], { type: 'text/javascript' }));
   a.download = 'points.js'; a.click(); URL.revokeObjectURL(a.href);
-  alert('Saved points.js in your Downloads folder.\nMove it over tools/planner/points.js and commit it so everyone shares the points.');
+  alert('Saved points.js in your Downloads folder.\nMove it over tools/planner/points.js and commit it so everyone shares the points.\n(Set the project folder to skip this step.)');
 };
 document.getElementById('ptReset').onclick = () => {
   if (!pointsDirty() || confirm('Throw away your point changes and go back to tools/planner/points.js?')) {
@@ -525,6 +571,7 @@ const snap = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
   const p = fieldPt(e);
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
+  if (tool === 'point') { addNamedPoint(snap(p.x), snap(p.y), 0); setTool('sel'); return; }
   if (tool === 'goto') {
     const prev = lastPos();
     const b = defaults('goto'), sp = snapPoint(p, e);
@@ -538,7 +585,11 @@ cv.addEventListener('pointerdown', e => {
   let best = null, bd = 1e9; const tol = 9 * FIELD_W / cv.getBoundingClientRect().width * 1.6;
   for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
   if (best) { drag = best; if (best.b) selected = best.b; cv.setPointerCapture(e.pointerId); renderAll(); }
-  else { selected = null; renderAll(); }
+  else {
+    const s = pathAt(p);   // clicked on a path itself: select its goto and show it in the Blocks list
+    selected = s ? s.b : null; renderAll();
+    const row = document.querySelector('#tree .blk.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
+  }
 });
 cv.addEventListener('pointermove', e => {
   const p = fieldPt(e);
@@ -588,7 +639,11 @@ cv.addEventListener('dblclick', e => {   // double-click a path to add a via poi
   if (tool !== 'sel') return;
   const p = fieldPt(e), v = viaAt(p);
   if (v) { removeVia(v); return; }
-  let best = null, bd = 3;   // inches from the line
+  const best = pathAt(p);
+  if (best && addVia(best.b, { x: snap(p.x), y: snap(p.y) })) { selected = best.b; save(); renderAll(); }
+});
+function pathAt(p) {   // the drawn goto path within 3 in of field position p (the nearest one), or null
+  let best = null, bd = 3;
   for (const s of simulate().segs) {
     for (let i = 1; i < s.pts.length; i++) {
       const a = s.pts[i - 1], c = s.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
@@ -597,8 +652,8 @@ cv.addEventListener('dblclick', e => {   // double-click a path to add a via poi
       if (d < bd) { bd = d; best = s; }
     }
   }
-  if (best && addVia(best.b, { x: snap(p.x), y: snap(p.y) })) { selected = best.b; save(); renderAll(); }
-});
+  return best;
+}
 cv.addEventListener('contextmenu', e => {   // right-click a ■ to remove it
   const v = viaAt(fieldPt(e));
   if (v) { e.preventDefault(); removeVia(v); }
@@ -613,11 +668,12 @@ function countType(t) { let n = 0; (function w(l) { for (const b of l) { if (b.t
 // ---------- tools ----------
 function setTool(t) {
   tool = t;
-  for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
-  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', keep: 'Drag a rectangle over where a partner will drive.' }[t];
+  for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolPoint', 'point'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
+  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', point: 'Click the field to add a named point there (rename it in the Named points card).', keep: 'Drag a rectangle over where a partner will drive.' }[t];
 }
 document.getElementById('toolSel').onclick = () => setTool('sel');
 document.getElementById('toolGoto').onclick = () => setTool('goto');
+document.getElementById('toolPoint').onclick = () => setTool('point');
 document.getElementById('toolKeep').onclick = () => setTool('keep');
 
 // ---------- block list ----------
@@ -809,34 +865,183 @@ function renderKeeps() {
 // ---------- file ----------
 const nameEl = document.getElementById('planName');
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
-document.getElementById('btnNew').onclick = () => { if (confirm('Start a new empty plan? (Unsaved changes are lost.)')) { plan = newPlan(); selected = null; addList = null; renderAll(); } };
-document.getElementById('btnSave').onclick = () => {
-  const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(plan, null, 2) + '\n'], { type: 'application/json' }));
-  a.download = name + '.json'; a.click(); URL.revokeObjectURL(a.href);
-  alert('Saved as ' + name + '.json in your Downloads folder.\nMove it into tools/plans/, then run:\n  python tools/plan_push.py push');
-};
+document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); selected = null; addList = null; renderAll(); markClean(); save(); } };
+function openPlanText(text, nameHint) {
+  const p = JSON.parse(text);
+  if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
+  p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
+  const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
+  plan = p; selected = null; addList = null; applyPoints(); renderAll();
+  savedSnapshot = fileState; save();   // if a named point moved since, the plan now differs from its file: shown as unsaved
+}
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
 document.getElementById('fileIn').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
-  r.onload = () => {
-    try {
-      const p = JSON.parse(r.result);
-      if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
-      p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || f.name.replace(/\.json$/, '');
-      plan = p; selected = null; addList = null; applyPoints(); renderAll();
-    } catch (err) { alert('Could not load: ' + err.message); }
-  };
+  r.onload = () => { if (!confirmDiscard()) return; try { openPlanText(r.result, f.name.replace(/\.json$/, '')); } catch (err) { alert('Could not load: ' + err.message); } };
   r.readAsText(f); e.target.value = '';
 };
 
-function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); }
-plan = loadSaved() || newPlan();
+// ---------- project folder (Chrome: File System Access API) ----------
+// Pick the repo root (FtcRobotController) once.  Then Save writes plans to tools/plans/, points save to
+// tools/planner/points.js, and the options (robot size, snapping) live in tools/planner/settings.json
+// (committed, so everyone shares them).  The folder is remembered; Chrome asks permission again each
+// session (one click on the button).  Without a folder everything falls back to downloads / Load….
+const PLANS_DIR = 'tools/plans', POINTS_PATH = 'tools/planner/points.js', SETTINGS_PATH = 'tools/planner/settings.json';
+let projectDir = null, pendingDir = null, flashTimer = null;
+const projStatus = (text, cls) => { const el = document.getElementById('projStatus'); el.textContent = text; el.className = 'msg ' + (cls || ''); };
+function flash(text) {
+  const el = document.getElementById('saveMsg'); el.textContent = text;
+  clearTimeout(flashTimer); flashTimer = setTimeout(() => { el.textContent = ''; }, 7000);
+}
+async function dirAt(path, create) {
+  let d = projectDir;
+  for (const part of path.split('/').filter(Boolean)) d = await d.getDirectoryHandle(part, { create: !!create });
+  return d;
+}
+async function readText(path) {
+  const parts = path.split('/'), name = parts.pop();
+  return (await (await (await dirAt(parts.join('/'))).getFileHandle(name)).getFile()).text();
+}
+async function writeText(path, text) {
+  const parts = path.split('/'), name = parts.pop();
+  const w = await (await (await dirAt(parts.join('/'), true)).getFileHandle(name, { create: true })).createWritable();
+  await w.write(text); await w.close();
+}
+// the chosen folder is kept in IndexedDB so the next session can offer it again
+const idbOpen = () => new Promise((res, rej) => { const r = indexedDB.open('ftcPlanner', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idbGet(k) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function idbSet(k, v) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); q.onsuccess = () => res(); q.onerror = () => rej(q.error); }); }
+
+async function chooseProject() {
+  if (!('showDirectoryPicker' in window)) { projStatus('This browser can\'t pick a folder (use Chrome): files download instead.', 'warn'); return; }
+  let h;
+  try { h = await showDirectoryPicker({ id: 'ftc-project', mode: 'readwrite' }); } catch (e) { return; }   // cancelled
+  try { await h.getDirectoryHandle('tools'); }
+  catch (e) { projStatus('That folder has no "tools" folder. Pick the FtcRobotController folder (the one with TeamCode and tools in it).', 'warn'); return; }
+  projectDir = h; pendingDir = null;
+  try { await idbSet('projectDir', h); } catch (e) {}
+  await projectReady();
+}
+async function restoreProject() {
+  if (!('showDirectoryPicker' in window)) { projStatus('Folder saving needs Chrome: files download instead.', 'warn'); return; }
+  let h = null;
+  try { h = await idbGet('projectDir'); } catch (e) {}
+  if (!h) { projStatus('No project folder set: Save downloads the file. Set it once to save into the repo.', ''); return; }
+  if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') { projectDir = h; await projectReady(); return; }
+  pendingDir = h;
+  document.getElementById('btnProject').textContent = 'Reconnect ' + h.name;
+  projStatus('Click “Reconnect ' + h.name + '” to let this page use the project folder again (Chrome asks once per session).', 'warn');
+}
+document.getElementById('btnProject').onclick = async () => {
+  if (pendingDir) {
+    try { if ((await pendingDir.requestPermission({ mode: 'readwrite' })) === 'granted') { projectDir = pendingDir; pendingDir = null; await projectReady(); return; } } catch (e) {}
+  }
+  await chooseProject();
+};
+async function projectReady() {
+  try {
+    await dirAt(PLANS_DIR, true);
+    await loadSettings(); await loadPointsFromFolder(); await refreshPlanList();
+    if (savedSnapshot === null) {   // a working copy from the last session: is it the same as its file?
+      try {
+        const t = await readText(PLANS_DIR + '/' + (plan.name || 'plan').replace(/[^\w\-]+/g, '_') + '.json');
+        if (canon(JSON.parse(t)) === canon(plan)) markClean();
+      } catch (e) { /* no file yet: stays unsaved */ }
+    }
+    document.getElementById('btnProject').textContent = 'Change folder';
+    projStatus('Project folder: ' + projectDir.name + ' ✓   plans → tools/plans · points + settings → tools/planner', 'ok');
+  } catch (e) { projectDir = null; projStatus('Project folder problem: ' + e.message, 'warn'); }
+}
+
+// plans
+async function refreshPlanList() {
+  const sel = document.getElementById('planList'), names = [];
+  for await (const [n, h] of (await dirAt(PLANS_DIR)).entries()) if (h.kind === 'file' && n.endsWith('.json')) names.push(n.slice(0, -5));
+  names.sort(); planFiles = new Set(names);
+  sel.innerHTML = ''; sel.add(new Option('Open plan…', ''));
+  for (const n of names) sel.add(new Option(n, n));
+  sel.hidden = false; document.getElementById('btnDelete').hidden = false;
+  updateDeleteButton();
+}
+// Delete: removes tools/plans/<this plan's file name>.json (the file Save would write).  No Recycle Bin.
+let planFiles = new Set();
+const planFileName = () => (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
+function updateDeleteButton() {   // only enabled when this plan has a file in tools/plans
+  const b = document.getElementById('btnDelete');
+  if (b) b.disabled = !projectDir || !planFiles.has(planFileName());
+}
+document.getElementById('btnDelete').onclick = async () => {
+  const name = planFileName();
+  if (!confirm('Delete tools/plans/' + name + '.json ?\n\nThis can\'t be undone: it does not go to the Recycle Bin. If the file is committed to git you can restore it from there. The copy on the Control Hub is not touched (python tools/plan_push.py delete ' + name + ').\n\nThe plan stays open in the editor, unsaved.')) return;
+  try {
+    await (await dirAt(PLANS_DIR)).removeEntry(name + '.json');
+    savedSnapshot = '';   // no file any more: the open plan counts as unsaved
+    flash('Deleted tools/plans/' + name + '.json');
+    await refreshPlanList(); updateDirty();
+  } catch (e) { alert('Could not delete: ' + e.message); }
+};
+document.getElementById('planList').onfocus = () => { if (projectDir) refreshPlanList().catch(() => {}); };
+document.getElementById('planList').onchange = async e => {
+  const n = e.target.value; if (!n) return;
+  if (!confirmDiscard()) { e.target.value = ''; return; }
+  try { openPlanText(await readText(PLANS_DIR + '/' + n + '.json'), n); }
+  catch (err) { alert('Could not open ' + n + ': ' + err.message); }
+  e.target.value = '';
+};
+document.getElementById('btnSave').onclick = async () => {
+  const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
+  if (projectDir) {
+    try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); }
+    catch (e) { alert('Could not save: ' + e.message); }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(plan, null, 2) + '\n'], { type: 'application/json' }));
+  a.download = name + '.json'; a.click(); URL.revokeObjectURL(a.href);
+  markClean();
+  alert('Saved as ' + name + '.json in your Downloads folder.\nMove it into tools/plans/, then run:\n  python tools/plan_push.py push\n(Set the project folder to skip this step.)');
+};
+
+// points: take the file in the folder if it differs from the one the page loaded (a draft edit is then dropped)
+async function loadPointsFromFolder() {
+  let pts; try { pts = parsePointsText(await readText(POINTS_PATH)); } catch (e) { return; }
+  if (JSON.stringify(pts) !== JSON.stringify(FILE_POINTS)) loadPointsText(pointsTextOf(pts));
+}
+const pointsTextOf = pts => 'window.PLAN_POINTS = ' + JSON.stringify({ points: pts }) + ';';
+
+// settings: robot size and snapping (tools/planner/settings.json)
+const SETTING_INPUTS = { robotL: 'robotLengthIn', robotW: 'robotWidthIn', robotC: 'robotClearanceIn' };
+async function loadSettings() {
+  try {
+    const s = JSON.parse(await readText(SETTINGS_PATH));
+    for (const [id, k] of Object.entries(SETTING_INPUTS)) if (typeof s[k] === 'number') document.getElementById(id).value = s[k];
+    if (typeof s.snapToPoints === 'boolean') document.getElementById('snapOn').checked = s.snapToPoints;
+    draw();
+  } catch (e) { /* no settings file yet: it is created the first time one changes */ }
+}
+let settingsTimer = null;
+function saveSettingsSoon() {
+  if (!projectDir) return;
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(async () => {
+    const s = {};
+    for (const [id, k] of Object.entries(SETTING_INPUTS)) s[k] = parseFloat(document.getElementById(id).value) || 0;
+    s.snapToPoints = document.getElementById('snapOn').checked;
+    try { await writeText(SETTINGS_PATH, JSON.stringify(s, null, 2) + '\n'); } catch (e) { projStatus('Could not save settings: ' + e.message, 'warn'); }
+  }, 400);
+}
+for (const id of ['robotL', 'robotW', 'robotC']) document.getElementById(id).addEventListener('input', saveSettingsSoon);
+document.getElementById('snapOn').addEventListener('change', saveSettingsSoon);
+
+function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateDirty(); }
+const draftPlan = loadSaved();   // the working copy from the last session, if any
+plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
+savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
 setTool('sel'); renderAll();
+restoreProject();
 window.addEventListener('resize', draw);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 </script>
