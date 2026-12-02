@@ -3,7 +3,9 @@
 
 Reads the .turt files directly (same grouping as turt2java.py: each folder in
 turt_files is a group, `start.turt` is the first path, then 1, 2, 3, ... in
-natural order), so the picture never goes stale.  Writes tools/auto_paths.svg.
+natural order), so the picture never goes stale.  Turret paths are drawn as saved (the red
+side of the field); no-turret (_NT) paths are rotated 180 degrees about the field centre, onto
+the blue side.  The legend coordinates are the ones in the .turt files.  Writes tools/auto_paths.svg.
 
     python tools/paths2svg.py
 """
@@ -39,6 +41,19 @@ def family_of(group):
 
 def is_no_turret(group):
     return family_of(group) != group
+
+
+def place(group, x, y):
+    """Where a file coordinate is drawn.  Turret paths are drawn as they are (red side of the
+    field); no-turret (_NT) paths are rotated 180 degrees about the field centre (blue side)."""
+    if is_no_turret(group):
+        return FIELD - x, FIELD - y
+    return x, y
+
+
+def place_deg(group, deg):
+    """A heading drawn with place(): rotated 180 degrees for _NT paths."""
+    return deg + 180 if is_no_turret(group) else deg
 
 
 def dash_attr(group):
@@ -160,7 +175,7 @@ def main():
             d = files[suffix]
             color = family_color[family_of(group)]
             sp = d["startPoint"]
-            cur = (sp["x"], sp["y"])
+            cur = place(group, sp["x"], sp["y"])
             lines = {l["id"]: l for l in d["lines"]}
             seq = [lines[s["lineId"]] for s in d.get("sequence", [])
                    if s.get("kind") == "path" and s["lineId"] in lines] or d["lines"]
@@ -168,8 +183,9 @@ def main():
             names = []
             for ln in seq:
                 ep = ln["endPoint"]
-                ctrl = [(c["x"], c["y"]) for c in ln["controlPoints"]]
-                pts = bezier([cur] + ctrl + [(ep["x"], ep["y"])])
+                ctrl = [place(group, c["x"], c["y"]) for c in ln["controlPoints"]]
+                end = place(group, ep["x"], ep["y"])
+                pts = bezier([cur] + ctrl + [end])
                 poly = " ".join("%.1f,%.1f" % (px(x), py(y)) for x, y in pts)
                 svg.append('<polyline points="%s" fill="none" stroke="#111" '
                            'stroke-width="7" stroke-linecap="round" '
@@ -183,20 +199,22 @@ def main():
                 dy = pts[mid + 1][1] - pts[mid - 1][1]
                 svg.append(arrow(pts[mid][0], pts[mid][1],
                                  math.degrees(math.atan2(dy, dx)), color, 6))
-                cur = (ep["x"], ep["y"])
+                cur = end
                 if ln.get("name"):
                     names.append(ln["name"])
                     svg.append('<text x="%.0f" y="%.0f" font-size="12" font-weight="700" '
                                'fill="#111" stroke="#fff" stroke-width="3" '
                                'paint-order="stroke" text-anchor="middle">%s</text>'
-                               % (px(ep["x"]), py(ep["y"]) - 12, ln["name"]))
+                               % (px(end[0]), py(end[1]) - 12, ln["name"]))
             # end point marker + robot heading
             ep = seq[-1]["endPoint"]
+            end = place(group, ep["x"], ep["y"])
             svg.append('<circle cx="%.1f" cy="%.1f" r="6" fill="#fff" stroke="%s" '
-                       'stroke-width="3"/>' % (px(ep["x"]), py(ep["y"]), color))
+                       'stroke-width="3"/>' % (px(end[0]), py(end[1]), color))
             # start marker
+            start = place(group, sp["x"], sp["y"])
             svg.append('<circle cx="%.1f" cy="%.1f" r="5" fill="%s" stroke="#111" '
-                       'stroke-width="1.5"/>' % (px(sp["x"]), py(sp["y"]), color))
+                       'stroke-width="1.5"/>' % (px(start[0]), py(start[1]), color))
             legend.append((group, label, color, names, d["startPoint"], ep, dash))
         gi += 1
 
@@ -206,14 +224,15 @@ def main():
         if not d:
             continue
         sp = d["startPoint"]
-        deg = sp.get("startDeg", 0)
+        deg = place_deg(group, sp.get("startDeg", 0))
+        sx, sy = place(group, sp["x"], sp["y"])
         half_l, half_w = ROBOT_LENGTH * S / 2, ROBOT_WIDTH * S / 2
         svg.append('<g transform="translate(%.1f %.1f) rotate(%.1f)">'
                    '<rect x="%d" y="%d" width="%d" height="%d" fill="#ffffff" '
                    'fill-opacity="0.35" stroke="#111" stroke-width="1.5" '
                    'stroke-dasharray="5 3"/>'
                    '<line x1="0" y1="0" x2="%d" y2="0" stroke="#111" stroke-width="2"/>'
-                   '</g>' % (px(sp["x"]), py(sp["y"]), -deg, -half_l, -half_w,
+                   '</g>' % (px(sx), py(sy), -deg, -half_l, -half_w,
                              2 * half_l, 2 * half_w, half_l))
 
     # legend panel
@@ -245,11 +264,11 @@ def main():
     y += 14
     svg.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#555" stroke-width="5" '
                'stroke-linecap="round"/><text x="%d" y="%d" font-size="12" fill="#333">'
-               'solid = turret</text>' % (lx, y - 4, lx + 30, y - 4, lx + 40, y))
+               'solid = turret (red side)</text>' % (lx, y - 4, lx + 30, y - 4, lx + 40, y))
     y += 20
     svg.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#555" stroke-width="5" '
                'stroke-linecap="round" stroke-dasharray="%s"/><text x="%d" y="%d" '
-               'font-size="12" fill="#333">dotted = no turret (_NT)</text>'
+               'font-size="12" fill="#333">dotted = no turret (_NT), drawn rotated 180&#176; (blue side)</text>'
                % (lx, y - 4, lx + 30, y - 4, DOTTED, lx + 40, y))
     y += 28
     svg.append('<circle cx="%d" cy="%d" r="5" fill="#bbb" stroke="#111" '

@@ -66,16 +66,15 @@ public class Path_G1A {
 
     // Generated from G1A/start.turt
     public Pose getStartPose() {
-        return poseFactory.of(32, 10, 270); // from start path in this name group
+        return poseFactory.of(30.8458, 10, 270); // from start path in this name group
     }
 
     public FollowPathCommand path_start() {
         final Pose start = getStartPose();
-        final Pose toGarden = poseFactory.of(8, 9, 270);
-        final Pose toGardenControl1 = poseFactory.of(14.9695, 22.3761, 0);
+        final Pose toGarden = poseFactory.of(24, 24, 270);
 
         Path path_startPath = Paths.path(
-                curve(start, toGardenControl1, toGarden).linear(start, toGarden).with(maxVelocity(40))
+                line(start, toGarden).linear(start, toGarden).with(maxVelocity(40))
         );
 
         return new NamedFollowPathCommand(robot, "G1A_start", new String[] {"toGarden"}, path_startPath);
@@ -83,8 +82,8 @@ public class Path_G1A {
 
     // Generated from G1A/1.turt
     public FollowPathCommand path_1() {
-        final Pose start = poseFactory.of(8, 10, 270);
-        final Pose tiltCheck = poseFactory.of(32, 24, 90);
+        final Pose start = poseFactory.of(7, 9, 270);
+        final Pose tiltCheck = poseFactory.of(24, 24, 90);
         final Pose tiltCheckControl1 = poseFactory.of(19.1833, 22.3761, 0);
 
         Path path_1Path = Paths.path(

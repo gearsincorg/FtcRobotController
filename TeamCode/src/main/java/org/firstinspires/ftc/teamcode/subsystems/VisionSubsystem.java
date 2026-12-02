@@ -72,7 +72,7 @@ public class VisionSubsystem extends SubsystemBase {
     // #########################################################################
     private static final String CAMERA_NAME = "Webcam 1";
     // Same as the yellow test program (Concept: Color-Locator (Rectangle)): 320x240, auto exposure.
-    private static final Size   CAMERA_SIZE = new Size(640, 480);
+    private static final Size   CAMERA_SIZE = new Size(1280, 720 );
 
     // Defaults for manual exposure (ms) and gain, used until BiobuzzRobot passes the saved auto
     // setup values (setManualExposure()), in every opmode.
