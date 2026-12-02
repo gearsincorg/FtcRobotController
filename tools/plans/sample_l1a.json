@@ -1,25 +1,26 @@
 {
   "name": "sample_l1a",
   "version": 1,
-  "note": "Re-creation of Path_L1A with blocks (RED side). Differences: every goto has the default 6 s timeout, and the hive wait has no timeout (as in the generated path).",
+  "note": "Re-creation of Path_L1A (RED side). Path_L1A has no time limits on its paths and the hive wait has none; every goto must have a timeout, so these are guesses (3000, 3000, park 4000): adjust them.",
   "startPose": {
+    "point": "Loading start",
+    "pointId": "p10",
     "x": 58,
     "y": 134.1,
-    "headingDeg": 90,
-    "point": "Loading start",
-    "pointId": "p10"
+    "headingDeg": 90
   },
   "keepOut": [],
   "blocks": [
     {
       "type": "goto",
-      "label": "farFlower",
+      "label": "start farFlower",
       "point": "Loading shoot",
       "pointId": "p11",
       "x": 58,
       "y": 120,
       "headingDeg": 90,
-      "maxSpeed": 55
+      "maxSpeed": 55,
+      "timeoutMs": 3000
     },
     {
       "type": "flower",
@@ -34,7 +35,7 @@
     },
     {
       "type": "goto",
-      "label": "farFlower",
+      "label": "1 farFlower",
       "point": "Top flower",
       "pointId": "p8",
       "x": 48,
@@ -46,7 +47,8 @@
           "y": 120
         }
       ],
-      "maxSpeed": 40
+      "maxSpeed": 40,
+      "timeoutMs": 3000
     },
     {
       "type": "parallel",
@@ -74,7 +76,7 @@
       "blocks": [
         {
           "type": "goto",
-          "label": "park",
+          "label": "7 driveToShoot",
           "point": "Park",
           "pointId": "p9",
           "x": 14,
@@ -86,7 +88,8 @@
               "y": 120
             }
           ],
-          "maxSpeed": 45
+          "maxSpeed": 45,
+          "timeoutMs": 4000
         },
         {
           "type": "sequence",

@@ -56,6 +56,20 @@ def run(adb, *args, check=True):
     return r
 
 
+def check_blocks(blocks, where):
+    """Rules the robot enforces that a typo could break: every goto needs a timeout above 0, a path holds gotos only."""
+    for i, b in enumerate(blocks):
+        at = f"{where}[{i + 1}] {b.get('type')}"
+        if b.get("type") == "goto" and not float(b.get("timeoutMs", 0)) > 0:
+            raise ValueError(f"{at} '{b.get('label', '')}': needs a timeout (timeoutMs above 0)")
+        if b.get("type") == "path":
+            if not b["blocks"] or any(k.get("type") != "goto" for k in b["blocks"]):
+                raise ValueError(f"{at}: a path needs at least one goto and holds only gotos")
+        for k in ("ifUp", "ifTipped", "blocks"):
+            if isinstance(b.get(k), list):
+                check_blocks(b[k], at)
+
+
 def check_plan(path):
     """The same required fields the robot checks, so a typo is caught here and not at init."""
     try:
@@ -65,6 +79,7 @@ def check_plan(path):
             float(sp[k])
         if not isinstance(plan["blocks"], list):
             raise ValueError("blocks is not a list")
+        check_blocks(plan["blocks"], "blocks")
     except Exception as e:  # noqa: BLE001
         fail(f"{path.name} is not a valid plan: {e}")
 

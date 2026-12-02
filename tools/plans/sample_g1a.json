@@ -1,13 +1,13 @@
 {
   "name": "sample_g1a",
   "version": 1,
-  "note": "Rough re-creation of Path_G1A with blocks (RED side). Not identical: multi-line paths are simplified to one curve each.",
+  "note": "Re-creation of Path_G1A (RED side). The multi-line paths (6 and 2) are 'path' blocks: one continuous Pedro path, its time limit the sum of the leg timeouts (6: 5000, 2: 6000, as in Path_G1A). Mid-path points are plain numbers. Timeouts on '1 tiltCheck' (3000) and '7 driveToShoot' (4000) were not in Path_G1A (every goto must have one): adjust them.",
   "startPose": {
-    "x": 30.85,
-    "y": 10,
-    "headingDeg": 270,
     "point": "Garden start",
-    "pointId": "p1"
+    "pointId": "p1",
+    "x": 31,
+    "y": 10,
+    "headingDeg": 270
   },
   "keepOut": [
     {
@@ -21,7 +21,7 @@
   "blocks": [
     {
       "type": "goto",
-      "label": "toGarden",
+      "label": "start toGarden",
       "point": "Garden shoot",
       "pointId": "p2",
       "x": 24,
@@ -40,7 +40,7 @@
     },
     {
       "type": "goto",
-      "label": "tiltCheck",
+      "label": "1 tiltCheck",
       "point": "Tilt check",
       "pointId": "p3",
       "x": 24,
@@ -48,11 +48,12 @@
       "headingDeg": 90,
       "via": [
         {
-          "x": 19.2,
-          "y": 22.4
+          "x": 19.1833,
+          "y": 22.3761
         }
       ],
-      "maxSpeed": 40
+      "maxSpeed": 40,
+      "timeoutMs": 3000
     },
     {
       "type": "checkHive",
@@ -66,7 +67,7 @@
         },
         {
           "type": "goto",
-          "label": "toFlower",
+          "label": "5 toFlower",
           "point": "Left flower",
           "pointId": "p6",
           "x": 15,
@@ -74,12 +75,12 @@
           "headingDeg": 180,
           "via": [
             {
-              "x": 21.8,
-              "y": 41.6
+              "x": 21.7711,
+              "y": 41.5611
             },
             {
-              "x": 19.6,
-              "y": 49.5
+              "x": 19.5736,
+              "y": 49.5015
             }
           ],
           "maxSpeed": 40,
@@ -94,25 +95,58 @@
           "type": "parallel",
           "blocks": [
             {
-              "type": "goto",
-              "label": "point3",
-              "x": 48,
-              "y": 128,
-              "headingDeg": 90,
-              "via": [
+              "type": "path",
+              "blocks": [
                 {
+                  "type": "goto",
+                  "label": "6 toFlower",
                   "x": 32,
-                  "y": 56
+                  "y": 56,
+                  "headingDeg": 90,
+                  "via": [
+                    {
+                      "x": 27.9812,
+                      "y": 48
+                    },
+                    {
+                      "x": 31.0172,
+                      "y": 52
+                    }
+                  ],
+                  "maxSpeed": 30,
+                  "timeoutMs": 1500
                 },
                 {
+                  "type": "goto",
+                  "label": "6 point2",
                   "x": 32,
-                  "y": 104
+                  "y": 103.6793,
+                  "headingDeg": 90,
+                  "maxSpeed": 55,
+                  "timeoutMs": 1000
+                },
+                {
+                  "type": "goto",
+                  "label": "6 point3",
+                  "point": "Top flower",
+                  "pointId": "p8",
+                  "x": 48,
+                  "y": 128,
+                  "headingDeg": 90,
+                  "via": [
+                    {
+                      "x": 36,
+                      "y": 123.6474
+                    },
+                    {
+                      "x": 49,
+                      "y": 112.1035
+                    }
+                  ],
+                  "maxSpeed": 40,
+                  "timeoutMs": 2500
                 }
-              ],
-              "maxSpeed": 40,
-              "timeoutMs": 5000,
-              "point": "Top flower",
-              "pointId": "p8"
+              ]
             },
             {
               "type": "sequence",
@@ -139,21 +173,41 @@
           "type": "parallel",
           "blocks": [
             {
-              "type": "goto",
-              "label": "point2",
-              "x": 48,
-              "y": 128,
-              "headingDeg": 90,
-              "via": [
+              "type": "path",
+              "blocks": [
                 {
+                  "type": "goto",
+                  "label": "2 toFlower",
+                  "point": "Flower lane",
+                  "pointId": "p7",
                   "x": 32,
-                  "y": 110
+                  "y": 110,
+                  "headingDeg": 90,
+                  "maxSpeed": 55,
+                  "timeoutMs": 3000
+                },
+                {
+                  "type": "goto",
+                  "label": "2 point2",
+                  "point": "Top flower far",
+                  "pointId": "p12",
+                  "x": 48,
+                  "y": 130,
+                  "headingDeg": 90,
+                  "via": [
+                    {
+                      "x": 32,
+                      "y": 120.4434
+                    },
+                    {
+                      "x": 47.7116,
+                      "y": 118.5408
+                    }
+                  ],
+                  "maxSpeed": 40,
+                  "timeoutMs": 3000
                 }
-              ],
-              "maxSpeed": 55,
-              "timeoutMs": 6000,
-              "point": "Top flower",
-              "pointId": "p8"
+              ]
             },
             {
               "type": "sequence",
@@ -202,7 +256,7 @@
       "blocks": [
         {
           "type": "goto",
-          "label": "park",
+          "label": "7 driveToShoot",
           "point": "Park",
           "pointId": "p9",
           "x": 14,
@@ -214,7 +268,8 @@
               "y": 120
             }
           ],
-          "maxSpeed": 55
+          "maxSpeed": 55,
+          "timeoutMs": 4000
         },
         {
           "type": "sequence",

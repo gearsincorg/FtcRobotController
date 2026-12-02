@@ -12,4 +12,6 @@
 5. On the hub's Wi-Fi: `python tools/plan_push.py push`.
 6. In the Driver Hub auto menu, go to **Path** and press left/right until `PLAN <name>` shows (block count, start pose and any warnings appear under it).
 
+Every goto needs a timeout (no default): the editor flags a missing one in red and the robot refuses the plan. To run several gotos as one smooth path (no stop between them, like a multi-line path in a `Path_*.java`), add a **path** block and drag the gotos into it; its time limit is the sum of their timeouts.
+
 RED side only: plans are used exactly as drawn. See `CLAUDE.md`, "Autonomous plans", for the block list and robot-side classes.

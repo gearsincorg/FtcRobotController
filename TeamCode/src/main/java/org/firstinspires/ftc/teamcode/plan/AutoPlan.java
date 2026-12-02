@@ -169,7 +169,7 @@ public class AutoPlan {
 
     private static final List<String> TYPES = Arrays.asList(
             "goto", "shoot", "collect", "jiggle", "prune", "flower", "wait", "checkHive", "waitHiveUp",
-            "parallel", "sequence");
+            "parallel", "sequence", "path");
 
     private void check(JSONArray list, String where) throws Exception {
         for (int i = 0; i < list.length(); i++) {
@@ -180,15 +180,17 @@ public class AutoPlan {
             if (!TYPES.contains(type)) throw new Exception(at + ": unknown block type");
             switch (type) {
                 case "goto":
-                    resolve(b, b.optString("label", "").isEmpty() ? at : at + " '" + b.optString("label") + "'");
-                    b.getDouble("x"); b.getDouble("y"); b.getDouble("headingDeg");
-                    checkPoint(at, b.getDouble("x"), b.getDouble("y"));
-                    JSONArray via = b.optJSONArray("via");
-                    if (via != null) {
-                        if (via.length() > 2) throw new Exception(at + ": at most 2 via points");
-                        for (int v = 0; v < via.length(); v++) {
-                            checkPoint(at + " via", via.getJSONObject(v).getDouble("x"), via.getJSONObject(v).getDouble("y"));
-                        }
+                    checkGoto(b, at);
+                    break;
+                case "path":
+                    JSONArray legs = b.getJSONArray("blocks");
+                    if (legs.length() == 0) throw new Exception(at + ": a path needs at least one goto");
+                    for (int l = 0; l < legs.length(); l++) {
+                        JSONObject leg = legs.getJSONObject(l);
+                        if (!"goto".equals(leg.getString("type")))
+                            throw new Exception(at + "[" + (l + 1) + "]: a path can only hold gotos");
+                        counted++;
+                        checkGoto(leg, at + "[" + (l + 1) + "] goto");
                     }
                     break;
                 case "flower":
@@ -206,6 +208,24 @@ public class AutoPlan {
                     break;
                 default:
                     break;   // the rest only have optional numbers
+            }
+        }
+    }
+
+    /** A goto (alone or inside a path): numbers, linked point, at most 2 via points, and a timeout > 0 (no default). */
+    private void checkGoto(JSONObject b, String at) throws Exception {
+        String label = b.optString("label", "");
+        String where = label.isEmpty() ? at : at + " '" + label + "'";
+        resolve(b, where);
+        b.getDouble("x"); b.getDouble("y"); b.getDouble("headingDeg");
+        if (!b.has("timeoutMs") || b.optDouble("timeoutMs", 0) <= 0)
+            throw new Exception(where + ": needs a timeout (timeoutMs above 0)");
+        checkPoint(at, b.getDouble("x"), b.getDouble("y"));
+        JSONArray via = b.optJSONArray("via");
+        if (via != null) {
+            if (via.length() > 2) throw new Exception(where + ": at most 2 via points");
+            for (int v = 0; v < via.length(); v++) {
+                checkPoint(at + " via", via.getJSONObject(v).getDouble("x"), via.getJSONObject(v).getDouble("y"));
             }
         }
     }

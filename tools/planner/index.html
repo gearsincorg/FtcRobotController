@@ -136,7 +136,7 @@ const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AU
 
 // Block types: [field, kind, default, options]
 const SCHEMA = {
-  goto:       { label: 'goto',       fields: [['label','text','goto'],['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num',6000]] },
+  goto:       { label: 'goto',       fields: [['label','text','goto'],['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num']] },   // timeoutMs: no default, the user must enter one
   shoot:      { label: 'shoot',      fields: [['minShootTimeMs','num',0],['transferOnly','bool',false]] },
   collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0]] },
   jiggle:     { label: 'jiggle',     fields: [['ms','num',1000]] },
@@ -147,9 +147,10 @@ const SCHEMA = {
   waitHiveUp: { label: 'wait hive up', fields: [['timeoutMs','num',0]] },
   parallel:   { label: 'parallel',   lists: ['blocks'], fields: [] },
   sequence:   { label: 'sequence',   lists: ['blocks'], fields: [] },
+  path:       { label: 'path',       lists: ['blocks'], fields: [] },   // gotos only, followed as one continuous path
 };
 const HELP = {
-  goto: 'Drive to x,y,heading, curving through up to 2 via points (+ via, or double-click the path on the field; right-click a ■ to remove it). maxSpeed in/s, 0 = none. timeoutMs 0 = none.',
+  goto: 'Drive to x,y,heading, curving through up to 2 via points (+ via, or double-click the path on the field; right-click a ■ to remove it). maxSpeed in/s, 0 = none. timeoutMs is REQUIRED (above 0): the longest this move may take; the robot refuses a plan with a goto that has none.',
   shoot: 'Turn to the goal and fire everything. transferOnly = only what is already in the transfer.',
   collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting.',
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
@@ -159,6 +160,7 @@ const HELP = {
   waitHiveUp: 'Wait until the hive is up (timeoutMs 0 = for ever).',
   parallel: 'Run the child blocks at the same time; ends when all end.',
   sequence: 'Run the child blocks one after another (useful inside parallel).',
+  path: 'Gotos only. They are followed as ONE continuous path (no stop between them), like a multi-line path in a Path_*.java. Its time limit is the sum of the gotos\' timeouts. Drag gotos in and out; put the path in a parallel to do other things (flower, wait) at the same time.',
 };
 
 let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag = null, hits = [], keepDraft = null;
@@ -187,7 +189,7 @@ window.addEventListener('beforeunload', e => { if (isDirty() || pointsDirty()) {
 function loadSaved() { try { const s = localStorage.getItem('autoPlannerPlan'); if (s) return JSON.parse(s); } catch (e) {} return null; }
 function defaults(type) {
   const b = { type };
-  for (const f of SCHEMA[type].fields) b[f[0]] = f[2];
+  for (const f of SCHEMA[type].fields) if (f[2] !== undefined) b[f[0]] = f[2];
   if (type === 'goto') b.via = [];
   for (const l of SCHEMA[type].lists || []) b[l] = [];
   return b;
@@ -480,6 +482,7 @@ function simulate() {
         let time = len < 0.5 ? 0 : len / spd;
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
         const nm = b.label || 'goto';
+        if (!(b.timeoutMs > 0)) out.warn.push(`${nm}: needs a timeout (the robot refuses the plan)`);
         for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push(`${nm}: a point is off the red half of the field`); break; }
         for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, pos.h), k)) out.warn.push(k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`);
         return { pos: { x: bx, y: by, h: num(b.headingDeg, pos.h) }, time };
@@ -505,6 +508,11 @@ function simulate() {
         return { pos: np, time };
       }
       case 'sequence': return run(b.blocks, pos, alt, out);
+      case 'path': {
+        if (!b.blocks.length) out.warn.push('a path has no gotos');
+        if (b.blocks.some(k => k.type !== 'goto')) out.warn.push('a path can only hold gotos');
+        return run(b.blocks, pos, alt, out);
+      }
     }
     return { pos, time: 0 };
   }
@@ -761,6 +769,8 @@ document.getElementById('toolKeep').onclick = () => setTool('keep');
 // ---------- block list ----------
 function addBlock(b) {
   const list = addList || plan.blocks;
+  const owner = ownerBlock(list);
+  if (owner && owner.type === 'path' && b.type !== 'goto') { flash('A path only holds gotos: click “main sequence” (or another list) first, or wrap the path in a parallel.'); return; }
   const at = selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
   list.splice(at, 0, b); selected = b; save(); renderAll();
 }
@@ -769,6 +779,7 @@ function findParent(list, b) {
   for (const x of list) for (const k of SCHEMA[x.type].lists || []) { const r = findParent(x[k], b); if (r) return r; }
   return null;
 }
+const pathTimeoutMs = b => b.blocks.reduce((t, k) => t + (k.type === 'goto' && k.timeoutMs > 0 ? k.timeoutMs : 0), 0);   // a path's limit is the sum of its gotos' timeouts
 function summary(b) {
   switch (b.type) {
     case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${b.headingDeg}°)${b.via && b.via.length ? ' via ' + b.via.length : ''}`;
@@ -779,6 +790,7 @@ function summary(b) {
     case 'flower': return b.position;
     case 'wait': return `${b.ms} ms`;
     case 'waitHiveUp': return b.timeoutMs ? `${b.timeoutMs} ms` : 'no timeout';
+    case 'path': { const g = b.blocks.filter(k => k.type === 'goto'), t = pathTimeoutMs(b); return `${g.length} leg(s), ${t / 1000} s` + (g.some(k => !(k.timeoutMs > 0)) ? ' ⚠ a leg has no timeout' : ''); }
     default: return '';
   }
 }
@@ -824,15 +836,21 @@ function listEl(list, name, isRoot) {
     wrap.appendChild(row);
     for (const k of SCHEMA[b.type].lists || []) {
       const sub = document.createElement('div'); sub.className = 'sub';
-      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if hive up' : k === 'ifTipped' ? 'if hive tipped' : 'children', false));
+      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if hive up' : k === 'ifTipped' ? 'if hive tipped' : b.type === 'path' ? 'legs (gotos only)' : 'children', false));
       wrap.appendChild(sub);
     }
   });
   return wrap;
 }
 // A block can't be dropped into its own children (that would lose it).
+function ownerBlock(list, root) {   // the block whose child list this is
+  for (const x of root || plan.blocks) for (const k of SCHEMA[x.type].lists || []) { if (x[k] === list) return x; const r = ownerBlock(list, x[k]); if (r) return r; }
+  return null;
+}
 function canDrop(b, targetList) {
   const inside = x => (SCHEMA[x.type].lists || []).some(k => x[k] === targetList || x[k].some(inside));
+  const owner = ownerBlock(targetList);
+  if (owner && owner.type === 'path' && b.type !== 'goto') return false;   // a path only holds gotos
   return !inside(b);
 }
 function dropBlock(targetList, index) {
@@ -880,9 +898,12 @@ function renderProps() {
     let inp;
     if (kind === 'select') { inp = document.createElement('select'); for (const o of opts) inp.add(new Option(o, o)); inp.value = selected[name]; }
     else if (kind === 'bool') { inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !!selected[name]; }
-    else { inp = document.createElement('input'); inp.type = kind === 'num' ? 'number' : 'text'; inp.step = 'any'; inp.value = selected[name]; }
+    else { inp = document.createElement('input'); inp.type = kind === 'num' ? 'number' : 'text'; inp.step = 'any'; inp.value = selected[name] === undefined ? '' : selected[name];
+      if (def === undefined) { inp.placeholder = 'required'; inp.style.borderColor = !(selected[name] > 0) ? '#c0392b' : ''; } }
     inp.oninput = inp.onchange = () => {
-      selected[name] = kind === 'bool' ? inp.checked : kind === 'num' ? (inp.value === '' ? 0 : parseFloat(inp.value)) : inp.value;
+      if (kind === 'num' && def === undefined && inp.value === '') delete selected[name];   // a required number with no default: empty = not set
+      else selected[name] = kind === 'bool' ? inp.checked : kind === 'num' ? (inp.value === '' ? 0 : parseFloat(inp.value)) : inp.value;
+      if (def === undefined) inp.style.borderColor = !(selected[name] > 0) ? '#c0392b' : '';
       if (['x', 'y', 'headingDeg'].includes(name) && selected.pointId) { unlink(selected); if (pointSel) pointSel.value = ''; }   // typed by hand: unlink
       save(); draw(); renderTree();
     };
