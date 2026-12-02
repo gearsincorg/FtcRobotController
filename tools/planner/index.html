@@ -41,6 +41,11 @@
   .tree .sub { margin-left: 14px; border-left: 2px solid var(--line); padding-left: 6px; }
   .tree .lh { font-size: 12px; color: var(--muted); cursor: pointer; padding: 1px 4px; border-radius: 4px; }
   .tree .lh.tgt { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .tree .blk[draggable=true] { cursor: grab; }
+  .tree .blk.dragging { opacity: .4; }
+  .tree .blk.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+  .tree .blk.drop-after { box-shadow: 0 3px 0 var(--accent); }
+  .tree .lh.drop { outline: 2px dashed var(--accent); }
   .small { padding: 0 6px; font-size: 12px; }
   .msg { font-size: 13px; margin: 2px 0; } .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
   .legend span { margin-right: 12px; font-size: 12px; color: var(--muted); } .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
@@ -80,6 +85,7 @@
     </div>
     <div class="card"><h2>Blocks</h2>
       <div class="row" id="addRow"></div>
+      <div class="hint">Drag a block by its row: onto the top/bottom half of another block to put it before/after, or onto a list heading (“children”, “if hive up”) to put it at the end of that list. ↑ ↓ also work.</div>
       <div class="tree" id="tree"></div>
     </div>
     <div class="card" id="propsCard"><h2>Selected block</h2><div id="props"><span class="hint">Select a block in the list or on the field.</span></div></div>
@@ -119,7 +125,7 @@ const HELP = {
   sequence: 'Run the child blocks one after another (useful inside parallel).',
 };
 
-let plan, selected = null, addList = null, tool = 'sel', drag = null, hits = [], keepDraft = null;
+let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag = null, hits = [], keepDraft = null;
 
 function newPlan() {
   return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] };
@@ -360,11 +366,32 @@ function listEl(list, name, isRoot) {
   head.className = 'lh' + ((addList || plan.blocks) === list ? ' tgt' : '');
   head.textContent = ((addList || plan.blocks) === list ? '▶ adding to: ' : '') + name;
   head.onclick = () => { addList = isRoot ? null : list; renderTree(); renderAdd(); };
+  // Drop on a heading: the block goes to the END of that list (the way into an empty list).
+  head.ondragover = e => { if (dragBlock && canDrop(dragBlock, list)) { e.preventDefault(); head.classList.add('drop'); } };
+  head.ondragleave = () => head.classList.remove('drop');
+  head.ondrop = e => { e.preventDefault(); head.classList.remove('drop'); dropBlock(list, list.length); };
   wrap.appendChild(head);
   list.forEach((b, i) => {
     const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '');
     row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
     row.onclick = e => { if (e.target.tagName !== 'BUTTON') { selected = b; renderAll(); } };
+    // Drag a row onto the top half of another row (goes before it) or the bottom half (after it).
+    row.draggable = true;
+    row.ondragstart = e => { dragBlock = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.type); row.classList.add('dragging'); e.stopPropagation(); };
+    row.ondragend = () => { dragBlock = null; renderTree(); };
+    row.ondragover = e => {
+      if (!dragBlock || dragBlock === b || !canDrop(dragBlock, list)) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+      row.classList.toggle('drop-after', after); row.classList.toggle('drop-before', !after);
+    };
+    row.ondragleave = () => row.classList.remove('drop-before', 'drop-after');
+    row.ondrop = e => {
+      if (!dragBlock || dragBlock === b || !canDrop(dragBlock, list)) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+      dropBlock(list, list.indexOf(b) + (after ? 1 : 0));
+    };
     for (const [txt, fn] of [['↑', () => move(list, i, -1)], ['↓', () => move(list, i, 1)], ['✕', () => { list.splice(i, 1); if (selected === b) selected = null; if (addList && !findParent(plan.blocks, addList[0] || {}) && addList.length === 0) { /* keep */ } save(); renderAll(); }]]) {
       const btn = document.createElement('button'); btn.className = 'small'; btn.textContent = txt; btn.onclick = fn; row.appendChild(btn);
     }
@@ -376,6 +403,20 @@ function listEl(list, name, isRoot) {
     }
   });
   return wrap;
+}
+// A block can't be dropped into its own children (that would lose it).
+function canDrop(b, targetList) {
+  const inside = x => (SCHEMA[x.type].lists || []).some(k => x[k] === targetList || x[k].some(inside));
+  return !inside(b);
+}
+function dropBlock(targetList, index) {
+  const b = dragBlock; dragBlock = null;
+  if (!b || !canDrop(b, targetList)) { renderTree(); return; }
+  const from = findParent(plan.blocks, b), i = from.indexOf(b);
+  from.splice(i, 1);
+  if (from === targetList && i < index) index--;   // the list got shorter before the slot
+  targetList.splice(index, 0, b);
+  selected = b; save(); renderAll();
 }
 function move(list, i, d) {
   const j = i + d; if (j < 0 || j >= list.length) return;
