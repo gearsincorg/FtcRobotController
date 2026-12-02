@@ -178,7 +178,6 @@ function markClean() { savedSnapshot = canon(plan); updateDirty(); }
 function updateDirty() {
   const d = isDirty(), el = document.getElementById('dirtyMark');
   if (el) el.style.visibility = d ? 'visible' : 'hidden';   // always takes its space, so the header never resizes
-  document.title = (d ? '● ' : '') + 'G-FORCE Path AI';
   if (typeof updateDeleteButton === 'function') updateDeleteButton();   // follows the plan's name
 }
 function confirmDiscard() {   // true if it is OK to replace the current plan
