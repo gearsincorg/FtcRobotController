@@ -25,10 +25,16 @@
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0; }
   main { display: grid; grid-template-columns: minmax(280px, 400px) minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } .mapcol { position: static; } #mapPane { height: 70vh; } }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  canvas { width: 100%; height: auto; aspect-ratio: 1 / 2; background: var(--field); border: 1px solid var(--line); border-radius: 8px; touch-action: none; display: block; }
+  canvas { background: var(--field); touch-action: none; display: block; }
+  /* the map is its own pane: it stays in view while the right-hand column scrolls, and zooms / scrolls on its own */
+  main > section { min-width: 0; }   /* a wide zoomed canvas must scroll inside its pane, not stretch the grid column */
+  .mapcol { position: sticky; top: 8px; }
+  #mapPane { overflow: auto; scrollbar-gutter: stable; height: calc(100vh - 270px); min-height: 320px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); overscroll-behavior: contain; }
+  #mapPane.panning, #mapPane.panning * { cursor: grabbing !important; }
+  #zoomPct { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
   button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
   button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -73,8 +79,16 @@
   </span>
 </header>
 <main>
-  <section>
-    <canvas id="cv" width="360" height="720"></canvas>
+  <section class="mapcol">
+    <div class="row">
+      <button id="zoomOut" title="Zoom out (or scroll the mouse wheel down over the map)">−</button>
+      <span id="zoomPct">100%</span>
+      <button id="zoomIn" title="Zoom in (or scroll the mouse wheel up over the map)">+</button>
+      <button id="zoomFit" title="Show the whole field">Fit</button>
+      <button id="zoom100" title="Fill the pane's width (the field is twice as tall, so scroll down)">Width</button>
+      <span class="hint">wheel = zoom at the cursor · middle-button drag or scrollbars = move around</span>
+    </div>
+    <div id="mapPane"><canvas id="cv" width="360" height="720"></canvas></div>
     <div class="row">
       <button id="toolSel" class="on">Select / drag</button>
       <button id="toolGoto">Add Goto</button>
@@ -520,7 +534,56 @@ function simulate() {
 
 // ---------- drawing ----------
 const cv = document.getElementById('cv'), cx = cv.getContext('2d');
-const S = cv.width / FIELD_W, px = x => x * S, py = y => (FIELD - y) * S;
+let S = cv.width / FIELD_W;
+const px = x => x * S, py = y => (FIELD - y) * S;
+
+// ---------- zoom and pan (the map pane) ----------
+// zoom 1 = the field as wide as the pane; the field is twice as tall as wide, so "Fit" is less than that.
+// The canvas is resized to the zoomed size (S = canvas px per field inch), so lines, dots and text keep their
+// on-screen size.  Hit tests go through the canvas's on-screen rectangle, so they follow the zoom.
+const pane = document.getElementById('mapPane');
+const ZOOM_MIN = 0.2, ZOOM_MAX = 6;
+let zoom = 0;
+const paneW = () => Math.max(120, pane.clientWidth);
+const fitZoom = () => Math.min(1, Math.max(0.05, (pane.clientHeight - 2) / (2 * paneW())));
+function applyZoom(anchor) {   // anchor {fx, fy, ox, oy}: the field fraction that must stay at pane offset (ox, oy)
+  zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom || fitZoom()));
+  const w = Math.round(paneW() * zoom);
+  cv.style.width = w + 'px'; cv.style.height = (2 * w) + 'px';
+  cv.width = w; cv.height = 2 * w; S = w / FIELD_W;
+  if (anchor) { pane.scrollLeft = anchor.fx * w - anchor.ox; pane.scrollTop = anchor.fy * 2 * w - anchor.oy; }
+  document.getElementById('zoomPct').textContent = Math.round(zoom / fitZoom() * 100) + '%';
+  if (typeof plan !== 'undefined' && plan) draw();
+}
+function zoomBy(factor, clientX, clientY) {   // zoom around a screen point (default: the middle of the pane)
+  const r = cv.getBoundingClientRect(), pr = pane.getBoundingClientRect();
+  const x = clientX === undefined ? pr.left + pr.width / 2 : clientX, y = clientY === undefined ? pr.top + pr.height / 2 : clientY;
+  const anchor = { fx: (x - r.left) / r.width, fy: (y - r.top) / r.height, ox: x - pr.left - pane.clientLeft, oy: y - pr.top - pane.clientTop };
+  zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * factor));
+  applyZoom(anchor);
+}
+let zoomPending = null;
+pane.addEventListener('wheel', e => {   // wheel = zoom at the cursor (the pane scrolls with its scrollbars or a middle-button drag)
+  e.preventDefault();
+  const f = Math.exp(-Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) / 120 * 0.18);
+  if (zoomPending) cancelAnimationFrame(zoomPending.raf);
+  zoomPending = { f: (zoomPending ? zoomPending.f : 1) * f, x: e.clientX, y: e.clientY };
+  zoomPending.raf = requestAnimationFrame(() => { const z = zoomPending; zoomPending = null; zoomBy(z.f, z.x, z.y); });
+}, { passive: false });
+document.getElementById('zoomIn').onclick = () => zoomBy(1.25);
+document.getElementById('zoomOut').onclick = () => zoomBy(1 / 1.25);
+document.getElementById('zoomFit').onclick = () => { zoom = fitZoom(); applyZoom(); zoom = fitZoom(); applyZoom(); pane.scrollLeft = pane.scrollTop = 0; };   // twice: a scrollbar going away changes the pane's height
+document.getElementById('zoom100').onclick = () => { zoom = 1; applyZoom(); pane.scrollLeft = 0; };
+let panning = null;
+pane.addEventListener('pointerdown', e => {   // middle button drags the map
+  if (e.button !== 1) return;
+  e.preventDefault(); panning = { x: e.clientX, y: e.clientY, l: pane.scrollLeft, t: pane.scrollTop };
+  pane.classList.add('panning'); pane.setPointerCapture(e.pointerId);
+});
+pane.addEventListener('pointermove', e => { if (panning) { pane.scrollLeft = panning.l - (e.clientX - panning.x); pane.scrollTop = panning.t - (e.clientY - panning.y); } });
+const endPan = () => { panning = null; pane.classList.remove('panning'); };
+pane.addEventListener('pointerup', endPan); pane.addEventListener('pointercancel', endPan);
+pane.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // no browser auto-scroll circle
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ALT_COLORS = ['--main', '--alt1', '--alt2'];
 
@@ -659,6 +722,7 @@ function fieldPt(e) {
 }
 const snap = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
   const p = fieldPt(e);
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
   if (tool === 'point') { addNamedPoint(snap(p.x), snap(p.y), 0); setTool('sel'); return; }
@@ -1145,7 +1209,9 @@ loadPoints(); applyPoints();
 savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
 setTool('sel'); renderAll();
 restoreProject();
-window.addEventListener('resize', draw);
+window.addEventListener('resize', () => applyZoom());
+zoom = 0; applyZoom();
+window.addEventListener('load', () => { zoom = 0; applyZoom(); });   // fit again once the layout has settled
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
 </script>
 </body>
