@@ -37,7 +37,7 @@
         ] }
       ]
     },
-    { "type": "parallel", "blocks": [ { "type": "shoot" } ] },
+    { "type": "parallel", "blocks": [ { "type": "jiggle", "ms": 1000 }, { "type": "shoot" } ] },
     { "type": "prune", "power": 0.4, "ms": 250 },
     { "type": "shoot", "minShootTimeMs": 2000 },
     { "type": "parallel", "blocks": [
