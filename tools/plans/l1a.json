@@ -13,7 +13,7 @@
   "blocks": [
     {
       "type": "goto",
-      "label": "start farFlower",
+      "label": "",
       "point": "Loading shoot",
       "pointId": "p11",
       "x": 58,
