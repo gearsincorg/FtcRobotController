@@ -51,25 +51,24 @@
       "timeoutMs": 3000
     },
     {
-      "type": "parallel",
-      "blocks": [
-        {
-          "type": "jiggle",
-          "ms": 1000
-        },
-        {
-          "type": "shoot"
-        }
-      ]
+      "type": "collect",
+      "timeoutMs": 2000,
+      "jiggleMs": 1000
     },
     {
-      "type": "prune",
-      "power": 0.4,
-      "ms": 250
+      "type": "goto",
+      "label": "goto",
+      "x": 48,
+      "y": 124,
+      "headingDeg": 90,
+      "maxSpeed": 0,
+      "via": [],
+      "pointId": "p19",
+      "point": "Top flower Shot"
     },
     {
       "type": "shoot",
-      "minShootTimeMs": 2000
+      "minShootTimeMs": 1500
     },
     {
       "type": "parallel",
