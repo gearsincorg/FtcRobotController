@@ -149,7 +149,7 @@
 <script>
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
-const FIELD = 144, FIELD_W = 72, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 2.5;
+const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 2.5;
 const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AUDIENCE / FAR in ShooterSubsystem
 
 // Block types: [field, kind, default, options]
@@ -560,9 +560,12 @@ const fitZoom = () => Math.min(1, Math.max(0.05, (pane.clientHeight - 2) / (2 * 
 function applyZoom(anchor) {   // anchor {fx, fy, ox, oy}: the field fraction that must stay at pane offset (ox, oy)
   zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom || fitZoom()));
   const w = Math.round(paneW() * zoom);
-  cv.style.width = w + 'px'; cv.style.height = (2 * w) + 'px';
-  cv.width = w; cv.height = 2 * w; S = w / FIELD_W;
-  if (anchor) { pane.scrollLeft = anchor.fx * w - anchor.ox; pane.scrollTop = anchor.fy * 2 * w - anchor.oy; }
+  cv.style.height = (2 * w) + 'px';
+  // the canvas runs MARGIN_W inches past the centre line, so a via dragged over there stays visible
+  const cw = Math.round(w * (FIELD_W + MARGIN_W) / FIELD_W);
+  cv.style.width = cw + 'px';
+  cv.width = cw; cv.height = 2 * w; S = w / FIELD_W;
+  if (anchor) { pane.scrollLeft = anchor.fx * cw - anchor.ox; pane.scrollTop = anchor.fy * 2 * w - anchor.oy; }
   document.getElementById('zoomPct').textContent = Math.round(zoom / fitZoom() * 100) + '%';
   if (typeof plan !== 'undefined' && plan) draw();
 }
@@ -668,6 +671,7 @@ function drawArtifacts() {
   cx.restore();
 }
 
+let labelHits = [];   // named-point name boxes (canvas px), drawn last so they're on top
 function draw() {
   cx.clearRect(0, 0, cv.width, cv.height);
   cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--muted'); cx.font = '12px system-ui';
@@ -679,6 +683,7 @@ function draw() {
     cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke();
     if (v) cx.fillText(v, 2, py(v) - 2);
   }
+  cx.fillStyle = 'rgba(128,128,128,.18)'; cx.fillRect(px(FIELD_W), 0, cv.width - px(FIELD_W), cv.height);   // past the centre line: off the red half
   drawArtifacts();
   for (const g of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(g.x), py(g.y), 6, 0, 7); cx.fill(); cx.fillStyle = css('--muted'); cx.fillText('goal', px(g.x) + 8, py(g.y) + 4); }
   const rects = plan.keepOut.map(k => ({ ...k }));
@@ -689,14 +694,14 @@ function draw() {
     cx.fillRect(px(x1), py(y2), px(x2 - x1), px(y2 - y1)); cx.strokeRect(px(x1), py(y2), px(x2 - x1), px(y2 - y1));
     cx.fillStyle = css('--keepline'); cx.fillText(k.label || 'partner', px(x1) + 4, py(y2) + 14);
   }
-  hits = [];
+  hits = []; labelHits = [];
   const sim = simulate();
   for (const s of sim.segs) {
     cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : 2.5;
     cx.beginPath(); s.pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke();
     const b = s.b, col = css(ALT_COLORS[s.alt]);
     drawRobot(b.x, b.y, num(b.headingDeg, 0), col, b === selected ? 2 : 1);   // where the robot ends up
-    (b.via || []).forEach((v, i) => { square(v.x, v.y, col); hits.push({ kind: 'via', b, i, x: v.x, y: v.y }); });
+    (b.via || []).forEach((v, i) => { square(v.x, v.y, col, b === selected); hits.push({ kind: 'via', b, i, x: v.x, y: v.y }); });
     dot(b.x, b.y, col, b === selected); hits.push({ kind: 'end', b, x: b.x, y: b.y });
     const hr = num(b.headingDeg, 0) * Math.PI / 180, hx = b.x + 9 * Math.cos(hr), hy = b.y + 9 * Math.sin(hr);
     cx.strokeStyle = col; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(b.x), py(b.y)); cx.lineTo(px(hx), py(hy)); cx.stroke();
@@ -716,6 +721,7 @@ function draw() {
     cx.beginPath(); cx.moveTo(px(p.x), py(p.y) - 6); cx.lineTo(px(p.x) + 6, py(p.y)); cx.lineTo(px(p.x), py(p.y) + 6); cx.lineTo(px(p.x) - 6, py(p.y)); cx.closePath(); cx.stroke();
     cx.beginPath(); cx.moveTo(px(p.x), py(p.y)); cx.lineTo(px(p.x + 6 * Math.cos(r)), py(p.y + 6 * Math.sin(r))); cx.stroke();
     cx.fillText(p.name, px(p.x) + 8, py(p.y) - 7);
+    labelHits.push({ p, x1: px(p.x) + 6, x2: px(p.x) + 10 + cx.measureText(p.name).width, y1: py(p.y) - 20, y2: py(p.y) - 4 });   // canvas px: grab a point by its name
     hits.push({ kind: 'point', p, x: p.x, y: p.y });
   }
   if (snapHint) { cx.strokeStyle = '#a855f7'; cx.lineWidth = 2; cx.beginPath(); cx.arc(px(snapHint.x), py(snapHint.y), px(SNAP_R), 0, 7); cx.stroke(); }
@@ -723,7 +729,11 @@ function draw() {
   renderChecks(sim);
 }
 function dot(x, y, c, big) { cx.fillStyle = c; cx.beginPath(); cx.arc(px(x), py(y), big ? 8 : 6, 0, 7); cx.fill(); }
-function square(x, y, c) { cx.fillStyle = c; cx.fillRect(px(x) - 4, py(y) - 4, 8, 8); }
+function square(x, y, c, big) {
+  const h = big ? 7 : 4;
+  cx.fillStyle = c; cx.fillRect(px(x) - h, py(y) - h, 2 * h, 2 * h);
+  if (big) { cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.strokeRect(px(x) - h, py(y) - h, 2 * h, 2 * h); }   // selected path: bigger, outlined
+}
 
 function renderChecks(sim) {
   const el = document.getElementById('checks'), warns = [...new Set(sim.warn)];
@@ -748,7 +758,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 // ---------- pointer ----------
 function fieldPt(e) {
   const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / r.width * FIELD_W, y: FIELD - (e.clientY - r.top) / r.height * FIELD };
+  return { x: (e.clientX - r.left) / r.width * (FIELD_W + MARGIN_W), y: FIELD - (e.clientY - r.top) / r.height * FIELD };
 }
 const snap = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
@@ -766,7 +776,12 @@ cv.addEventListener('pointerdown', e => {
     }
     addBlock(b); setTool('sel'); return;
   }
-  let best = null, bd = 1e9; const tol = 9 * FIELD_W / cv.getBoundingClientRect().width * 1.6;
+  {   // a named point's NAME wins over anything under it, so a point under a path end can still be grabbed
+    const r = cv.getBoundingClientRect(), cxp = (e.clientX - r.left) * cv.width / r.width, cyp = (e.clientY - r.top) * cv.height / r.height;
+    const lh = labelHits.find(l => cxp >= l.x1 && cxp <= l.x2 && cyp >= l.y1 && cyp <= l.y2);
+    if (lh) { drag = { kind: 'point', p: lh.p, x: lh.p.x, y: lh.p.y, off: { x: p.x - lh.p.x, y: p.y - lh.p.y } }; cv.setPointerCapture(e.pointerId); return; }
+  }
+  let best = null, bd = 1e9; const tol = 9 * (FIELD_W + MARGIN_W) / cv.getBoundingClientRect().width * 1.6;
   for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
   if (best) { drag = best; if (best.b) selected = best.b; cv.setPointerCapture(e.pointerId); renderAll(); }
   else {
@@ -790,10 +805,25 @@ cv.addEventListener('pointermove', e => {
   else if (h.kind === 'head') { b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5; unlink(b); }
   else if (h.kind === 'start') place(plan.startPose);
   else if (h.kind === 'starthead') { plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5; unlink(plan.startPose); }
-  else if (h.kind === 'point') { h.p.x = snap(p.x); h.p.y = snap(p.y); pointsChanged(); renderPoints(true); return; }
-  draw(); renderProps(); renderStart();
+  else if (h.kind === 'point') { const o = h.off || { x: 0, y: 0 }; h.p.x = snap(p.x - o.x); h.p.y = snap(p.y - o.y); pointsChanged(); renderPoints(true); dragTip(e, h); return; }
+  draw(); renderProps(); renderStart(); dragTip(e, h);
 });
+// tooltip-like box next to the cursor while a point is dragged: its x, y (or the heading for a heading handle)
+const tipEl = document.createElement('div');
+tipEl.style.cssText = 'position:fixed;display:none;pointer-events:none;z-index:50;padding:2px 6px;border-radius:4px;font:12px ui-monospace,monospace;background:#111;color:#fff;opacity:.9';
+document.body.appendChild(tipEl);
+function dragTip(e, h) {
+  let t;
+  if (h.kind === 'head') t = `heading ${h.b.headingDeg}°`;
+  else if (h.kind === 'starthead') t = `heading ${plan.startPose.headingDeg}°`;
+  else {
+    const o = h.kind === 'via' ? h.b.via[h.i] : h.kind === 'end' ? h.b : h.kind === 'start' ? plan.startPose : h.p;
+    t = `${o.x.toFixed(2)}, ${o.y.toFixed(2)}`;
+  }
+  tipEl.textContent = t; tipEl.style.left = (e.clientX + 14) + 'px'; tipEl.style.top = (e.clientY + 14) + 'px'; tipEl.style.display = 'block';
+}
 cv.addEventListener('pointerup', () => {
+  tipEl.style.display = 'none';
   if (keepDraft) {
     if (Math.abs(keepDraft.x1 - keepDraft.x2) > 2 && Math.abs(keepDraft.y1 - keepDraft.y2) > 2) plan.keepOut.push(keepDraft);
     keepDraft = null; setTool('sel'); renderAll(); return;
@@ -815,7 +845,7 @@ function addVia(b, pt) {
   return true;
 }
 function viaAt(p) {   // the via handle under field position p, or null
-  const tol = 9 * FIELD_W / cv.getBoundingClientRect().width * 1.6;
+  const tol = 9 * (FIELD_W + MARGIN_W) / cv.getBoundingClientRect().width * 1.6;
   return hits.find(h => h.kind === 'via' && Math.hypot(h.x - p.x, h.y - p.y) < tol) || null;
 }
 function removeVia(h) { h.b.via.splice(h.i, 1); selected = h.b; save(); renderAll(); }
