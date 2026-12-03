@@ -50,7 +50,7 @@
     },
     {
       "type": "collect",
-      "timeoutMs": 2000
+      "timeoutMs": 1500
     },
     {
       "type": "goto",
@@ -137,7 +137,7 @@
                   "label": "",
                   "x": 32,
                   "y": 110,
-                  "maxSpeed": 55,
+                  "maxSpeed": 60,
                   "timeoutMs": 1000,
                   "pointId": "p7",
                   "point": "Flower lane",
@@ -275,8 +275,9 @@
       ]
     },
     {
-      "type": "jiggle",
-      "ms": 1000
+      "type": "collect",
+      "timeoutMs": 1000,
+      "jiggleMs": 1000
     },
     {
       "type": "parallel",
