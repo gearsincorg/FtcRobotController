@@ -12,7 +12,6 @@ import com.seattlesolvers.solverslib.command.CommandBase;
 import com.seattlesolvers.solverslib.pedroCommand.FollowPathCommand;
 
 import org.firstinspires.ftc.teamcode.BiobuzzRobot;
-import org.firstinspires.ftc.teamcode.paths.NamedFollowPathCommand;
 
 import java.util.ArrayList;
 import java.util.List;

@@ -196,7 +196,7 @@ public class BiobuzzRobot {
     private String   pathName  = null;
     private String[] lineNames = new String[0];
 
-    /** Called by NamedFollowPathCommand when a generated path starts. */
+    /** Called by NamedFollowPathCommand when a path starts. */
     public void setCurrentPath(String name, String[] lines) {
         pathName  = name;
         lineNames = lines;
@@ -204,7 +204,7 @@ public class BiobuzzRobot {
 
     /**
      * The path being followed (or the last one, while holding its end), and the line within it:
-     * e.g. "G1A_NT_2 > point2 (2/2)".  "none" before the first path.
+     * e.g. "plan > Left flower (1/1)".  "none" before the first path.
      */
     public String pathStatus() {
         if (pathName == null) return "none";
@@ -364,30 +364,5 @@ public class BiobuzzRobot {
         return new SequentialCommandGroup(
                 aimAtGoalCommand().withTimeout(aimTimeoutMs()),
                 intake.shootTransferOnlyCommand().withTimeout(VOLLEY_MAX_MS));
-    }
-
-    /**
-     * Auto step mode:with step mode on (auto setup menu), wait here until gamepad 1 Cross is pressed;
-     * with it off, finish at once.  Cross must be released and pressed again, so holding it doesn't
-     * skip several pauses.  Pedro holds the robot at the end of the last path while paused.
-     */
-    public Command stepCommand(String label) {
-        boolean[] released = { false };
-        return new FunctionalCommand(
-                () -> released[0] = false,
-                () -> {
-                    if (config.stepMode) {
-                        opMode.telemetry.addLine("PAUSED " + label + ": press Cross to continue");
-                    }
-                },
-                interrupted -> {},
-                () -> {
-                    if (!config.stepMode) return true;
-                    if (!opMode.gamepad1.cross) {
-                        released[0] = true;
-                        return false;
-                    }
-                    return released[0];
-                });
     }
 }

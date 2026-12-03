@@ -4,7 +4,6 @@ import android.content.Context;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 
-import org.firstinspires.ftc.teamcode.paths.AutoRoutine;
 import org.firstinspires.ftc.teamcode.plan.AutoPlan;
 import org.firstinspires.ftc.teamcode.subsystems.VisionSubsystem;
 
@@ -30,18 +29,14 @@ public class AutoConfig {
     // Settings
     public boolean       red      = true;
     public int           delaySec = 0;
-    public AutoRoutine   routine  = AutoRoutine.values()[0];
-    // true: run the family's turret paths.  false: run its _NT (no turret, robot-only goal pointing) paths.
+    // Whether the turret hardware is in use.  Kept for code that must cope with failed hardware (it no longer
+    // selects anything: the old _NT path families are gone).
     public boolean       useTurret = true;
     // Camera manual exposure (ms) and gain for auto, 1..50 (used when MANUAL_EXPOSURE is on).
     public int           cameraExposure = clamp(VisionSubsystem.EXPOSURE_MS, MIN_CAMERA, MAX_CAMERA);
     public int           cameraGain     = clamp(VisionSubsystem.GAIN, MIN_CAMERA, MAX_CAMERA);
-    // Step mode (testing only): pause after each path until gamepad 1 Cross is pressed.
-    // DISABLED: no menu item turns it on, so it is always off.  To bring it back, add a menu item that toggles it.
-    // Never saved, so it is off every time the opmode starts and can't be left on for a match.
-    public boolean       stepMode = false;
     // A plan from /sdcard/FIRST/auto_plans/ (made with tools/planner, pushed with tools/plan_push.py).
-    // null: run `routine` instead.  `plan` is the loaded and checked plan, null if it failed (planError says why).
+    // null: NO PLAN (auto does nothing).  `plan` is the loaded and checked plan, null if it failed (planError says why).
     public String        planName = null;
     public AutoPlan      plan = null;
     public String        planError = null;
@@ -64,7 +59,7 @@ public class AutoConfig {
         refreshPlans();
     }
 
-    /** True when the menu has a plan selected (the plan, not `routine`, runs at START). */
+    /** True when the menu has a plan selected (it runs at START). */
     public boolean usingPlan() { return planName != null; }
 
     /** Re-read the plan folder (a plan may have been pushed since) and load the selected plan. */
@@ -84,19 +79,12 @@ public class AutoConfig {
         }
     }
 
-    /** The Path menu entries: every generated routine, then every plan on the hub. */
+    /** The Path menu entries: NO PLAN, then every plan on the hub. */
     private void changePath(int dir) {
         refreshPlans();
-        int routines = AutoRoutine.values().length;
-        int current = planName == null ? routine.ordinal()
-                                       : routines + Math.max(0, planNames.indexOf(planName));
-        int next = wrap(current + dir, routines + planNames.size());
-        if (next < routines) {
-            routine = AutoRoutine.values()[next];
-            planName = null;
-        } else {
-            planName = planNames.get(next - routines);
-        }
+        int current = planName == null ? 0 : 1 + Math.max(0, planNames.indexOf(planName));
+        int next = wrap(current + dir, 1 + planNames.size());
+        planName = next == 0 ? null : planNames.get(next - 1);
         refreshPlans();
     }
 
@@ -129,7 +117,7 @@ public class AutoConfig {
         opMode.telemetry.addLine("AUTO SETUP  (D-pad: up/down = item, left/right = change)");
         line(0, "Alliance",    red ? "RED" : "BLUE");
         line(1, "Start delay", delaySec + " s");
-        line(2, "Path",        planName != null ? "PLAN " + planName : routine.label);
+        line(2, "Path",        planName != null ? "PLAN " + planName : "NO PLAN");
         line(3, "Use turret",  useTurret ? "TRUE" : "FALSE");
         line(4, "Camera exposure", cameraExposure + " ms");
         line(5, "Camera gain",     Integer.toString(cameraGain));
@@ -141,9 +129,8 @@ public class AutoConfig {
                         plan.startPose.x(), plan.startPose.y(), Math.toDegrees(plan.startPose.heading()), plan.pointsInfo));
                 for (String w : plan.warnings) opMode.telemetry.addLine("   WARNING: " + w);
             }
-        } else if (!routine.hasVersion(useTurret)) {
-            opMode.telemetry.addLine("   (no " + (useTurret ? "turret" : "no-turret") + " version of this path: running the "
-                    + (useTurret ? "no-turret" : "turret") + " one)");
+        } else {
+            opMode.telemetry.addLine("   NO PLAN: auto will do nothing (pick one with D-pad left/right)");
         }
     }
 
@@ -157,7 +144,6 @@ public class AutoConfig {
             Properties p = new Properties();
             p.setProperty("red", Boolean.toString(red));
             p.setProperty("delaySec", Integer.toString(delaySec));
-            p.setProperty("routine", routine.name());
             if (planName != null) p.setProperty("plan", planName);
             p.setProperty("useTurret", Boolean.toString(useTurret));
             p.setProperty("cameraExposure", Integer.toString(cameraExposure));
@@ -180,7 +166,6 @@ public class AutoConfig {
                                     : !Boolean.parseBoolean(p.getProperty("noTurret", "false"));
             cameraExposure = clamp(parseInt(p.getProperty("cameraExposure"), cameraExposure), MIN_CAMERA, MAX_CAMERA);
             cameraGain     = clamp(parseInt(p.getProperty("cameraGain"), cameraGain), MIN_CAMERA, MAX_CAMERA);
-            routine  = parseEnum(AutoRoutine.class, p.getProperty("routine"), AutoRoutine.values()[0]);
             planName = p.getProperty("plan");
         } catch (Exception e) {
             // No file yet (or unreadable): keep the defaults.
@@ -189,10 +174,6 @@ public class AutoConfig {
 
     private static int parseInt(String s, int fallback) {
         try { return Integer.parseInt(s.trim()); } catch (Exception e) { return fallback; }
-    }
-
-    private static <E extends Enum<E>> E parseEnum(Class<E> type, String s, E fallback) {
-        try { return Enum.valueOf(type, s.trim()); } catch (Exception e) { return fallback; }
     }
 
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
