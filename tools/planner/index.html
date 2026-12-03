@@ -93,6 +93,11 @@
       <span class="hint">wheel = zoom at the cursor · middle-button drag or scrollbars = move around</span>
     </div>
     <div id="mapPane"><canvas id="cv" width="360" height="720"></canvas></div>
+    <div class="row" id="animBar">
+      <button id="animPlay" title="Animate the robot along the plan (expected times; the hive-up branch). Stop takes it off the map.">▶ Play</button>
+      <input type="range" id="animSlider" min="0" max="1000" value="0" style="flex:1;min-width:80px" title="Scrub through the plan">
+      <span id="animTime" class="hint" style="min-width:90px;text-align:right">0.0 / 0.0 s</span>
+    </div>
     <div class="row">
       <button id="toolSel" class="on">Select / drag</button>
       <button id="toolGoto">Add Goto</button>
@@ -188,7 +193,7 @@ let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag 
 function newPlan() {
   return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] };
 }
-function save() { try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} updateDirty(); }   // the browser's working copy; the FILE is only written by Save
+function save() { if (typeof animStop === 'function') animStop(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} updateDirty(); }   // the browser's working copy; the FILE is only written by Save
 
 // ---------- unsaved-change tracking ----------
 // savedSnapshot = the plan as it is in its file (taken when it is saved, opened or new).  null = a working copy
@@ -497,22 +502,23 @@ function drawRobot(x, y, hDeg, col, w) {
 
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
 function simulate() {
-  const out = { segs: [], warn: [], time: 0, worst: 0 };
+  const out = { segs: [], warn: [], time: 0, worst: 0, moves: [], start: null };
   const start = { x: plan.startPose.x, y: plan.startPose.y, h: num(plan.startPose.headingDeg, 0) };
   if (typeof plan.startPose.headingDeg !== 'number') out.warn.push({ text: 'the start pose has no heading (type one in the Start pose box; the robot refuses the plan)' });
-  const total = run(plan.blocks, start, 0, out);
+  out.start = start;
+  const total = run(plan.blocks, start, 0, out, 0);
   out.time = total.time; out.worst = total.worst;
   return out;
 
-  function run(list, pos, alt, out) {
+  function run(list, pos, alt, out, at) {   // `at`: seconds from the start of the plan when this list begins
     let t = 0, w = 0;
     for (const b of list) {
-      const r = one(b, pos, alt, out);
+      const r = one(b, pos, alt, out, at + t);
       t += r.time; w += r.worst ?? r.time; pos = r.pos;   // only a goto has a worst case above its expected time
     }
     return { pos, time: t, worst: w };
   }
-  function one(b, pos, alt, out) {
+  function one(b, pos, alt, out, at) {
     switch (b.type) {
       case 'goto': {
         const bx = num(b.x, pos.x), by = num(b.y, pos.y);
@@ -522,6 +528,7 @@ function simulate() {
         let time = len < 0.5 ? 0 : len / spd;
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
         const nm = b.label || 'goto';
+        if (alt !== 2) out.moves.push({ t0: at, dur: time, pts, h0: pos.h, h1: num(b.headingDeg, 0) });   // the animation follows the hive-up branch
         if (typeof b.headingDeg !== 'number') out.warn.push({ text: `${nm}: has no heading (the robot refuses the plan)`, b });
         if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
         for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push({ text: `${nm}: a point is off the red half of the field`, b }); break; }
@@ -536,23 +543,23 @@ function simulate() {
       case 'waitHiveUp': return { pos, time: (b.timeoutMs || 0) / 1000 };
       case 'flower': return { pos, time: 0.2 };
       case 'checkHive': {
-        const a = run(b.ifUp, pos, 1, out), c = run(b.ifTipped, pos, 2, out);
+        const a = run(b.ifUp, pos, 1, out, at), c = run(b.ifTipped, pos, 2, out, at);
         return { pos: a.pos, time: Math.max(a.time, c.time), worst: Math.max(a.worst, c.worst) };
       }
       case 'parallel': {
         let time = 0, worst = 0, np = pos, moved = false;
         for (const k of b.blocks) {
-          const r = one(k, pos, alt, out);
+          const r = one(k, pos, alt, out, at);
           time = Math.max(time, r.time); worst = Math.max(worst, r.worst ?? r.time);
           if (!moved && (r.pos.x !== pos.x || r.pos.y !== pos.y)) { np = r.pos; moved = true; }
         }
         return { pos: np, time, worst };
       }
-      case 'sequence': return run(b.blocks, pos, alt, out);
+      case 'sequence': return run(b.blocks, pos, alt, out, at);
       case 'path': {
         if (!b.blocks.length) out.warn.push({ text: 'a path has no gotos', b });
         if (b.blocks.some(k => k.type !== 'goto')) out.warn.push({ text: 'a path can only hold gotos', b });
-        return run(b.blocks, pos, alt, out);
+        return run(b.blocks, pos, alt, out, at);
       }
     }
     return { pos, time: 0 };
@@ -725,7 +732,8 @@ function draw() {
     cx.fillStyle = css('--keepline'); cx.fillText(k.label || 'partner', px(x1) + 4, py(y2) + 14);
   }
   hits = []; labelHits = [];
-  const sim = simulate();
+  const sim = anim.playing && lastSim ? lastSim : simulate();   // while playing, the plan can't change: don't redo the checks every frame
+  lastSim = sim;
   for (const s of sim.segs) {
     cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : 2.5;
     cx.beginPath(); s.pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke();
@@ -743,6 +751,11 @@ function draw() {
   cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(sp.x), py(sp.y)); cx.lineTo(px(sp.x + 10 * Math.cos(sr)), py(sp.y + 10 * Math.sin(sr))); cx.stroke();
   cx.fillText('start', px(sp.x) + 9, py(sp.y) + 4);
   hits.push({ kind: 'start', x: sp.x, y: sp.y }, { kind: 'starthead', x: sp.x + 10 * Math.cos(sr), y: sp.y + 10 * Math.sin(sr) });
+  if (anim.show) {   // the animated robot, on top of the plan
+    const q = animPose(sim, anim.t), c = css('--accent');
+    drawRobot(q.x, q.y, q.h, c, 3);
+    cx.fillStyle = c; cx.beginPath(); cx.arc(px(q.x), py(q.y), 5, 0, 7); cx.fill();
+  }
   // named points last, so a block's own handle wins when they sit on the same spot
   cx.save(); cx.font = '10px system-ui';
   for (const p of POINTS) {
@@ -756,8 +769,52 @@ function draw() {
   if (snapHint) { cx.strokeStyle = '#a855f7'; cx.lineWidth = 2; cx.beginPath(); cx.arc(px(snapHint.x), py(snapHint.y), px(SNAP_R), 0, 7); cx.stroke(); }
   cx.restore();
   cx.setTransform(1, 0, 0, 1, 0, 0);
-  renderChecks(sim);
+  if (!anim.playing) { renderChecks(sim); animUI(); }
 }
+// ---------- play / stop: animate the robot along the plan (expected times; the hive-up branch) ----------
+let lastSim = null;
+const anim = { playing: false, show: false, t: 0, last: 0, raf: 0 };
+function animPose(sim, t) {   // where the robot is t seconds into the plan
+  let q = { x: sim.start.x, y: sim.start.y, h: sim.start.h };
+  for (const m of [...sim.moves].sort((a, b) => a.t0 - b.t0)) {
+    if (t < m.t0) break;
+    const end = m.pts[m.pts.length - 1];
+    if (m.dur <= 0 || t >= m.t0 + m.dur) { q = { x: end.x, y: end.y, h: m.h1 }; continue; }
+    const f = (t - m.t0) / m.dur, dh = ((m.h1 - m.h0) % 360 + 540) % 360 - 180;
+    const len = plen(m.pts); let want = f * len, i = 1;
+    while (i < m.pts.length - 1 && want > Math.hypot(m.pts[i].x - m.pts[i-1].x, m.pts[i].y - m.pts[i-1].y)) { want -= Math.hypot(m.pts[i].x - m.pts[i-1].x, m.pts[i].y - m.pts[i-1].y); i++; }
+    const a = m.pts[i-1], b = m.pts[i], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = Math.min(1, want / d);
+    return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, h: m.h0 + dh * f };
+  }
+  return q;
+}
+function animUI() {
+  const total = lastSim ? lastSim.time : 0, sl = document.getElementById('animSlider');
+  if (document.activeElement !== sl) sl.value = total > 0 ? Math.round(Math.min(1, anim.t / total) * 1000) : 0;
+  document.getElementById('animTime').textContent = (anim.show ? anim.t : 0).toFixed(1) + ' / ' + total.toFixed(1) + ' s';
+  document.getElementById('animPlay').textContent = anim.playing ? '■ Stop' : '▶ Play';
+}
+function animFrame(now) {
+  if (!anim.playing) return;
+  const total = lastSim ? lastSim.time : 0;
+  anim.t = Math.min(total, anim.t + (now - anim.last) / 1000); anim.last = now;
+  if (anim.t >= total) anim.playing = false;   // ends at the last pose; Play restarts
+  draw(); animUI();
+  if (anim.playing) anim.raf = requestAnimationFrame(animFrame);
+}
+function animStop() { if (anim.playing) { anim.playing = false; cancelAnimationFrame(anim.raf); } }
+document.getElementById('animPlay').onclick = () => {
+  if (anim.playing) { animStop(); anim.show = false; anim.t = 0; draw(); return; }   // Stop: halt and take the robot off the map
+  lastSim = simulate();
+  if (!(lastSim.time > 0)) return;
+  if (!anim.show || anim.t >= lastSim.time) anim.t = 0;
+  anim.show = true; anim.playing = true; anim.last = performance.now();
+  anim.raf = requestAnimationFrame(animFrame);
+};
+document.getElementById('animSlider').oninput = e => {   // scrub
+  animStop(); lastSim = simulate();
+  anim.show = true; anim.t = (+e.target.value / 1000) * lastSim.time; draw();
+};
 function dot(x, y, c, big) { cx.fillStyle = c; cx.beginPath(); cx.arc(px(x), py(y), big ? 8 : 6, 0, 7); cx.fill(); }
 function square(x, y, c, big) {
   const h = big ? 7 : 4;
@@ -1307,7 +1364,7 @@ function saveSettingsSoon() {
 for (const id of ['robotL', 'robotW', 'robotC', 'robotO']) document.getElementById(id).addEventListener('input', saveSettingsSoon);
 document.getElementById('snapOn').addEventListener('change', saveSettingsSoon);
 
-function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateDirty(); }
+function renderAll() { animStop(); nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateDirty(); }
 const draftPlan = loadSaved();   // the working copy from the last session, if any
 plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
