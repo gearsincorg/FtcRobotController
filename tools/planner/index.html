@@ -51,6 +51,8 @@
   .tree .lh { font-size: 12px; color: var(--muted); cursor: pointer; padding: 1px 4px; border-radius: 4px; }
   .tree .lh.tgt { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .tree .blk[draggable=true] { cursor: grab; }
+  .tree .blk.playing { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }   /* the animation's position: subtle, no layout change */
+  .tree .blk.playing .t b::before { content: '▸ '; color: var(--accent); }
   .tree .blk.dragging { opacity: .4; }
   .tree .blk.drop-before { box-shadow: 0 -3px 0 var(--accent); }
   .tree .blk.drop-after { box-shadow: 0 3px 0 var(--accent); }
@@ -94,9 +96,10 @@
     </div>
     <div id="mapPane"><canvas id="cv" width="360" height="720"></canvas></div>
     <div class="row" id="animBar">
-      <button id="animPlay" title="Animate the robot along the plan (expected times; the hive-up branch). Stop takes it off the map.">▶ Play</button>
+      <button id="animPlay" title="Animate the robot along the plan (expected times; the hive-up branch). Stop pauses it where it is.">▶ Play</button>
       <input type="range" id="animSlider" min="0" max="1000" value="0" style="flex:1;min-width:80px" title="Scrub through the plan">
       <span id="animTime" class="hint" style="min-width:90px;text-align:right">0.0 / 0.0 s</span>
+      <button id="animClear" class="small" hidden title="Take the robot and the Blocks marker off the map">✕</button>
     </div>
     <div class="row">
       <button id="toolSel" class="on">Select / drag</button>
@@ -503,7 +506,7 @@ function drawRobot(x, y, hDeg, col, w) {
 
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
 function simulate() {
-  const out = { segs: [], warn: [], time: 0, worst: 0, moves: [], start: null };
+  const out = { segs: [], warn: [], time: 0, worst: 0, moves: [], spans: [], start: null };
   const start = { x: plan.startPose.x, y: plan.startPose.y, h: num(plan.startPose.headingDeg, 0) };
   if (typeof plan.startPose.headingDeg !== 'number') out.warn.push({ text: 'the start pose has no heading (type one in the Start pose box; the robot refuses the plan)' });
   out.start = start;
@@ -519,7 +522,12 @@ function simulate() {
     }
     return { pos, time: t, worst: w };
   }
-  function one(b, pos, alt, out, at) {
+  function one(b, pos, alt, out, at) {   // runs the block and records when it is active (leaf blocks only; the hive-up branch)
+    const r = one0(b, pos, alt, out, at);
+    if (alt !== 2 && !['parallel', 'sequence', 'checkHive', 'path'].includes(b.type)) out.spans.push({ b, t0: at, t1: at + r.time });
+    return r;
+  }
+  function one0(b, pos, alt, out, at) {
     switch (b.type) {
       case 'goto': {
         const bx = num(b.x, pos.x), by = num(b.y, pos.y);
@@ -789,11 +797,22 @@ function animPose(sim, t) {   // where the robot is t seconds into the plan
   }
   return q;
 }
+function updateAnimMarker() {   // a subtle marker on the Blocks row(s) active at the playhead
+  for (const r of rowOf.values()) r.classList.remove('playing');
+  if (!anim.show || !lastSim) return;
+  const total = lastSim.time, end = anim.t >= total - 1e-9;
+  for (const sp of lastSim.spans) {
+    if (!(sp.t1 > sp.t0)) continue;
+    if (end ? sp.t1 >= total - 1e-9 : (anim.t >= sp.t0 && anim.t < sp.t1)) { const r = rowOf.get(sp.b); if (r) r.classList.add('playing'); }
+  }
+}
 function animUI() {
   const total = lastSim ? lastSim.time : 0, sl = document.getElementById('animSlider');
   if (document.activeElement !== sl) sl.value = total > 0 ? Math.round(Math.min(1, anim.t / total) * 1000) : 0;
   document.getElementById('animTime').textContent = (anim.show ? anim.t : 0).toFixed(1) + ' / ' + total.toFixed(1) + ' s';
   document.getElementById('animPlay').textContent = anim.playing ? '■ Stop' : '▶ Play';
+  document.getElementById('animClear').hidden = !anim.show || anim.playing;
+  updateAnimMarker();
 }
 function animFrame(now) {
   if (!anim.playing) return;
@@ -805,13 +824,14 @@ function animFrame(now) {
 }
 function animStop() { if (anim.playing) { anim.playing = false; cancelAnimationFrame(anim.raf); } }
 document.getElementById('animPlay').onclick = () => {
-  if (anim.playing) { animStop(); anim.show = false; anim.t = 0; draw(); return; }   // Stop: halt and take the robot off the map
+  if (anim.playing) { animStop(); draw(); return; }   // Stop: pause where it is (the robot and the Blocks marker stay; ✕ clears them)
   lastSim = simulate();
   if (!(lastSim.time > 0)) return;
   if (!anim.show || anim.t >= lastSim.time) anim.t = 0;
   anim.show = true; anim.playing = true; anim.last = performance.now();
   anim.raf = requestAnimationFrame(animFrame);
 };
+document.getElementById('animClear').onclick = () => { animStop(); anim.show = false; anim.t = 0; draw(); };
 document.getElementById('animSlider').oninput = e => {   // scrub
   animStop(); lastSim = simulate();
   anim.show = true; anim.t = (+e.target.value / 1000) * lastSim.time; draw();
@@ -1013,9 +1033,11 @@ function summary(b) {
     default: return '';
   }
 }
+const rowOf = new Map();   // block -> its row in the Blocks list (for the animation marker)
 function renderTree() {
-  const root = document.getElementById('tree'); root.innerHTML = '';
+  const root = document.getElementById('tree'); root.innerHTML = ''; rowOf.clear();
   root.appendChild(listEl(plan.blocks, 'main sequence', true));
+  if (typeof updateAnimMarker === 'function') updateAnimMarker();
 }
 function listEl(list, name, isRoot) {
   const wrap = document.createElement('div');
@@ -1030,6 +1052,7 @@ function listEl(list, name, isRoot) {
   wrap.appendChild(head);
   list.forEach((b, i) => {
     const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '');
+    rowOf.set(b, row);
     row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
     row.onclick = e => { if (e.target.tagName !== 'BUTTON') { selected = b; renderAll(); } };
     // Drag a row onto the top half of another row (goes before it) or the bottom half (after it).
