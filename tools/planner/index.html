@@ -59,6 +59,7 @@
   /* save confirmations float over the page so they never change the layout */
   #saveMsg { position: fixed; right: 16px; bottom: 16px; z-index: 10; max-width: min(420px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 8px; background: var(--panel); color: var(--ok); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13px; pointer-events: none; }
   #saveMsg:empty { display: none; }
+  .warnrow { cursor: pointer; } .warnrow:hover { text-decoration: underline; }
   .msg { font-size: 13px; margin: 2px 0; } .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
   .legend span { margin-right: 12px; font-size: 12px; color: var(--muted); } .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
   .hint { color: var(--muted); font-size: 12px; }
@@ -509,9 +510,9 @@ function simulate() {
         let time = len < 0.5 ? 0 : len / spd;
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
         const nm = b.label || 'goto';
-        if (!(b.timeoutMs > 0)) out.warn.push(`${nm}: needs a timeout (the robot refuses the plan)`);
-        for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push(`${nm}: a point is off the red half of the field`); break; }
-        for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, pos.h), k)) out.warn.push(k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`);
+        if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
+        for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push({ text: `${nm}: a point is off the red half of the field`, b }); break; }
+        for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, pos.h), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
         return { pos: { x: bx, y: by, h: num(b.headingDeg, pos.h) }, time };
       }
       case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
@@ -536,8 +537,8 @@ function simulate() {
       }
       case 'sequence': return run(b.blocks, pos, alt, out);
       case 'path': {
-        if (!b.blocks.length) out.warn.push('a path has no gotos');
-        if (b.blocks.some(k => k.type !== 'goto')) out.warn.push('a path can only hold gotos');
+        if (!b.blocks.length) out.warn.push({ text: 'a path has no gotos', b });
+        if (b.blocks.some(k => k.type !== 'goto')) out.warn.push({ text: 'a path can only hold gotos', b });
         return run(b.blocks, pos, alt, out);
       }
     }
@@ -751,14 +752,23 @@ function square(x, y, c, big) {
   if (big) { cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.strokeRect(px(x) - h, py(y) - h, 2 * h, 2 * h); }   // selected path: bigger, outlined
 }
 
+let lastWarns = [];
 function renderChecks(sim) {
-  const el = document.getElementById('checks'), warns = [...new Set(sim.warn)];
+  const el = document.getElementById('checks');
+  const seen = new Set(); lastWarns = sim.warn.filter(w => { const k = w.text + '|' + planId(w.b); if (seen.has(k)) return false; seen.add(k); return true; });
+  const warns = lastWarns;
   const over = sim.time > BUDGET_S;
   el.innerHTML = `<div class="msg ${over ? 'bad' : 'ok'}">Worst-case time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''} <span class="hint">(timeouts counted in full; drive time is a rough estimate)</span></div>` +
-    (warns.length ? warns.map(w => `<div class="msg warn">⚠ ${esc(w)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>') +
+    (warns.length ? warns.map((w, i) => `<div class="msg warn warnrow" data-warn="${i}" title="Click to select this block and its line on the map">⚠ ${esc(w.text)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>') +
     pointInfo.missing.map(m => `<div class="msg bad">⚠ point “${esc(m.label)}” (${esc(m.id)}) is not in the named points. The robot refuses this plan until you fix it: <button class="small" data-restore="${esc(m.id)}">Restore point</button> or pick another point in the goto's point box (or “(none)” to keep the numbers).</div>`).join('') +
     (pointInfo.changed ? `<div class="msg">${pointInfo.changed} pose(s) moved to match their named point</div>` : '');
 }
+document.getElementById('checks').addEventListener('click', e => {   // a warning: select its block (map line + block list highlight)
+  const row = e.target.closest && e.target.closest('[data-warn]'); if (!row) return;
+  const w = lastWarns[+row.dataset.warn]; if (!w || !w.b) return;
+  selected = w.b; renderAll();
+  const r = document.querySelector('#tree .blk.sel'); if (r) r.scrollIntoView({ block: 'nearest' });
+});
 document.getElementById('checks').addEventListener('click', e => {   // Restore point
   const id = e.target && e.target.dataset && e.target.dataset.restore; if (!id) return;
   const m = pointInfo.missing.find(q => q.id === id); if (!m) return;
