@@ -109,10 +109,10 @@ def resolve_points(node, points, name, notes):
             if pt is None:
                 notes.append(f"{name}: point '{label}' ({pid or 'no id'}) not in points.js (deleted?), keeping the saved numbers")
             else:
-                new = (pt["x"], pt["y"], pt["headingDeg"])
-                if (node["x"], node["y"], node["headingDeg"]) != new:
-                    notes.append(f"{name}: '{pt['name']}' moved to ({new[0]}, {new[1]}, {new[2]})")
-                node["x"], node["y"], node["headingDeg"] = new
+                new = (pt["x"], pt["y"])   # position only: the heading is the pose's own
+                if (node["x"], node["y"]) != new:
+                    notes.append(f"{name}: '{pt['name']}' moved to ({new[0]}, {new[1]})")
+                node["x"], node["y"] = new
                 node["point"] = pt["name"]
                 node["pointId"] = pt["id"]
         for v in node.values():
@@ -126,12 +126,14 @@ HUB_POINTS = "/sdcard/FIRST/auto_points.json"
 
 
 def points_json():
-    """points.js as the JSON the robot reads: {"nextId": N, "points": [{id, name, x, y, headingDeg}]}."""
+    """points.js as the JSON the robot reads: {"nextId": N, "points": [{id, name, x, y}]}."""
     if not POINTS_JS.exists():
         fail(f"{POINTS_JS.relative_to(ROOT)} not found")
     text = POINTS_JS.read_text(encoding="utf-8").strip()
     d = json.loads(text.split("=", 1)[1].strip().rstrip(";"))
     pts = d["points"]
+    for p in pts:
+        p.pop("headingDeg", None)   # an older points.js had one; a point is only a position
     ids = [p.get("id") for p in pts]
     if None in ids or len(set(ids)) != len(ids):
         fail("points.js: every point needs a unique id (open the planner and save the points file)")
