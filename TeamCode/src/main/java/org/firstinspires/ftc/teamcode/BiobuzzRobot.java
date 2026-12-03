@@ -282,8 +282,17 @@ public class BiobuzzRobot {
 
     // == Auto aiming (the chassis turns by shooter.getAimError()) ================
 
-    /** Give up turning to the goal after this long and shoot anyway (the volley still needs isAimed()). */
+    /**
+     * Give up turning to the goal after this long and shoot anyway (the volley still needs isAimed()).
+     * The chassis aims (TURRET_ENABLED false): it may have to turn, so 2000 ms.
+     */
     public static final long   AIM_TIMEOUT_MS        = 2000;
+    /** Same with the turret aiming: only a short wait, e.g. for a flywheel RPM change (2026-12-03). */
+    public static final long   AIM_TIMEOUT_TURRET_MS = 750;
+    /** The aim timeout in use: AIM_TIMEOUT_TURRET_MS with the turret enabled, else AIM_TIMEOUT_MS. */
+    public static long aimTimeoutMs() {
+        return ShooterSubsystem.TURRET_ENABLED ? AIM_TIMEOUT_TURRET_MS : AIM_TIMEOUT_MS;
+    }
     /** Aimed counts only once the turn has (nearly) stopped, so the volley doesn't start mid-swing. */
     private static final double AIM_SETTLED_TURN_RATE = Math.toRadians(20);   // rad/s
     /**
@@ -326,7 +335,7 @@ public class BiobuzzRobot {
     }
 
     /**
-     * Auto volley: turn to the goal (at most AIM_TIMEOUT_MS), then fire every ball
+     * Auto volley: turn to the goal (at most aimTimeoutMs()), then fire every ball
      * (intake.shootAllCommand(), at most VOLLEY_MAX_MS; on timeout shoot is released and any balls
      * left stay in the column).  The shooter must already be tracking.  Auto turns on
      * setRequireChassisAim(true), so no ball is fed while the chassis is off target.
@@ -343,7 +352,7 @@ public class BiobuzzRobot {
      */
     public Command aimAndShootCommand(long minShootTimeMs) {
         return new SequentialCommandGroup(
-                aimAtGoalCommand().withTimeout(AIM_TIMEOUT_MS),
+                aimAtGoalCommand().withTimeout(aimTimeoutMs()),
                 intake.shootAllCommand(minShootTimeMs).withTimeout(Math.max(VOLLEY_MAX_MS, minShootTimeMs)));
     }
 
@@ -353,7 +362,7 @@ public class BiobuzzRobot {
      */
     public Command aimAndShootTransferOnlyCommand() {
         return new SequentialCommandGroup(
-                aimAtGoalCommand().withTimeout(AIM_TIMEOUT_MS),
+                aimAtGoalCommand().withTimeout(aimTimeoutMs()),
                 intake.shootTransferOnlyCommand().withTimeout(VOLLEY_MAX_MS));
     }
 
