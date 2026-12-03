@@ -1,5 +1,5 @@
 window.PLAN_POINTS = {
-  "nextId": 17,
+  "nextId": 19,
   "points": [
     {
       "id": "p7",
@@ -8,21 +8,21 @@ window.PLAN_POINTS = {
       "y": 110
     },
     {
-      "id": "p4",
-      "name": "Garden corner",
-      "x": 7,
-      "y": 9.5
+      "id": "p17",
+      "name": "Garden close",
+      "x": 12.5,
+      "y": 14
     },
     {
-      "id": "p15",
-      "name": "Garden goal",
-      "x": 59.5,
-      "y": 36
+      "id": "p4",
+      "name": "Garden corner",
+      "x": 6.5,
+      "y": 9.5
     },
     {
       "id": "p2",
       "name": "Garden shoot",
-      "x": 24,
+      "x": 58.5,
       "y": 24
     },
     {
@@ -34,7 +34,7 @@ window.PLAN_POINTS = {
     {
       "id": "p14",
       "name": "Garden start 2",
-      "x": 59.5,
+      "x": 55,
       "y": 10
     },
     {
@@ -42,12 +42,6 @@ window.PLAN_POINTS = {
       "name": "Left flower",
       "x": 15.5,
       "y": 48
-    },
-    {
-      "id": "p16",
-      "name": "Loading goal",
-      "x": 59.5,
-      "y": 108
     },
     {
       "id": "p11",
@@ -90,6 +84,24 @@ window.PLAN_POINTS = {
       "name": "Top flower",
       "x": 48,
       "y": 128
+    },
+    {
+      "id": "p15",
+      "name": "Under garden",
+      "x": 60,
+      "y": 36
+    },
+    {
+      "id": "p16",
+      "name": "Under loading",
+      "x": 60,
+      "y": 108
+    },
+    {
+      "id": "p18",
+      "name": "Garden lane",
+      "x": 32,
+      "y": 56
     }
   ]
 };
