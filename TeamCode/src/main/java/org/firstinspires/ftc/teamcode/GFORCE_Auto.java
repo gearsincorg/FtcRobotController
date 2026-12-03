@@ -78,12 +78,10 @@ public class GFORCE_Auto extends CommandOpMode {
 
         if (!autoStarted) {
             autoStarted = true;
+            // A plan from the hub (tools/planner).  With none selected, or one that failed to load (the init
+            // menu showed why), nothing runs: the robot just sits at its start.
             if (robot.config.plan != null) {
-                // A plan from the hub (tools/planner); a bad one never gets here, the menu showed why
-                // and this falls back to the generated routine below.
                 schedule(PlanBuilder.build(robot, robot.config.plan, robot.config.delaySec));
-            } else {
-                schedule(robot.config.routine.command(robot, robot.config.useTurret));   // runs from START
             }
         }
         robot.updatePose();
@@ -100,9 +98,7 @@ public class GFORCE_Auto extends CommandOpMode {
     }
 
     public void showTelemetry() {
-        if (robot.config.stepMode) {
-            telemetry.addLine("STEP MODE: pauses after each path, press Cross to continue");
-        }
+        if (robot.config.plan == null) telemetry.addLine("NO PLAN: auto is doing nothing");
         Pose pose = robot.drive.pose();
         telemetry.addData("Pose", "x %5.1f  y %5.1f  hdg %5.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
