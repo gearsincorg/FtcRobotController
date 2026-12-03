@@ -125,7 +125,8 @@
         <label>length <input type="number" id="robotL" value="15" step="0.5" min="1"></label>
         <label>width <input type="number" id="robotW" value="12" step="0.5" min="1"></label>
         <label>clearance <input type="number" id="robotC" value="1" step="0.5" min="0"></label>
-        <span class="hint">in (length = front to back, along the heading)</span>
+        <label title="Distance from the spin center (the pose point) to the middle of the frame, along the heading. Positive = the frame's middle is ahead of the spin center.">frame ahead of spin center <input type="number" id="robotO" value="1.5" step="0.5"></label>
+        <span class="hint">in (length = front to back, along the heading; the pose is the spin center, 1.5 in behind the frame's middle)</span>
       </div>
     </div>
     <div class="card"><h2>Named points</h2>
@@ -437,11 +438,14 @@ const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i-1].x,
 // Robot footprint: LENGTH along the heading (front to back) x WIDTH across it, plus a clearance gap all round.
 function robotSize() {
   const v = id => num(parseFloat(document.getElementById(id).value), 0);
-  return { L: v('robotL') || 15, W: v('robotW') || 12, C: v('robotC') };
+  // O: how far the frame's middle is AHEAD of the pose point (the spin center, which odometry tracks); negative = behind
+  const o = parseFloat(document.getElementById('robotO').value);
+  return { L: v('robotL') || 15, W: v('robotW') || 12, C: v('robotC'), O: isNaN(o) ? 0 : o };
 }
-// Does the robot, centred at (x, y) and facing hRad, overlap the axis-aligned rectangle k?  (separating axes)
+// Does the robot, with its spin center at (x, y) and facing hRad, overlap the axis-aligned rectangle k?  (separating axes)
 function robotHits(x, y, hRad, k, r) {
   const a = r.L / 2 + r.C, b = r.W / 2 + r.C, c = Math.cos(hRad), s = Math.sin(hRad);
+  x += r.O * c; y += r.O * s;   // move to the middle of the frame
   const x1 = Math.min(k.x1, k.x2), x2 = Math.max(k.x1, k.x2), y1 = Math.min(k.y1, k.y2), y2 = Math.max(k.y1, k.y2);
   const hx = (x2 - x1) / 2, hy = (y2 - y1) / 2, dx = x - (x1 + x2) / 2, dy = y - (y1 + y2) / 2;
   if (Math.abs(dx) >= hx + a * Math.abs(c) + b * Math.abs(s)) return false;       // world x axis
@@ -468,10 +472,14 @@ function drawRobot(x, y, hDeg, col, w) {
   const pt = (f, sd) => [px(x + f * c - sd * s), py(y + f * s + sd * c)];
   cx.strokeStyle = col; cx.lineWidth = w; cx.globalAlpha = 0.55;
   cx.beginPath();
-  [[r.L / 2, r.W / 2], [r.L / 2, -r.W / 2], [-r.L / 2, -r.W / 2], [-r.L / 2, r.W / 2]].forEach(([f, sd], i) => { const p = pt(f, sd); i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]); });
+  const f1 = r.O + r.L / 2, f0 = r.O - r.L / 2;   // front and back edges, measured from the spin center
+  [[f1, r.W / 2], [f1, -r.W / 2], [f0, -r.W / 2], [f0, r.W / 2]].forEach(([f, sd], i) => { const p = pt(f, sd); i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]); });
   cx.closePath(); cx.stroke(); cx.globalAlpha = 1;
-  const nose = pt(r.L / 2, 0), mid = pt(0, 0);   // front edge mark
+  const nose = pt(f1, 0), mid = pt(0, 0);   // line from the spin center (the pose) to the front edge
   cx.beginPath(); cx.moveTo(mid[0], mid[1]); cx.lineTo(nose[0], nose[1]); cx.stroke();
+  // line across the robot 3 in behind the front edge
+  const l1 = pt(f1 - 3, r.W / 2), l2 = pt(f1 - 3, -r.W / 2);
+  cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
 // Walk the plan: collect path segments for drawing, time (worst case) and warnings.
@@ -1039,7 +1047,7 @@ document.getElementById('spPoint').onchange = e => {
   if (p) linkTo(plan.startPose, p); else unlink(plan.startPose);
   save(); e.target.blur(); draw(); renderStart();
 };
-for (const id of ['robotL', 'robotW', 'robotC']) document.getElementById(id).oninput = () => draw();
+for (const id of ['robotL', 'robotW', 'robotC', 'robotO']) document.getElementById(id).oninput = () => draw();
 function renderKeeps() {
   const el = document.getElementById('keeps'); el.innerHTML = plan.keepOut.length ? '' : '<span class="hint">None. Use “Draw keep-out”, then drag on the field.</span>';
   plan.keepOut.forEach((k, i) => {
@@ -1200,7 +1208,7 @@ async function loadPointsFromFolder() {
 const pointsTextOf = d => 'window.PLAN_POINTS = ' + JSON.stringify(d) + ';';
 
 // settings: robot size and snapping (tools/planner/settings.json)
-const SETTING_INPUTS = { robotL: 'robotLengthIn', robotW: 'robotWidthIn', robotC: 'robotClearanceIn' };
+const SETTING_INPUTS = { robotL: 'robotLengthIn', robotW: 'robotWidthIn', robotC: 'robotClearanceIn', robotO: 'robotCenterAheadIn' };
 async function loadSettings() {
   try {
     const s = JSON.parse(await readText(SETTINGS_PATH));
@@ -1220,7 +1228,7 @@ function saveSettingsSoon() {
     try { await writeText(SETTINGS_PATH, JSON.stringify(s, null, 2) + '\n'); } catch (e) { projStatus('Could not save settings: ' + e.message, 'warn'); }
   }, 400);
 }
-for (const id of ['robotL', 'robotW', 'robotC']) document.getElementById(id).addEventListener('input', saveSettingsSoon);
+for (const id of ['robotL', 'robotW', 'robotC', 'robotO']) document.getElementById(id).addEventListener('input', saveSettingsSoon);
 document.getElementById('snapOn').addEventListener('change', saveSettingsSoon);
 
 function renderAll() { nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateDirty(); }
