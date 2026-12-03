@@ -198,8 +198,12 @@ let savedSnapshot = null;
 const isDirty = () => savedSnapshot === null || canon(plan) !== savedSnapshot;
 function markClean() { savedSnapshot = canon(plan); updateDirty(); }
 function updateDirty() {
-  const d = isDirty(), el = document.getElementById('dirtyMark');
-  if (el) el.style.visibility = d ? 'visible' : 'hidden';   // always takes its space, so the header never resizes
+  const pd = typeof pointsDirty === 'function' && pointsDirty(), d = isDirty() || pd, el = document.getElementById('dirtyMark');
+  if (el) {
+    el.style.visibility = d ? 'visible' : 'hidden';
+    el.textContent = '● unsaved' + (isDirty() && pd ? ' (plan + points)' : pd ? ' (points)' : '');
+    el.title = 'Save writes: ' + [isDirty() ? 'the plan file' : '', pd ? 'the named points (points.js)' : ''].filter(Boolean).join(' and ');
+  }   // always takes its space, so the header never resizes
   if (typeof updateDeleteButton === 'function') updateDeleteButton();   // follows the plan's name
 }
 function confirmDiscard() {   // true if it is OK to replace the current plan
@@ -224,12 +228,14 @@ const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 // the point, unlinks it; the heading is the pose's own and never affects the link.  The plan file keeps plain
 // x/y too (the robot ignores them for a linked pose), and plan_push.py re-applies the points when it pushes.
 const SNAP_R = 4;                       // inches
+const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base', numeric: true });
 function normalizePoints(d) {   // {points, nextId} from a points file; gives any point without an id one (an older file)
   const pts = JSON.parse(JSON.stringify((d && d.points) || []));
   for (const p of pts) delete p.headingDeg;   // older files had one; a point is only a position now
   let next = Math.max(1, Number(d && d.nextId) || 1);
   for (const p of pts) { const m = /^p(\d+)$/.exec(p.id || ''); if (m) next = Math.max(next, +m[1] + 1); }
   for (const p of pts) if (!p.id) p.id = 'p' + next++;
+  pts.sort(byName);   // alphabetical whenever the page loads (not while editing, so a rename doesn't move the row you're typing in)
   return { points: pts, nextId: next };
 }
 const FILE_POINTS = normalizePoints(window.PLAN_POINTS).points;   // the file's points (one array, replaced in place)
@@ -240,7 +246,7 @@ function loadPoints() {
   const base = JSON.stringify({ points: FILE_POINTS, nextId: FILE_NEXT });
   try {   // a draft edit is only kept while points.js is unchanged (a newer file from the repo wins)
     const d = JSON.parse(localStorage.getItem('plannerPoints'));
-    if (d && d.base === base && Array.isArray(d.points)) { POINTS = d.points; NEXT_ID = d.nextId || FILE_NEXT; return; }
+    if (d && d.base === base && Array.isArray(d.points)) { POINTS = d.points.sort(byName); NEXT_ID = d.nextId || FILE_NEXT; return; }
   } catch (e) {}
   POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); NEXT_ID = FILE_NEXT;
 }
@@ -404,20 +410,23 @@ document.getElementById('ptFile').onchange = e => {
   r.readAsText(f); e.target.value = '';
 };
 const pointsFileText = () => 'window.PLAN_POINTS = ' + JSON.stringify({ nextId: NEXT_ID, points: POINTS }, null, 2) + ';\n';
-document.getElementById('ptSave').onclick = async () => {
+// Write the named points: into tools/planner/points.js with the project folder, else as a download.  Returns the
+// note to show when it was a download (null when written in place), so Save can show one message for everything.
+async function savePointsFile() {
   if (projectDir) {   // straight into tools/planner/points.js
     try {
       await writeText(POINTS_PATH, pointsFileText());
-      FILE_POINTS.splice(0, FILE_POINTS.length, ...JSON.parse(JSON.stringify(POINTS))); FILE_NEXT = NEXT_ID; savePoints(); renderPointStatus();
+      FILE_POINTS.splice(0, FILE_POINTS.length, ...JSON.parse(JSON.stringify(POINTS))); FILE_NEXT = NEXT_ID; savePoints(); renderPointStatus(); updateDirty();
       flash('Saved tools/planner/points.js (commit it to share the points)');
     } catch (e) { alert('Could not save points: ' + e.message); }
-    return;
+    return null;
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([pointsFileText()], { type: 'text/javascript' }));
   a.download = 'points.js'; a.click(); URL.revokeObjectURL(a.href);
-  alert('Saved points.js in your Downloads folder.\nMove it over tools/planner/points.js and commit it so everyone shares the points.\n(Set the project folder to skip this step.)');
-};
+  return 'Saved points.js in your Downloads folder.\nMove it over tools/planner/points.js and commit it so everyone shares the points.';
+}
+document.getElementById('ptSave').onclick = async () => { const note = await savePointsFile(); if (note) alert(note + '\n(Set the project folder to skip this step.)'); };
 document.getElementById('ptReset').onclick = () => {
   if (!pointsDirty() || confirm('Throw away your point changes and go back to tools/planner/points.js?')) {
     POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); NEXT_ID = FILE_NEXT; pointsChanged(); renderPoints(true);
@@ -929,7 +938,7 @@ function findParent(list, b) {
 const pathTimeoutMs = b => b.blocks.reduce((t, k) => t + (k.type === 'goto' && k.timeoutMs > 0 ? k.timeoutMs : 0), 0);   // a path's limit is the sum of its gotos' timeouts
 function summary(b) {
   switch (b.type) {
-    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${b.headingDeg}°)${b.via && b.via.length ? ' via ' + b.via.length : ''}`;
+    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${b.headingDeg}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ''}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
     case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;
@@ -1239,18 +1248,27 @@ document.getElementById('planList').onchange = async e => {
   catch (err) { alert('Could not open ' + n + ': ' + err.message); }
   e.target.value = '';
 };
-document.getElementById('btnSave').onclick = async () => {
+// Write the plan (partner keep-out zones are part of it): tools/plans/<name>.json, else a download (returns a note).
+async function savePlanFile() {
   const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
   if (projectDir) {
     try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); }
     catch (e) { alert('Could not save: ' + e.message); }
-    return;
+    return null;
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(plan, null, 2) + '\n'], { type: 'application/json' }));
   a.download = name + '.json'; a.click(); URL.revokeObjectURL(a.href);
   markClean();
-  alert('Saved as ' + name + '.json in your Downloads folder.\nMove it into tools/plans/, then run:\n  python tools/plan_push.py push\n(Set the project folder to skip this step.)');
+  return 'Saved as ' + name + '.json in your Downloads folder.\nMove it into tools/plans/, then run:\n  python tools/plan_push.py push';
+}
+// Save writes whatever changed: the plan and/or the named points (the plan alone if neither shows as changed).
+document.getElementById('btnSave').onclick = async () => {
+  const doPoints = pointsDirty(), doPlan = isDirty() || !doPoints, notes = [];
+  if (doPlan) { const n = await savePlanFile(); if (n) notes.push(n); }
+  if (doPoints) { const n = await savePointsFile(); if (n) notes.push(n); }
+  if (projectDir && doPlan && doPoints) flash('Saved the plan and the named points');
+  if (notes.length) alert(notes.join('\n\n') + '\n(Set the project folder to skip this step.)');
 };
 
 // points: take the file in the folder if it differs from the one the page loaded (a draft edit is then dropped)
