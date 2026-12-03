@@ -495,21 +495,22 @@ function drawRobot(x, y, hDeg, col, w) {
   cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
-// Walk the plan: collect path segments for drawing, time (worst case) and warnings.
+// Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
 function simulate() {
-  const out = { segs: [], warn: [], time: 0 };
+  const out = { segs: [], warn: [], time: 0, worst: 0 };
   const start = { x: plan.startPose.x, y: plan.startPose.y, h: num(plan.startPose.headingDeg, 0) };
   if (typeof plan.startPose.headingDeg !== 'number') out.warn.push({ text: 'the start pose has no heading (type one in the Start pose box; the robot refuses the plan)' });
-  out.time = run(plan.blocks, start, 0, out).time;
+  const total = run(plan.blocks, start, 0, out);
+  out.time = total.time; out.worst = total.worst;
   return out;
 
   function run(list, pos, alt, out) {
-    let t = 0;
+    let t = 0, w = 0;
     for (const b of list) {
       const r = one(b, pos, alt, out);
-      t += r.time; pos = r.pos;
+      t += r.time; w += r.worst ?? r.time; pos = r.pos;   // only a goto has a worst case above its expected time
     }
-    return { pos, time: t };
+    return { pos, time: t, worst: w };
   }
   function one(b, pos, alt, out) {
     switch (b.type) {
@@ -525,7 +526,7 @@ function simulate() {
         if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
         for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push({ text: `${nm}: a point is off the red half of the field`, b }); break; }
         for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
-        return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time };
+        return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time };
       }
       case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
       case 'collect': return { pos, time: (b.timeoutMs || 0) / 1000 };
@@ -536,16 +537,16 @@ function simulate() {
       case 'flower': return { pos, time: 0.2 };
       case 'checkHive': {
         const a = run(b.ifUp, pos, 1, out), c = run(b.ifTipped, pos, 2, out);
-        return { pos: a.pos, time: Math.max(a.time, c.time) };
+        return { pos: a.pos, time: Math.max(a.time, c.time), worst: Math.max(a.worst, c.worst) };
       }
       case 'parallel': {
-        let time = 0, np = pos, moved = false;
+        let time = 0, worst = 0, np = pos, moved = false;
         for (const k of b.blocks) {
           const r = one(k, pos, alt, out);
-          time = Math.max(time, r.time);
+          time = Math.max(time, r.time); worst = Math.max(worst, r.worst ?? r.time);
           if (!moved && (r.pos.x !== pos.x || r.pos.y !== pos.y)) { np = r.pos; moved = true; }
         }
-        return { pos: np, time };
+        return { pos: np, time, worst };
       }
       case 'sequence': return run(b.blocks, pos, alt, out);
       case 'path': {
@@ -769,8 +770,9 @@ function renderChecks(sim) {
   const el = document.getElementById('checks');
   const seen = new Set(); lastWarns = sim.warn.filter(w => { const k = w.text + '|' + (w.b ? planId(w.b) : ''); if (seen.has(k)) return false; seen.add(k); return true; });
   const warns = lastWarns;
-  const over = sim.time > BUDGET_S;
-  el.innerHTML = `<div class="msg ${over ? 'bad' : 'ok'}">Worst-case time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''} <span class="hint">(timeouts counted in full; drive time is a rough estimate)</span></div>` +
+  const over = sim.worst > BUDGET_S, long = sim.time > BUDGET_S;
+  el.innerHTML = `<div class="msg ${long ? 'bad' : 'ok'}">Expected time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${long ? ' — too long' : ''}</div>` +
+    `<div class="msg ${over ? (long ? 'bad' : 'warn') : 'ok'}">Worst-case time ${sim.worst.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''}</div>` +
     (warns.length ? warns.map((w, i) => `<div class="msg warn warnrow" data-warn="${i}" title="Click to select this block and its line on the map">⚠ ${esc(w.text)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>') +
     pointInfo.missing.map(m => `<div class="msg bad">⚠ point “${esc(m.label)}” (${esc(m.id)}) is not in the named points. The robot refuses this plan until you fix it: <button class="small" data-restore="${esc(m.id)}">Restore point</button> or pick another point in the goto's point box (or “(none)” to keep the numbers).</div>`).join('') +
     (pointInfo.changed ? `<div class="msg">${pointInfo.changed} pose(s) moved to match their named point</div>` : '');
