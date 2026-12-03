@@ -348,7 +348,8 @@ public class TurretLinkOpMode extends CommandOpMode {
     private JSONObject paramsJson() throws JSONException {
         ShooterSubsystem.TurretParams p = shooter.turretParams();
         return new JSONObject().put("KP", p.kp).put("KI", p.ki).put("KD", p.kd).put("KS", p.ks).put("KV", p.kv)
-                .put("KV_TRANS", p.kvTrans).put("LATENCY_S", p.latencyS)
+                .put("KV_TRANS", p.kvTrans).put("KV_LEAD", p.kvLead).put("LEAD_FILTER", p.leadFilter)
+                .put("LATENCY_S", p.latencyS)
                 .put("KS_RAMP_DEG", Math.toDegrees(p.ksRampRad)).put("I_ZONE_DEG", Math.toDegrees(p.iZoneRad))
                 .put("I_MAX", p.iMaxPower).put("D_FILTER", p.dFilter).put("MAX_POWER", p.maxPower).put("NOMINAL_VOLTS", p.nominalVolts)
                 .put("LOOP_MS", loopMs);
@@ -375,7 +376,9 @@ public class TurretLinkOpMode extends CommandOpMode {
             case "KS":          check(n, x, 0, 0.3);    if (apply) p.ks = x; break;
             case "KV":          check(n, x, 0, 1);      if (apply) p.kv = x; break;
             case "KV_TRANS":    check(n, x, 0, 2);      if (apply) p.kvTrans = x; break;
-            case "LATENCY_S":   check(n, x, 0, 0.2);    if (apply) p.latencyS = x; break;
+            case "KV_LEAD":     check(n, x, 0, 2);      if (apply) p.kvLead = x; break;
+            case "LEAD_FILTER": check(n, x, 0.05, 1);   if (apply) p.leadFilter = x; break;
+            case "LATENCY_S":   check(n, x, 0, 0.2);   if (apply) p.latencyS = x; break;
             case "KS_RAMP_DEG": check(n, x, 0, 45);     if (apply) p.ksRampRad = Math.toRadians(x); break;
             case "I_ZONE_DEG":  check(n, x, 0, 45);     if (apply) p.iZoneRad = Math.toRadians(x); break;
             case "I_MAX":       check(n, x, 0, 0.5);    if (apply) p.iMaxPower = x; break;

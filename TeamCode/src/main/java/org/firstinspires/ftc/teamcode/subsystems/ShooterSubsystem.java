@@ -157,6 +157,17 @@ public class ShooterSubsystem extends SubsystemBase {
     //   LATENCY_S  aim this far ahead in time (the pose is from the end of the last loop, and the motor lags).
     //   KS_RAMP    Ks grows from 0 at the deadband to full over this much error (0 = full at once).
     public static final double TURRET_KV_TRANS    = 1.0;
+    // Lead-change feed-forward (2026-12-03): the aim point is goal - velocity x flight time (~0.7 s), so
+    // when the robot speeds up or stops it moves tens of degrees in a fraction of a second, which
+    // KV_TRANS (it takes the aim point as fixed) knows nothing about.  The turret then trailed by up to
+    // 30 deg and took ~0.5 s to catch up after a stop (FULL teleop logs 2026-11-30).
+    //   KV_LEAD    0..1+: share of Kv applied to the turning caused by that movement of the aim point
+    //              (measured by differencing it every loop; 0 = off).
+    //   LEAD_FILTER 0..1: weight of the newest sample of that rate (velocity is noisy; lower = smoother
+    //              but later).
+    public static final double TURRET_KV_LEAD     = 1.0;
+    private static final double TURRET_LEAD_FILTER = 0.5;
+    private static final double TURRET_LEAD_RATE_MAX = 8.0;   // rad/s, sanity clamp
     // Battery compensation (2026-11-30): the turret loop's power is in units of "power at this battery
     // voltage", and the gains were tuned at 12.7-12.9 V.  The motor's speed per power is proportional
     // to the battery voltage, so the power sent to the motor is the loop's power x NOMINAL / volts
@@ -382,6 +393,8 @@ public class ShooterSubsystem extends SubsystemBase {
     private double  turretPTerm = 0, turretITerm = 0, turretKsTerm = 0, turretFfTerm = 0;   // this loop's parts (log)
     private double  turretTransRate     = 0;    // rad/s the turret must turn because the robot drives past the goal
     private double  turretRotRate       = 0;    // rad/s because the chassis rotates (-omega)
+    private double  turretLeadRate      = 0;    // rad/s because the lead moves the aim point (filtered)
+    private double  lastAimX, lastAimY; private long lastAimNs = 0;   // for differencing the aim point (0 = none)
     private double  turretHoldRate      = 0;    // rad/s of a tuning trajectory (holdTurretAt(rad, rate))
     private double  turretLeadRad       = 0;    // TURRET_LATENCY_S lead included in targetTurretRad
     // How old the pose behind this loop's aim is (log only): see setPoseTiming().
@@ -548,6 +561,8 @@ public class ShooterSubsystem extends SubsystemBase {
     public static class TurretParams {
         public double kp = TURRET_KP, ki = TURRET_KI, kd = TURRET_KD, ks = TURRET_KS, kv = TURRET_KV;
         public double kvTrans   = TURRET_KV_TRANS;
+        public double kvLead    = TURRET_KV_LEAD;
+        public double leadFilter = TURRET_LEAD_FILTER;
         public double latencyS  = TURRET_LATENCY_S;
         public double ksRampRad = TURRET_KS_RAMP_RAD;
         public double iZoneRad  = TURRET_I_ZONE_RAD;
@@ -600,6 +615,7 @@ public class ShooterSubsystem extends SubsystemBase {
     public double getTurretKsTerm()    { return turretKsTerm; }
     public double getTurretFfTerm()    { return turretFfTerm; }
     public double getTurretTransRate() { return turretTransRate; }
+    public double getTurretLeadRate()  { return turretLeadRate; }
     public double getTurretRotRate()   { return turretRotRate; }
 
     /** Called after each Follower.update(): when it started (just before the pose read) and how long it took. */
@@ -834,7 +850,8 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     private void clearTurretRates() {
-        turretTransRate = turretRotRate = turretLeadRad = 0;
+        turretTransRate = turretRotRate = turretLeadRad = turretLeadRate = 0;
+        lastAimNs = 0;
     }
 
     /** Turret angle from the encoder (radians from its zero, + CCW); the target while TURRET_SIMULATED. */
@@ -871,6 +888,24 @@ public class ShooterSubsystem extends SubsystemBase {
         boolean following = !turretFlipping && turretTargetReachable();
         turretTransRate = following ? (dy * vel.vx - dx * vel.vy) / Math.max(dx * dx + dy * dy, 36) : 0;
         turretRotRate   = -vel.omega;
+
+        // How fast the lead moves the aim point itself (shot.aim = goal - velocity x flight time):
+        // difference it between loops.  Its effect on the bearing is the same formula as above with
+        // the aim point's own velocity in place of the robot's (sign flipped, since the robot's
+        // velocity moves the turret the opposite way).
+        long nowNs = System.nanoTime();
+        double leadRate = 0;
+        if (lastAimNs != 0 && following) {
+            double ldt = (nowNs - lastAimNs) / 1e9;
+            if (ldt > 1e-3 && ldt < 0.2) {
+                double ax = (shot.aimX - lastAimX) / ldt, ay = (shot.aimY - lastAimY) / ldt;
+                leadRate = (dx * ay - dy * ax) / Math.max(dx * dx + dy * dy, 36);
+                leadRate = Range.clip(leadRate, -TURRET_LEAD_RATE_MAX, TURRET_LEAD_RATE_MAX);
+            }
+        }
+        turretLeadRate += tp.leadFilter * (leadRate - turretLeadRate);
+        lastAimX = shot.aimX; lastAimY = shot.aimY; lastAimNs = nowNs;
+
         double lead = following ? (turretTransRate + turretRotRate) * tp.latencyS : 0;
         double led  = Range.clip(targetTurretRad + lead, TURRET_MIN_RAD, TURRET_MAX_RAD);
         turretLeadRad   = led - targetTurretRad;
@@ -1022,7 +1057,7 @@ public class ShooterSubsystem extends SubsystemBase {
             // Kv on how fast the target moves: tracking the goal, a tuning trajectory, or (Kv test)
             // the chassis turning.
             double rate = mode == Mode.TRACKING && TURRET_ENABLED
-                    ? tp.kvTrans * turretTransRate - drive.velocity().omega
+                    ? tp.kvTrans * turretTransRate + tp.kvLead * turretLeadRate - drive.velocity().omega
                     : turretHoldRate - (turretKvAlways ? drive.velocity().omega : 0);
             turretFfTerm = tp.kv * rate;
             double past = Math.abs(error) - TURRET_KS_DEADBAND_RAD;
