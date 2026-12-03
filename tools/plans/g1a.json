@@ -14,27 +14,39 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Garden corner",
-      "pointId": "p4",
-      "x": 7,
-      "y": 9.5,
+      "x": 12.5,
+      "y": 14,
       "maxSpeed": 40,
       "timeoutMs": 2000,
       "via": [
         {
-          "x": 24.5,
-          "y": 15.5
+          "x": 23.5,
+          "y": 14
         },
         {
-          "x": 7,
-          "y": 20.5
+          "x": 19,
+          "y": 13.5
         }
       ],
-      "headingDeg": 270
+      "headingDeg": 270,
+      "pointId": "p17",
+      "point": "Garden close"
     },
     {
       "type": "shoot",
-      "transferOnly": true
+      "transferOnly": false
+    },
+    {
+      "type": "goto",
+      "label": "goto",
+      "x": 6.5,
+      "y": 9.5,
+      "headingDeg": -90,
+      "maxSpeed": 40,
+      "via": [],
+      "pointId": "p4",
+      "point": "Garden corner",
+      "timeoutMs": 1500
     },
     {
       "type": "collect",
@@ -49,8 +61,8 @@
       "y": 24,
       "via": [
         {
-          "x": 11.5,
-          "y": 21
+          "x": 14.5,
+          "y": 21.5
         }
       ],
       "maxSpeed": 40,
@@ -116,7 +128,9 @@
                     }
                   ],
                   "maxSpeed": 30,
-                  "timeoutMs": 1500
+                  "timeoutMs": 1500,
+                  "pointId": "p18",
+                  "point": "Garden lane"
                 },
                 {
                   "type": "goto",
@@ -271,8 +285,8 @@
           "y": 122.5,
           "via": [
             {
-              "x": 48,
-              "y": 120
+              "x": 44.5,
+              "y": 122
             }
           ],
           "maxSpeed": 40,
