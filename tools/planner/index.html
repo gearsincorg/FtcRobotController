@@ -76,7 +76,7 @@
     <span id="dirtyMark" class="msg warn" style="visibility:hidden;margin:0" title="This plan has changes that are not saved to its file">● unsaved</span>
     <button id="btnNew">New</button>
     <button id="btnLoad" title="Open a plan file from anywhere">Load…</button>
-    <button id="btnSave">Save</button>
+    <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
     <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </span>
@@ -103,6 +103,7 @@
       <button id="toolGoto">Add Goto</button>
       <button id="toolPoint">Add Named Pt</button>
       <button id="toolKeep">Draw keep-out</button>
+      <button id="btnSave2" title="Same as the Save All button at the top">Save All</button>
       <span class="hint" id="toolHint"></span>
     </div>
     <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label></div>
@@ -156,7 +157,7 @@
 <script>
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
-const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 2.5;
+const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 1.5;
 const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AUDIENCE / FAR in ShooterSubsystem
 
 // Block types: [field, kind, default, options]
@@ -1332,6 +1333,8 @@ document.getElementById('btnSave').onclick = async () => {
   if (projectDir && doPlan && doPoints) flash('Saved the plan and the named points');
   if (notes.length) alert(notes.join('\n\n') + '\n(Set the project folder to skip this step.)');
 };
+
+document.getElementById('btnSave2').onclick = () => document.getElementById('btnSave').onclick();
 
 // points: take the file in the folder if it differs from the one the page loaded (a draft edit is then dropped)
 async function loadPointsFromFolder() {
