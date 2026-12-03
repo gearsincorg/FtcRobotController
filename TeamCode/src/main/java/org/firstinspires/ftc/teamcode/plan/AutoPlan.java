@@ -49,7 +49,7 @@ public class AutoPlan {
     public final String pointsInfo;
 
     private int counted;
-    private final Map<String, JSONObject> points;   // id -> {name, x, y, headingDeg}; null if the plan links no point
+    private final Map<String, JSONObject> points;   // id -> {name, x, y}; null if the plan links no point
 
     private AutoPlan(String name, JSONObject json) throws Exception {
         this.name = name;
@@ -144,13 +144,13 @@ public class AutoPlan {
         Map<String, JSONObject> map = new HashMap<>();
         for (int i = 0; i < list.length(); i++) {
             JSONObject p = list.getJSONObject(i);
-            p.getDouble("x"); p.getDouble("y"); p.getDouble("headingDeg");
+            p.getDouble("x"); p.getDouble("y");
             map.put(p.getString("id"), p);
         }
         return map;
     }
 
-    /** If the pose is linked (has a pointId), copy x, y and headingDeg from its named point; fail if it is gone. */
+    /** If the pose is linked (has a pointId), copy x and y from its named point (the heading stays the pose's own); fail if it is gone. */
     private void resolve(JSONObject pose, String at) throws Exception {
         String id = pose.optString("pointId", "");
         if (id.isEmpty()) return;
@@ -162,7 +162,6 @@ public class AutoPlan {
         }
         pose.put("x", p.getDouble("x"));
         pose.put("y", p.getDouble("y"));
-        pose.put("headingDeg", p.getDouble("headingDeg"));
     }
 
     // == Checking ==============================================================

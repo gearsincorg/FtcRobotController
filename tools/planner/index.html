@@ -87,6 +87,7 @@
       <span id="zoomPct">100%</span>
       <button id="zoomIn" title="Zoom in (or scroll the mouse wheel up over the map)">+</button>
       <button id="zoomFit" title="Show the whole field">Fit</button>
+      <label class="hint" title="Draw the field with the red wall at the bottom (x runs up the screen)"><input type="checkbox" id="rotView"> red wall at bottom</label>
       <button id="zoom100" title="Fill the pane's width (the field is twice as tall, so scroll down)">Width</button>
       <span class="hint">wheel = zoom at the cursor · middle-button drag or scrollbars = move around</span>
     </div>
@@ -215,15 +216,16 @@ function defaults(type) {
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 
 // ---------- named points ----------
-// A point is {id, name, x, y, headingDeg}.  The id ("p1", "p2", ...) is permanent and never reused
+// A point is {id, name, x, y}: a position only (no heading: one point can serve gotos that face different ways).  The id ("p1", "p2", ...) is permanent and never reused
 // (points.js keeps `nextId`), so a point can be renamed freely.  A start pose or goto is LINKED to one when
 // it has `pointId` (the link) and `point` (the name, only a label kept in step for people reading the file):
-// editing the point moves everything linked to it.  Changing the pose any other way (typing x/y/heading,
-// dragging the heading handle, dragging away from the point) unlinks it.  The plan file keeps plain
-// x/y/headingDeg too (the robot ignores both), and plan_push.py re-applies the points when it pushes.
+// editing the point moves the x, y of everything linked to it.  Typing x or y, or dragging the pose away from
+// the point, unlinks it; the heading is the pose's own and never affects the link.  The plan file keeps plain
+// x/y too (the robot ignores them for a linked pose), and plan_push.py re-applies the points when it pushes.
 const SNAP_R = 4;                       // inches
 function normalizePoints(d) {   // {points, nextId} from a points file; gives any point without an id one (an older file)
   const pts = JSON.parse(JSON.stringify((d && d.points) || []));
+  for (const p of pts) delete p.headingDeg;   // older files had one; a point is only a position now
   let next = Math.max(1, Number(d && d.nextId) || 1);
   for (const p of pts) { const m = /^p(\d+)$/.exec(p.id || ''); if (m) next = Math.max(next, +m[1] + 1); }
   for (const p of pts) if (!p.id) p.id = 'p' + next++;
@@ -300,18 +302,18 @@ function poseObjs() {   // the start pose and every goto, nested ones too
   (function w(list) { for (const b of list) { if (b.type === 'goto') out.push(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
   return out;
 }
-function linkTo(o, p) { o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; o.pointId = p.id; o.point = p.name; }
+function linkTo(o, p) { o.x = p.x; o.y = p.y; o.pointId = p.id; o.point = p.name; }
 function applyPoints() {   // make every linked pose match its point
-  let changed = 0; const missing = new Map();   // id -> {id, label, x, y, headingDeg} of the first pose using it
+  let changed = 0; const missing = new Map();   // id -> {id, label, x, y} of the first pose using it
   for (const o of poseObjs()) {
     if (!o.pointId && o.point) {   // an older plan linked by name: take the id of the point with that name
       const q = pointByName(o.point); if (q) o.pointId = q.id;
     }
     if (!o.pointId) continue;
     const p = pointById(o.pointId);
-    if (!p) { if (!missing.has(o.pointId)) missing.set(o.pointId, { id: o.pointId, label: o.point || o.pointId, x: o.x, y: o.y, headingDeg: o.headingDeg }); continue; }
-    if (o.x !== p.x || o.y !== p.y || o.headingDeg !== p.headingDeg || o.point !== p.name) {
-      o.x = p.x; o.y = p.y; o.headingDeg = p.headingDeg; o.point = p.name; changed++;
+    if (!p) { if (!missing.has(o.pointId)) missing.set(o.pointId, { id: o.pointId, label: o.point || o.pointId, x: o.x, y: o.y }); continue; }
+    if (o.x !== p.x || o.y !== p.y || o.point !== p.name) {
+      o.x = p.x; o.y = p.y; o.point = p.name; changed++;
     }
   }
   pointInfo = { changed, missing: [...missing.values()] };
@@ -345,7 +347,7 @@ function renderPoints(force) {
       p.name = n; pointsChanged(); renderPoints(true);
     };
     row.appendChild(name);
-    for (const [k, step] of [['x', 0.5], ['y', 0.5], ['headingDeg', 5]]) {
+    for (const [k, step] of [['x', 0.5], ['y', 0.5]]) {
       const inp = document.createElement('input'); inp.type = 'number'; inp.step = step; inp.value = p[k]; inp.title = k;
       inp.oninput = () => { p[k] = num(parseFloat(inp.value), 0); pointsChanged(); };
       row.appendChild(inp);
@@ -370,11 +372,11 @@ function fillPointSelect(sel, obj) {   // options: (none) + every point; shows o
 }
 document.getElementById('ptAdd').onclick = () => {
   const src = selected && selected.type === 'goto' ? selected : plan.startPose;
-  addNamedPoint(num(src.x, 36), num(src.y, 72), num(src.headingDeg, 0));
+  addNamedPoint(num(src.x, 36), num(src.y, 72));
 };
-function addNamedPoint(x, y, headingDeg) {   // a new point with a placeholder name: "New Point 1", "New Point 2", ...
+function addNamedPoint(x, y) {   // a new point with a placeholder name: "New Point 1", "New Point 2", ...
   let n = 1; while (pointByName('New Point ' + n)) n++;
-  POINTS.push({ id: 'p' + NEXT_ID++, name: 'New Point ' + n, x, y, headingDeg });
+  POINTS.push({ id: 'p' + NEXT_ID++, name: 'New Point ' + n, x, y });
   pointsChanged(); renderPoints(true);
   const rows = document.querySelectorAll('#points .row');   // ready to type the real name, without scrolling the page
   const input = rows[rows.length - 1] && rows[rows.length - 1].querySelector('input[type=text]');
@@ -556,16 +558,18 @@ const pane = document.getElementById('mapPane');
 const ZOOM_MIN = 0.2, ZOOM_MAX = 6;
 let zoom = 0;
 const paneW = () => Math.max(120, pane.clientWidth);
-const fitZoom = () => Math.min(1, Math.max(0.05, (pane.clientHeight - 2) / (2 * paneW())));
+let rotated = false;   // view option: red wall at the bottom (the drawing is rotated 90 degrees; geometry is drawn in the usual space)
+try { rotated = localStorage.getItem('plannerRot') === '1'; } catch (e) {}
+const fitZoom = () => Math.min(1, Math.max(0.05, rotated ? 1.5 * (pane.clientHeight - 2) / paneW() : (pane.clientHeight - 2) / (2 * paneW())));
 function applyZoom(anchor) {   // anchor {fx, fy, ox, oy}: the field fraction that must stay at pane offset (ox, oy)
   zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom || fitZoom()));
-  const w = Math.round(paneW() * zoom);
-  cv.style.height = (2 * w) + 'px';
+  const w = Math.round(paneW() * zoom / (rotated ? 2 : 1));   // field width in px (S = w / FIELD_W)
   // the canvas runs MARGIN_W inches past the centre line, so a via dragged over there stays visible
   const cw = Math.round(w * (FIELD_W + MARGIN_W) / FIELD_W);
-  cv.style.width = cw + 'px';
-  cv.width = cw; cv.height = 2 * w; S = w / FIELD_W;
-  if (anchor) { pane.scrollLeft = anchor.fx * cw - anchor.ox; pane.scrollTop = anchor.fy * 2 * w - anchor.oy; }
+  const sw = rotated ? 2 * w : cw, sh = rotated ? cw : 2 * w;   // on-screen canvas size
+  cv.style.width = sw + 'px'; cv.style.height = sh + 'px';
+  cv.width = sw; cv.height = sh; S = w / FIELD_W;
+  if (anchor) { pane.scrollLeft = anchor.fx * sw - anchor.ox; pane.scrollTop = anchor.fy * sh - anchor.oy; }
   document.getElementById('zoomPct').textContent = Math.round(zoom / fitZoom() * 100) + '%';
   if (typeof plan !== 'undefined' && plan) draw();
 }
@@ -586,6 +590,8 @@ pane.addEventListener('wheel', e => {   // wheel = zoom at the cursor (the pane 
 }, { passive: false });
 document.getElementById('zoomIn').onclick = () => zoomBy(1.25);
 document.getElementById('zoomOut').onclick = () => zoomBy(1 / 1.25);
+const rotBox = document.getElementById('rotView'); rotBox.checked = rotated;
+rotBox.onchange = () => { rotated = rotBox.checked; try { localStorage.setItem('plannerRot', rotated ? '1' : '0'); } catch (e) {} zoom = 0; applyZoom(); zoom = fitZoom(); applyZoom(); pane.scrollLeft = pane.scrollTop = 0; };
 document.getElementById('zoomFit').onclick = () => { zoom = fitZoom(); applyZoom(); zoom = fitZoom(); applyZoom(); pane.scrollLeft = pane.scrollTop = 0; };   // twice: a scrollbar going away changes the pane's height
 document.getElementById('zoom100').onclick = () => { zoom = 1; applyZoom(); pane.scrollLeft = 0; };
 // the splitter between the map and the right-hand column
@@ -635,13 +641,14 @@ const ART = {
 // legs: the whole leg strip is treated as solid.  That is cautious: the sloped legs only block low
 // down, so a robot may fit through the middle of the gap, but the planner doesn't assume it.
 const OBSTACLES = [{ label: 'hive legs', fixed: true, x1: ART.hiveX, y1: ART.hiveY1, x2: ART.hiveX + 2.4, y2: ART.hiveY2 }];
+const DW = () => rotated ? cv.height : cv.width, DH = () => rotated ? cv.width : cv.height;   // size of the drawing space
 function drawArtifacts() {
   const rect = (x1, y1, x2, y2) => cx.rect(px(x1), py(y2), px(x2) - px(x1), py(y1) - py(y2));
   const red = css('--keepline'), mute = css('--muted');
   cx.save(); cx.font = '11px system-ui';
   // centre line: the blue half is not shown
   cx.strokeStyle = mute; cx.setLineDash([6, 4]); cx.lineWidth = 1.5;
-  cx.beginPath(); cx.moveTo(px(FIELD_W) - 1, 0); cx.lineTo(px(FIELD_W) - 1, cv.height); cx.stroke();
+  cx.beginPath(); cx.moveTo(px(FIELD_W) - 1, 0); cx.lineTo(px(FIELD_W) - 1, DH()); cx.stroke();
   cx.setLineDash([]); cx.fillStyle = mute; cx.fillText('centre line', px(FIELD_W) - 66, 14);
   // garden + loading zone (red tape)
   cx.fillStyle = 'rgba(220,38,38,.35)'; cx.strokeStyle = red; cx.lineWidth = 2;
@@ -672,19 +679,28 @@ function drawArtifacts() {
 }
 
 let labelHits = [];   // named-point name boxes (canvas px), drawn last so they're on top
+const textProto = CanvasRenderingContext2D.prototype.fillText;
+function toScreen(u, v) { return rotated ? { x: v, y: DW() - u } : { x: u, y: v }; }
 function draw() {
+  cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.clearRect(0, 0, cv.width, cv.height);
+  if (rotated) {   // drawing space -> screen: x runs up, y runs left; text is drawn upright at the mapped spot
+    cx.setTransform(0, -1, 1, 0, 0, DW());
+    cx.fillText = function (t, x, y) { const m = cx.getTransform(), q = m.transformPoint(new DOMPoint(x, y)); cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); textProto.call(cx, t, q.x, q.y); cx.restore(); };
+  } else delete cx.fillText;
   cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--muted'); cx.font = '12px system-ui';
   for (let v = 0; v <= FIELD_W; v += 24) {
-    cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), cv.height); cx.stroke();
-    cx.fillText(v, Math.min(px(v) + 2, cv.width - 22), cv.height - 3);
+    cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), DH()); cx.stroke();
+    if (v || !rotated) cx.fillText(v, Math.min(px(v) + 2, DW() - 22), rotated ? 3 : DH() - 3);   // x labels along the bottom, or the left edge when rotated
   }
   for (let v = 0; v <= FIELD; v += 24) {
-    cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke();
+    cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(DW(), py(v)); cx.stroke();
     if (v) cx.fillText(v, 2, py(v) - 2);
   }
-  cx.fillStyle = 'rgba(128,128,128,.18)'; cx.fillRect(px(FIELD_W), 0, cv.width - px(FIELD_W), cv.height);   // past the centre line: off the red half
+  cx.fillStyle = 'rgba(128,128,128,.18)'; cx.fillRect(px(FIELD_W), 0, DW() - px(FIELD_W), DH());   // past the centre line: off the red half
   drawArtifacts();
+  cx.strokeStyle = css('--ink'); cx.lineWidth = 3; cx.setLineDash([]);   // field perimeter (the red half: x 0..72 to the centre line, y 0..144)
+  cx.strokeRect(px(0) + 1.5, py(FIELD) + 1.5, px(FIELD_W) - px(0) - 3, py(0) - py(FIELD) - 3);
   for (const g of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(g.x), py(g.y), 6, 0, 7); cx.fill(); cx.fillStyle = css('--muted'); cx.fillText('goal', px(g.x) + 8, py(g.y) + 4); }
   const rects = plan.keepOut.map(k => ({ ...k }));
   if (keepDraft) rects.push(keepDraft);
@@ -716,16 +732,16 @@ function draw() {
   // named points last, so a block's own handle wins when they sit on the same spot
   cx.save(); cx.font = '10px system-ui';
   for (const p of POINTS) {
-    const col = '#a855f7', r = p.headingDeg * Math.PI / 180;
+    const col = '#a855f7';
     cx.strokeStyle = col; cx.fillStyle = col; cx.lineWidth = 1.5;
     cx.beginPath(); cx.moveTo(px(p.x), py(p.y) - 6); cx.lineTo(px(p.x) + 6, py(p.y)); cx.lineTo(px(p.x), py(p.y) + 6); cx.lineTo(px(p.x) - 6, py(p.y)); cx.closePath(); cx.stroke();
-    cx.beginPath(); cx.moveTo(px(p.x), py(p.y)); cx.lineTo(px(p.x + 6 * Math.cos(r)), py(p.y + 6 * Math.sin(r))); cx.stroke();
     cx.fillText(p.name, px(p.x) + 8, py(p.y) - 7);
-    labelHits.push({ p, x1: px(p.x) + 6, x2: px(p.x) + 10 + cx.measureText(p.name).width, y1: py(p.y) - 20, y2: py(p.y) - 4 });   // canvas px: grab a point by its name
+    { const A = toScreen(px(p.x), py(p.y)); labelHits.push({ p, x1: A.x + 6, x2: A.x + 10 + cx.measureText(p.name).width, y1: A.y - 20, y2: A.y - 4 }); }   // canvas px: grab a point by its name
     hits.push({ kind: 'point', p, x: p.x, y: p.y });
   }
   if (snapHint) { cx.strokeStyle = '#a855f7'; cx.lineWidth = 2; cx.beginPath(); cx.arc(px(snapHint.x), py(snapHint.y), px(SNAP_R), 0, 7); cx.stroke(); }
   cx.restore();
+  cx.setTransform(1, 0, 0, 1, 0, 0);
   renderChecks(sim);
 }
 function dot(x, y, c, big) { cx.fillStyle = c; cx.beginPath(); cx.arc(px(x), py(y), big ? 8 : 6, 0, 7); cx.fill(); }
@@ -748,7 +764,7 @@ document.getElementById('checks').addEventListener('click', e => {   // Restore 
   const m = pointInfo.missing.find(q => q.id === id); if (!m) return;
   let name = m.label === id ? 'Restored ' + id : m.label;
   while (pointByName(name)) name += ' (restored)';
-  POINTS.push({ id, name, x: m.x, y: m.y, headingDeg: m.headingDeg });
+  POINTS.push({ id, name, x: m.x, y: m.y });
   const n = /^p(\d+)$/.exec(id); if (n) NEXT_ID = Math.max(NEXT_ID, +n[1] + 1);
   pointsChanged(); renderPoints(true);
   flash('Restored point “' + name + '” from the numbers saved in this plan. Save the points file and push the points.');
@@ -757,23 +773,20 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 // ---------- pointer ----------
 function fieldPt(e) {
-  const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / r.width * (FIELD_W + MARGIN_W), y: FIELD - (e.clientY - r.top) / r.height * FIELD };
+  const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) * cv.width / r.width, sy = (e.clientY - r.top) * cv.height / r.height;
+  return rotated ? { x: (cv.height - sy) / S, y: FIELD - sx / S } : { x: sx / S, y: FIELD - sy / S };
 }
 const snap = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const p = fieldPt(e);
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
-  if (tool === 'point') { addNamedPoint(snap(p.x), snap(p.y), 0); setTool('sel'); return; }
+  if (tool === 'point') { addNamedPoint(snap(p.x), snap(p.y)); setTool('sel'); return; }
   if (tool === 'goto') {
     const prev = lastPos();
     const b = defaults('goto'), sp = snapPoint(p, e);
-    if (sp) { linkTo(b, sp); b.label = sp.name; }
-    else {
-      b.x = snap(p.x); b.y = snap(p.y); b.label = 'point' + (countType('goto') + 1);
-      b.headingDeg = Math.round(Math.atan2(p.y - prev.y, p.x - prev.x) * 180 / Math.PI);
-    }
+    if (sp) { linkTo(b, sp); b.label = sp.name; } else { b.x = snap(p.x); b.y = snap(p.y); b.label = 'point' + (countType('goto') + 1); }
+    b.headingDeg = Math.round(Math.atan2(b.y - prev.y, b.x - prev.x) * 180 / Math.PI);   // facing the way it travels
     addBlock(b); setTool('sel'); return;
   }
   {   // a named point's NAME wins over anything under it, so a point under a path end can still be grabbed
@@ -781,7 +794,7 @@ cv.addEventListener('pointerdown', e => {
     const lh = labelHits.find(l => cxp >= l.x1 && cxp <= l.x2 && cyp >= l.y1 && cyp <= l.y2);
     if (lh) { drag = { kind: 'point', p: lh.p, x: lh.p.x, y: lh.p.y, off: { x: p.x - lh.p.x, y: p.y - lh.p.y } }; cv.setPointerCapture(e.pointerId); return; }
   }
-  let best = null, bd = 1e9; const tol = 9 * (FIELD_W + MARGIN_W) / cv.getBoundingClientRect().width * 1.6;
+  let best = null, bd = 1e9; const tol = 9 / S * 1.6;
   for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
   if (best) { drag = best; if (best.b) selected = best.b; cv.setPointerCapture(e.pointerId); renderAll(); }
   else {
@@ -802,9 +815,9 @@ cv.addEventListener('pointermove', e => {
   };
   if (h.kind === 'end') place(b);
   else if (h.kind === 'via') { b.via[h.i] = { x: snap(p.x), y: snap(p.y) }; }
-  else if (h.kind === 'head') { b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5; unlink(b); }
+  else if (h.kind === 'head') { b.headingDeg = Math.round(Math.atan2(p.y - b.y, p.x - b.x) * 180 / Math.PI / 5) * 5; }
   else if (h.kind === 'start') place(plan.startPose);
-  else if (h.kind === 'starthead') { plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5; unlink(plan.startPose); }
+  else if (h.kind === 'starthead') { plan.startPose.headingDeg = Math.round(Math.atan2(p.y - plan.startPose.y, p.x - plan.startPose.x) * 180 / Math.PI / 5) * 5; }
   else if (h.kind === 'point') { const o = h.off || { x: 0, y: 0 }; h.p.x = snap(p.x - o.x); h.p.y = snap(p.y - o.y); pointsChanged(); renderPoints(true); dragTip(e, h); return; }
   draw(); renderProps(); renderStart(); dragTip(e, h);
 });
@@ -845,7 +858,7 @@ function addVia(b, pt) {
   return true;
 }
 function viaAt(p) {   // the via handle under field position p, or null
-  const tol = 9 * (FIELD_W + MARGIN_W) / cv.getBoundingClientRect().width * 1.6;
+  const tol = 9 / S * 1.6;
   return hits.find(h => h.kind === 'via' && Math.hypot(h.x - p.x, h.y - p.y) < tol) || null;
 }
 function removeVia(h) { h.b.via.splice(h.i, 1); selected = h.b; save(); renderAll(); }
@@ -1028,7 +1041,7 @@ function renderProps() {
       if (kind === 'num' && def === undefined && inp.value === '') delete selected[name];   // a required number with no default: empty = not set
       else selected[name] = kind === 'bool' ? inp.checked : kind === 'num' ? (inp.value === '' ? 0 : parseFloat(inp.value)) : inp.value;
       if (def === undefined) inp.style.borderColor = !(selected[name] > 0) ? '#c0392b' : '';
-      if (['x', 'y', 'headingDeg'].includes(name) && selected.pointId) { unlink(selected); if (pointSel) pointSel.value = ''; }   // typed by hand: unlink
+      if (['x', 'y'].includes(name) && selected.pointId) { unlink(selected); if (pointSel) pointSel.value = ''; }   // typed by hand: unlink
       save(); draw(); renderTree();
     };
     lab.appendChild(inp); row.appendChild(lab);
@@ -1068,7 +1081,7 @@ function renderStart() {
 for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
   document.getElementById(id).oninput = e => {
     plan.startPose[k] = num(parseFloat(e.target.value), 0);
-    if (plan.startPose.pointId) { unlink(plan.startPose); document.getElementById('spPoint').value = ''; }   // typed by hand: unlink
+    if (k !== 'headingDeg' && plan.startPose.pointId) { unlink(plan.startPose); document.getElementById('spPoint').value = ''; }   // typed by hand: unlink
     save(); draw();
   };
 }
