@@ -17,7 +17,7 @@
       "point": "Garden corner",
       "pointId": "p4",
       "x": 7,
-      "y": 10,
+      "y": 9.5,
       "maxSpeed": 40,
       "timeoutMs": 2000,
       "via": [
