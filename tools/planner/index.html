@@ -456,6 +456,7 @@ function robotSize() {
 }
 // Does the robot, with its spin center at (x, y) and facing hRad, overlap the axis-aligned rectangle k?  (separating axes)
 function robotHits(x, y, hRad, k, r) {
+  if (![x, y, hRad].every(isFinite)) return false;   // a bad number must never read as a hit (every test below would fall through to true); the missing-heading warning reports it
   const a = r.L / 2 + r.C, b = r.W / 2 + r.C, c = Math.cos(hRad), s = Math.sin(hRad);
   x += r.O * c; y += r.O * s;   // move to the middle of the frame
   const x1 = Math.min(k.x1, k.x2), x2 = Math.max(k.x1, k.x2), y1 = Math.min(k.y1, k.y2), y2 = Math.max(k.y1, k.y2);
@@ -497,7 +498,8 @@ function drawRobot(x, y, hDeg, col, w) {
 // Walk the plan: collect path segments for drawing, time (worst case) and warnings.
 function simulate() {
   const out = { segs: [], warn: [], time: 0 };
-  const start = { x: plan.startPose.x, y: plan.startPose.y, h: plan.startPose.headingDeg };
+  const start = { x: plan.startPose.x, y: plan.startPose.y, h: num(plan.startPose.headingDeg, 0) };
+  if (typeof plan.startPose.headingDeg !== 'number') out.warn.push({ text: 'the start pose has no heading (type one in the Start pose box; the robot refuses the plan)' });
   out.time = run(plan.blocks, start, 0, out).time;
   return out;
 
@@ -519,10 +521,11 @@ function simulate() {
         let time = len < 0.5 ? 0 : len / spd;
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
         const nm = b.label || 'goto';
+        if (typeof b.headingDeg !== 'number') out.warn.push({ text: `${nm}: has no heading (the robot refuses the plan)`, b });
         if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
         for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push({ text: `${nm}: a point is off the red half of the field`, b }); break; }
-        for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, pos.h), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
-        return { pos: { x: bx, y: by, h: num(b.headingDeg, pos.h) }, time };
+        for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
+        return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time };
       }
       case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
       case 'collect': return { pos, time: (b.timeoutMs || 0) / 1000 };
@@ -733,8 +736,8 @@ function draw() {
     cx.strokeStyle = col; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(b.x), py(b.y)); cx.lineTo(px(hx), py(hy)); cx.stroke();
     cx.fillStyle = col; cx.beginPath(); cx.arc(px(hx), py(hy), 4, 0, 7); cx.fill(); hits.push({ kind: 'head', b, x: hx, y: hy });
   }
-  const sp = plan.startPose, sr = sp.headingDeg * Math.PI / 180;
-  drawRobot(sp.x, sp.y, sp.headingDeg, css('--ink'), 1.5);
+  const sp = plan.startPose, sr = num(sp.headingDeg, 0) * Math.PI / 180;
+  drawRobot(sp.x, sp.y, num(sp.headingDeg, 0), css('--ink'), 1.5);
   cx.fillStyle = css('--ink'); cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 7, 0, 7); cx.fill();
   cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(sp.x), py(sp.y)); cx.lineTo(px(sp.x + 10 * Math.cos(sr)), py(sp.y + 10 * Math.sin(sr))); cx.stroke();
   cx.fillText('start', px(sp.x) + 9, py(sp.y) + 4);
@@ -764,7 +767,7 @@ function square(x, y, c, big) {
 let lastWarns = [];
 function renderChecks(sim) {
   const el = document.getElementById('checks');
-  const seen = new Set(); lastWarns = sim.warn.filter(w => { const k = w.text + '|' + planId(w.b); if (seen.has(k)) return false; seen.add(k); return true; });
+  const seen = new Set(); lastWarns = sim.warn.filter(w => { const k = w.text + '|' + (w.b ? planId(w.b) : ''); if (seen.has(k)) return false; seen.add(k); return true; });
   const warns = lastWarns;
   const over = sim.time > BUDGET_S;
   el.innerHTML = `<div class="msg ${over ? 'bad' : 'ok'}">Worst-case time ${sim.time.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''} <span class="hint">(timeouts counted in full; drive time is a rough estimate)</span></div>` +
@@ -846,8 +849,8 @@ tipEl.style.cssText = 'position:fixed;display:none;pointer-events:none;z-index:5
 document.body.appendChild(tipEl);
 function dragTip(e, h) {
   let t;
-  if (h.kind === 'head') t = `heading ${h.b.headingDeg}°`;
-  else if (h.kind === 'starthead') t = `heading ${plan.startPose.headingDeg}°`;
+  if (h.kind === 'head') t = `heading ${num(h.b.headingDeg, 0)}°`;
+  else if (h.kind === 'starthead') t = `heading ${num(plan.startPose.headingDeg, 0)}°`;
   else {
     const o = h.kind === 'via' ? h.b.via[h.i] : h.kind === 'end' ? h.b : h.kind === 'start' ? plan.startPose : h.p;
     t = `${o.x.toFixed(2)}, ${o.y.toFixed(2)}`;
@@ -938,7 +941,7 @@ function findParent(list, b) {
 const pathTimeoutMs = b => b.blocks.reduce((t, k) => t + (k.type === 'goto' && k.timeoutMs > 0 ? k.timeoutMs : 0), 0);   // a path's limit is the sum of its gotos' timeouts
 function summary(b) {
   switch (b.type) {
-    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${b.headingDeg}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ''}`;
+    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ''}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
     case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;

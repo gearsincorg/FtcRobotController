@@ -62,6 +62,8 @@ def check_blocks(blocks, where):
         at = f"{where}[{i + 1}] {b.get('type')}"
         if b.get("type") == "goto" and not float(b.get("timeoutMs", 0)) > 0:
             raise ValueError(f"{at} '{b.get('label', '')}': needs a timeout (timeoutMs above 0)")
+        if b.get("type") == "goto" and not isinstance(b.get("headingDeg"), (int, float)):
+            raise ValueError(f"{at} '{b.get('label', '')}': has no headingDeg (a named point only sets x and y)")
         if b.get("type") == "path":
             if not b["blocks"] or any(k.get("type") != "goto" for k in b["blocks"]):
                 raise ValueError(f"{at}: a path needs at least one goto and holds only gotos")

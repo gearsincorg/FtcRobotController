@@ -11,7 +11,7 @@ window.PLAN_POINTS = {
       "id": "p4",
       "name": "Garden corner",
       "x": 7,
-      "y": 9
+      "y": 10
     },
     {
       "id": "p15",
@@ -65,7 +65,7 @@ window.PLAN_POINTS = {
       "id": "p5",
       "name": "Near shoot",
       "x": 31.5,
-      "y": 33.5
+      "y": 38
     },
     {
       "id": "p9",
