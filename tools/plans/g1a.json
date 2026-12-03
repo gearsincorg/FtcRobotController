@@ -66,7 +66,7 @@
         }
       ],
       "maxSpeed": 40,
-      "timeoutMs": 3000,
+      "timeoutMs": 2000,
       "headingDeg": 90
     },
     {
@@ -146,10 +146,8 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Top flower",
-                  "pointId": "p8",
                   "x": 48,
-                  "y": 128,
+                  "y": 124,
                   "via": [
                     {
                       "x": 35.5,
@@ -162,7 +160,9 @@
                   ],
                   "maxSpeed": 40,
                   "timeoutMs": 2500,
-                  "headingDeg": 90
+                  "headingDeg": 90,
+                  "pointId": "p19",
+                  "point": "Top flower Shot"
                 }
               ]
             },
@@ -213,10 +213,8 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Top flower",
-                  "pointId": "p8",
                   "x": 48,
-                  "y": 128,
+                  "y": 124,
                   "via": [
                     {
                       "x": 35.5,
@@ -229,7 +227,9 @@
                   ],
                   "maxSpeed": 40,
                   "timeoutMs": 3000,
-                  "headingDeg": 90
+                  "headingDeg": 90,
+                  "pointId": "p19",
+                  "point": "Top flower Shot"
                 }
               ]
             },
@@ -258,22 +258,46 @@
       "type": "parallel",
       "blocks": [
         {
-          "type": "jiggle",
-          "ms": 1000
+          "type": "shoot"
         },
         {
-          "type": "shoot"
+          "type": "goto",
+          "label": "goto",
+          "x": 48,
+          "y": 128,
+          "headingDeg": 90,
+          "maxSpeed": 40,
+          "via": [],
+          "pointId": "p8",
+          "point": "Top flower",
+          "timeoutMs": 1000
         }
       ]
     },
     {
-      "type": "prune",
-      "power": 0.4,
-      "ms": 250
+      "type": "jiggle",
+      "ms": 1000
     },
     {
-      "type": "shoot",
-      "minShootTimeMs": 2000
+      "type": "parallel",
+      "blocks": [
+        {
+          "type": "goto",
+          "label": "goto",
+          "x": 48,
+          "y": 124,
+          "headingDeg": 90,
+          "maxSpeed": 40,
+          "via": [],
+          "pointId": "p19",
+          "point": "Top flower Shot",
+          "timeoutMs": 500
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 1500
+        }
+      ]
     },
     {
       "type": "parallel",

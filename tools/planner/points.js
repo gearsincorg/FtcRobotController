@@ -1,5 +1,5 @@
 window.PLAN_POINTS = {
-  "nextId": 19,
+  "nextId": 20,
   "points": [
     {
       "id": "p7",
@@ -18,6 +18,12 @@ window.PLAN_POINTS = {
       "name": "Garden corner",
       "x": 6.5,
       "y": 9.5
+    },
+    {
+      "id": "p18",
+      "name": "Garden lane",
+      "x": 32,
+      "y": 56
     },
     {
       "id": "p2",
@@ -56,12 +62,6 @@ window.PLAN_POINTS = {
       "y": 134.1
     },
     {
-      "id": "p5",
-      "name": "Near shoot",
-      "x": 31.5,
-      "y": 38
-    },
-    {
       "id": "p9",
       "name": "Park left",
       "x": 13,
@@ -86,6 +86,12 @@ window.PLAN_POINTS = {
       "y": 128
     },
     {
+      "id": "p19",
+      "name": "Top flower Shot",
+      "x": 48,
+      "y": 124
+    },
+    {
       "id": "p15",
       "name": "Under garden",
       "x": 60,
@@ -96,12 +102,6 @@ window.PLAN_POINTS = {
       "name": "Under loading",
       "x": 60,
       "y": 108
-    },
-    {
-      "id": "p18",
-      "name": "Garden lane",
-      "x": 32,
-      "y": 56
     }
   ]
 };
