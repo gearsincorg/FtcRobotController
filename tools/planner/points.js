@@ -83,13 +83,13 @@ window.PLAN_POINTS = {
       "id": "p8",
       "name": "Top flower",
       "x": 48,
-      "y": 128
+      "y": 129
     },
     {
       "id": "p19",
       "name": "Top flower Shot",
       "x": 48,
-      "y": 124
+      "y": 123
     },
     {
       "id": "p15",
