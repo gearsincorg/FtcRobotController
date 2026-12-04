@@ -102,10 +102,11 @@ tasks.named('preBuild') { dependsOn 'adbConnect' }
 // with tools/plan_push.py.  Not hooked to any build: the "Connect and Deploy to Robot" run configurations
 // (.run/) list it after the install task.  Best effort, like adbConnect: it never fails the build, and skips
 // quietly if the hub isn't reachable, Python is missing or there are no plans.  It overwrites the hub's copies
-// (the previous one is kept as .bak), so a plan edited on the hub and never pulled would be replaced.
+// (the previous one is kept as .bak), so a plan edited on the hub and never pulled would be replaced, and it
+// passes --prune: a plan on the hub that is no longer in tools/plans is renamed NAME.json.bak (gone from the menu).
 tasks.register('pushPlans') {
     group = 'build'
-    description = 'Runs tools/plan_push.py push: plans and named points to the Control Hub (skips if unreachable)'
+    description = 'Runs tools/plan_push.py push --prune: plans and named points to the Control Hub, plans no longer in tools/plans retired there (skips if unreachable)'
     mustRunAfter 'adbConnect'
 
     def script = rootProject.file('tools/plan_push.py')
@@ -126,7 +127,7 @@ tasks.register('pushPlans') {
                 reachable = true
             } catch (IOException ignored) { }
             if (!reachable) { logger.lifecycle('pushPlans: Control Hub not reachable - skipping (not on its Wi-Fi?).'); return }
-            def pb = new ProcessBuilder(python, script.absolutePath, 'push')
+            def pb = new ProcessBuilder(python, script.absolutePath, 'push', '--prune')
             pb.directory(rootProject.projectDir)
             pb.redirectErrorStream(true)
             def proc = pb.start()

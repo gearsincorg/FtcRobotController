@@ -7,7 +7,11 @@
                                               an existing plan on the hub is kept as NAME.json.bak.
                                               Poses linked to a named point (tools/planner/points.js)
                                               get the point's current numbers in the pushed copy as a
-                                              cache (the file in tools/plans is not changed)
+                                              cache (the file in tools/plans is not changed).
+                                              --prune (default push only, not with FILEs) also retires
+                                              every plan on the hub that is no longer in tools/plans:
+                                              it is renamed NAME.json.bak, so it leaves the Path menu
+                                              but can be got back.  The deploy's pushPlans uses it
   python tools/plan_push.py push-points       copy ONLY the named points to the hub
                                               (/sdcard/FIRST/auto_points.json, old one kept as .bak).  The
                                               robot looks every linked start pose and goto up there when it
@@ -189,7 +193,10 @@ def usage():
 
 def push(files):
     no_points = "--no-points" in files
-    files = [f for f in files if f != "--no-points"]
+    prune = "--prune" in files
+    files = [f for f in files if f not in ("--no-points", "--prune")]
+    if prune and files:
+        fail("--prune only works when pushing every plan (no FILE arguments)")
     paths = [Path(f) for f in files] or sorted(LOCAL.glob("*.json"))
     if not paths:
         fail(f"no plans to push (looked in {LOCAL.relative_to(ROOT)})")
@@ -215,6 +222,14 @@ def push(files):
             run(adb, "shell", "cp", dest, dest + ".bak", check=False)
             run(adb, "push", str(staged), dest)
             print(f"Pushed {p.name} -> {dest}")
+    if prune:
+        # Only after every plan above was pushed.  A plan that is on the hub but not in tools/plans (deleted or
+        # renamed on the PC) is moved to NAME.json.bak, so it stops showing in the Path menu but is not lost.
+        keep = {p.name for p in paths}
+        for n in hub_names(adb):
+            if n not in keep:
+                run(adb, "shell", "mv", "-f", f"{HUB_DIR}/{n}", f"{HUB_DIR}/{n}.bak")
+                print(f"Retired {n} (not in tools/plans) -> {n}.bak")
     if not no_points:
         push_points(adb)
     if dead:
