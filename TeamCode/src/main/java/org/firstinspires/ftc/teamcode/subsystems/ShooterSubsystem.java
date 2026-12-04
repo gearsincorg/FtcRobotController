@@ -165,7 +165,7 @@ public class ShooterSubsystem extends SubsystemBase {
     //              (measured by differencing it every loop; 0 = off).
     //   LEAD_FILTER 0..1: weight of the newest sample of that rate (velocity is noisy; lower = smoother
     //              but later).
-    public static final double TURRET_KV_LEAD     = 1.0;
+    public static final double TURRET_KV_LEAD     = 1.0;  // set this to zero for no lead.  was 1.0
     private static final double TURRET_LEAD_FILTER = 0.5;
     private static final double TURRET_LEAD_RATE_MAX = 8.0;   // rad/s, sanity clamp
     // Battery compensation (2026-11-30): the turret loop's power is in units of "power at this battery
@@ -176,7 +176,11 @@ public class ShooterSubsystem extends SubsystemBase {
     public static final double TURRET_NOMINAL_VOLTS = 12.8;
     private static final double TURRET_VOLTS_SCALE_MAX = 1.5;
     public static final double TURRET_LATENCY_S   = 0;
-    public static final double TURRET_KS_RAMP_RAD = 0;
+    // Ks ramps in over this much error past the deadband (0 = full Ks at once).  0.02 rad since
+    // 2026-12-03: FULL logs showed the turret hunting as a move ended (error flipping sign every
+    // loop, +-1..3 deg, Ks +-0.12 kicking it ~3 encoder ticks past a 1-2 tick error).  0.03 cut the
+    // chatter ~40% but left the turret ~0.35 deg further off when still, so 0.02.
+    public static final double TURRET_KS_RAMP_RAD = 0.02;
     private static final double TURRET_TOLERANCE_RAD  = Math.toRadians(5);
     // Not shooting: the turret is kept within +-180 deg; it flips only once the aim is this far past
     // 180, so it doesn't flip back and forth with the goal straight ahead.  Keep 180 + this inside
