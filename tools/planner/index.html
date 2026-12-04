@@ -1338,8 +1338,19 @@ document.getElementById('fileIn').onchange = e => {
 const PLANS_DIR = 'tools/plans', POINTS_PATH = 'tools/planner/points.js', SETTINGS_PATH = 'tools/planner/settings.json';
 let projectDir = null, pendingDir = null, flashTimer = null;
 const projStatus = (text, cls) => { const el = document.getElementById('projStatus'); el.textContent = text; el.className = 'msg ' + (cls || ''); };
+// Status messages ("Deleted ...", "Saved ...") pop up next to the mouse, where you are looking; with no mouse
+// movement seen yet they use the bottom-right corner (the CSS default).
+let lastPtr = null;
+for (const ev of ['pointermove', 'pointerdown']) document.addEventListener(ev, e => { lastPtr = { x: e.clientX, y: e.clientY }; }, true);
 function flash(text) {
   const el = document.getElementById('saveMsg'); el.textContent = text;
+  if (lastPtr) {
+    const w = el.offsetWidth, h = el.offsetHeight, m = 8;   // measured now that it has its text (not empty, so shown)
+    let x = lastPtr.x + 14, y = lastPtr.y + 18;
+    if (x + w > innerWidth - m) x = Math.max(m, lastPtr.x - w - 14);    // no room to the right: put it left of the cursor
+    if (y + h > innerHeight - m) y = Math.max(m, lastPtr.y - h - 14);   // no room below: above the cursor
+    el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.left = x + 'px'; el.style.top = y + 'px';
+  }
   clearTimeout(flashTimer); flashTimer = setTimeout(() => { el.textContent = ''; }, 7000);
 }
 async function dirAt(path, create) {
@@ -1415,12 +1426,20 @@ async function refreshPlanList() {
 // Delete: removes tools/plans/<this plan's file name>.json (the file Save would write).  No Recycle Bin.
 let planFiles = new Set();
 const planFileName = () => (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
-function updateDeleteButton() {   // only enabled when this plan has a file in tools/plans
-  const b = document.getElementById('btnDelete');
-  if (b) b.disabled = !projectDir || !planFiles.has(planFileName());
+function updateDeleteButton() {   // only enabled when this plan has a file in tools/plans, and the plan is not locked
+  const b = document.getElementById('btnDelete'); if (!b) return;
+  const locked = !!(plan && plan.locked);
+  b.disabled = locked || !projectDir || !planFiles.has(planFileName());
+  b.textContent = locked ? '🔒 Delete…' : 'Delete…';
+  b.title = locked ? 'This plan is locked, so it cannot be deleted. Unlock it (Lock button under the map) and Save All first.'
+                   : "Delete this plan's file from tools/plans";
 }
 document.getElementById('btnDelete').onclick = async () => {
   const name = planFileName();
+  if (plan.locked) { flash('This plan is locked: unlock it and Save All before deleting its file.'); return; }
+  // The plan open here may have been unlocked without saving: the FILE is what gets deleted, so check it too.
+  try { if (JSON.parse(await readText(PLANS_DIR + '/' + name + '.json')).locked) { flash('The saved file ' + name + '.json is locked: unlock the plan and Save All first, then delete.'); return; } }
+  catch (e) { /* unreadable: the delete below reports the problem */ }
   if (!confirm('Delete tools/plans/' + name + '.json ?\n\nThis can\'t be undone: it does not go to the Recycle Bin. If the file is committed to git you can restore it from there. The copy on the Control Hub is not touched (python tools/plan_push.py delete ' + name + ').\n\nThe plan stays open in the editor, unsaved.')) return;
   try {
     await (await dirAt(PLANS_DIR)).removeEntry(name + '.json');
@@ -1508,7 +1527,7 @@ document.getElementById('btnLock').onclick = () => {
   save(); histReset(); renderAll();
   flash(plan.locked ? 'Plan locked. Save All to keep the lock in the file.' : 'Plan unlocked.');
 };
-function renderAll() { animStop(); nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDirty(); }
+function renderAll() { animStop(); nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDeleteButton(); updateDirty(); }
 const draftPlan = loadSaved();   // the working copy from the last session, if any
 plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
