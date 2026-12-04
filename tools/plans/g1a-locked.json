@@ -61,13 +61,13 @@
       "y": 24,
       "via": [
         {
-          "x": 14.5,
-          "y": 21.5
+          "x": 19,
+          "y": 13.5
         }
       ],
       "maxSpeed": 40,
       "timeoutMs": 2000,
-      "headingDeg": 90
+      "headingDeg": 100
     },
     {
       "type": "checkHive",
@@ -104,6 +104,11 @@
           "type": "collect",
           "timeoutMs": 1000,
           "jiggleMs": 1000
+        },
+        {
+          "type": "prune",
+          "power": 0.4,
+          "ms": 250
         },
         {
           "type": "parallel",
@@ -147,7 +152,7 @@
                   "type": "goto",
                   "label": "",
                   "x": 48,
-                  "y": 124,
+                  "y": 123,
                   "via": [
                     {
                       "x": 35.5,
@@ -214,7 +219,7 @@
                   "type": "goto",
                   "label": "",
                   "x": 48,
-                  "y": 124,
+                  "y": 123,
                   "via": [
                     {
                       "x": 35.5,
@@ -271,7 +276,7 @@
               "type": "goto",
               "label": "goto",
               "x": 48,
-              "y": 128,
+              "y": 129,
               "headingDeg": 90,
               "maxSpeed": 40,
               "via": [],
@@ -289,25 +294,20 @@
       "jiggleMs": 1000
     },
     {
-      "type": "parallel",
-      "blocks": [
-        {
-          "type": "goto",
-          "label": "goto",
-          "x": 48,
-          "y": 124,
-          "headingDeg": 90,
-          "maxSpeed": 40,
-          "via": [],
-          "pointId": "p19",
-          "point": "Top flower Shot",
-          "timeoutMs": 500
-        },
-        {
-          "type": "shoot",
-          "minShootTimeMs": 1500
-        }
-      ]
+      "type": "goto",
+      "label": "goto",
+      "x": 48,
+      "y": 123,
+      "headingDeg": 90,
+      "maxSpeed": 50,
+      "via": [],
+      "pointId": "p19",
+      "point": "Top flower Shot",
+      "timeoutMs": 500
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 1500
     },
     {
       "type": "parallel",
