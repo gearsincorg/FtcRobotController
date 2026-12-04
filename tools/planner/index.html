@@ -53,6 +53,8 @@
   .tree .blk[draggable=true] { cursor: grab; }
   .tree .blk.playing { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }   /* the animation's position: subtle, no layout change */
   .tree .blk.playing .t b::before { content: '▸ '; color: var(--accent); }
+  .tree .blk.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); box-shadow: inset 3px 0 0 var(--bad); }   /* a goto with no timeout: the robot refuses the plan */
+  .tree .blk.bad .t, .tree .blk.bad .t span { color: var(--bad); }
   .tree .blk.dragging { opacity: .4; }
   .tree .blk.drop-before { box-shadow: 0 -3px 0 var(--accent); }
   .tree .blk.drop-after { box-shadow: 0 3px 0 var(--accent); }
@@ -1111,7 +1113,7 @@ function findParent(list, b) {
 const pathTimeoutMs = b => b.blocks.reduce((t, k) => t + (k.type === 'goto' && k.timeoutMs > 0 ? k.timeoutMs : 0), 0);   // a path's limit is the sum of its gotos' timeouts
 function summary(b) {
   switch (b.type) {
-    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ''}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ''}`;
+    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ''}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ' ⚠ no timeout'}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
     case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;
@@ -1143,7 +1145,7 @@ function listEl(list, name, isRoot) {
   head.ondrop = e => { e.preventDefault(); head.classList.remove('drop'); dropBlock(list, list.length); };
   wrap.appendChild(head);
   list.forEach((b, i) => {
-    const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '');
+    const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '') + (b.type === 'goto' && !(b.timeoutMs > 0) ? ' bad' : '');
     rowOf.set(b, row);
     row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
     row.onclick = e => { if (e.target.tagName !== 'BUTTON') { selected = b; renderAll(); } };
