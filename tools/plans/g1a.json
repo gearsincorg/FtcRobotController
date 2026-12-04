@@ -261,16 +261,25 @@
           "type": "shoot"
         },
         {
-          "type": "goto",
-          "label": "goto",
-          "x": 48,
-          "y": 128,
-          "headingDeg": 90,
-          "maxSpeed": 40,
-          "via": [],
-          "pointId": "p8",
-          "point": "Top flower",
-          "timeoutMs": 1000
+          "type": "sequence",
+          "blocks": [
+            {
+              "type": "wait",
+              "ms": 500
+            },
+            {
+              "type": "goto",
+              "label": "goto",
+              "x": 48,
+              "y": 128,
+              "headingDeg": 90,
+              "maxSpeed": 40,
+              "via": [],
+              "pointId": "p8",
+              "point": "Top flower",
+              "timeoutMs": 1000
+            }
+          ]
         }
       ]
     },

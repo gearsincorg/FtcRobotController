@@ -10,6 +10,7 @@ import com.seattlesolvers.solverslib.command.WaitCommand;
 import org.firstinspires.ftc.teamcode.BiobuzzRobot;
 import org.firstinspires.ftc.teamcode.Commands.JiggleCommand;
 import org.firstinspires.ftc.teamcode.Commands.PruneCommand;
+import com.seattlesolvers.solverslib.command.InstantCommand;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -30,7 +31,10 @@ import org.json.JSONObject;
  *   prune      power (0.4), ms (250)
  *   flower     position: up | down | bump (required)
  *   wait       ms (1000)
- *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now
+ *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now;
+ *              remember (flag name, optional): that flag is SET when the hive is tipped
+ *   setFlag    flag (name, required): set the named flag (it stays set for the rest of the run; flags start not set)
+ *   ifFlag     flag (name, required), ifSet [blocks], ifNotSet [blocks] (required): branch on the flag when the block starts
  *   waitHiveUp timeoutMs (0 = wait for ever)
  *   parallel / sequence   blocks [..] (required): run the children together / one after another
  */
@@ -42,10 +46,12 @@ public class PlanBuilder {
     public static Command build(BiobuzzRobot robot, AutoPlan plan, int delaySec) {
         try {
             robot.setStartPose(plan.startPose);
+            java.util.Set<String> flags = new java.util.HashSet<>();   // named flags for this run (setFlag / ifFlag / checkHive remember)
             SequentialCommandGroup auto = new SequentialCommandGroup();
+            auto.addCommands(new InstantCommand(flags::clear));
             if (delaySec > 0) auto.addCommands(new WaitCommand(delaySec * 1000L));
             auto.addCommands(robot.shooter.startTrackingCommand());
-            auto.addCommands(sequence(robot, plan.blocks));
+            auto.addCommands(sequence(robot, flags, plan.blocks));
             auto.addCommands(robot.shooter.stopTrackingCommand());
             return auto;
         } catch (Exception e) {
@@ -64,13 +70,13 @@ public class PlanBuilder {
                 b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0));
     }
 
-    private static Command sequence(BiobuzzRobot robot, JSONArray list) throws Exception {
+    private static Command sequence(BiobuzzRobot robot, java.util.Set<String> flags, JSONArray list) throws Exception {
         SequentialCommandGroup seq = new SequentialCommandGroup();
-        for (int i = 0; i < list.length(); i++) seq.addCommands(block(robot, list.getJSONObject(i)));
+        for (int i = 0; i < list.length(); i++) seq.addCommands(block(robot, flags, list.getJSONObject(i)));
         return seq;
     }
 
-    private static Command block(BiobuzzRobot robot, JSONObject b) throws Exception {
+    private static Command block(BiobuzzRobot robot, java.util.Set<String> flags, JSONObject b) throws Exception {
         switch (b.getString("type")) {
             case "goto":
                 return new GoToCommand(robot, java.util.Collections.singletonList(leg(b)))
@@ -109,11 +115,27 @@ public class PlanBuilder {
                 }
             case "wait":
                 return new WaitCommand(b.optLong("ms", 1000));
-            case "checkHive":
+            case "checkHive": {
+                String remember = b.optString("remember", "").trim();
+                Command tipped = sequence(robot, flags, b.getJSONArray("ifTipped"));
+                if (!remember.isEmpty())
+                    tipped = new SequentialCommandGroup(new InstantCommand(() -> flags.add(remember)), tipped);
                 return new ConditionalCommand(
-                        sequence(robot, b.getJSONArray("ifUp")),
-                        sequence(robot, b.getJSONArray("ifTipped")),
+                        sequence(robot, flags, b.getJSONArray("ifUp")),
+                        tipped,
                         robot.vision::isHiveUp);
+            }
+            case "setFlag": {
+                String name = b.getString("flag").trim();
+                return new InstantCommand(() -> flags.add(name));
+            }
+            case "ifFlag": {
+                String name = b.getString("flag").trim();
+                return new ConditionalCommand(
+                        sequence(robot, flags, b.getJSONArray("ifSet")),
+                        sequence(robot, flags, b.getJSONArray("ifNotSet")),
+                        () -> flags.contains(name));
+            }
             case "waitHiveUp": {
                 long timeout = b.optLong("timeoutMs", 0);
                 return timeout > 0 ? robot.vision.waitForTipUpCommand(timeout)
@@ -122,11 +144,11 @@ public class PlanBuilder {
             case "parallel": {
                 JSONArray kids = b.getJSONArray("blocks");
                 ParallelCommandGroup par = new ParallelCommandGroup();
-                for (int i = 0; i < kids.length(); i++) par.addCommands(block(robot, kids.getJSONObject(i)));
+                for (int i = 0; i < kids.length(); i++) par.addCommands(block(robot, flags, kids.getJSONObject(i)));
                 return par;
             }
             case "sequence":
-                return sequence(robot, b.getJSONArray("blocks"));
+                return sequence(robot, flags, b.getJSONArray("blocks"));
             default:
                 throw new Exception("unknown block type " + b.getString("type"));
         }
