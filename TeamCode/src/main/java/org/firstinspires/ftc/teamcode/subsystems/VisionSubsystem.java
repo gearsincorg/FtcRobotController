@@ -410,8 +410,17 @@ public class VisionSubsystem extends SubsystemBase {
         return aprilTag != null && aprilTagSwitch.hasResults() && findCluster() != null;
     }
 
+    /**
+     * True until the AprilTag processor has processed a frame since it was switched on (also while the
+     * camera or processor doesn't exist): the condition behind the init Hive line's "waiting for a frame".
+     * Auto init flashes the indicators for it, so the drive team sees the camera is not giving video.
+     */
+    public boolean isWaitingForFrame() {
+        return aprilTag == null || !aprilTagSwitch.hasResults();
+    }
+
     public String rawPitchText() {
-        if (aprilTag == null || !aprilTagSwitch.hasResults()) return "waiting for a frame";
+        if (isWaitingForFrame()) return "waiting for a frame";
         AprilTagClusterDetection c = findCluster();
         return (c == null) ? "not seen (" + targetName + ")"
                 : String.format("%s  pitch %5.1f deg  roll %5.1f  (%5.1f) rng %4.1f",
