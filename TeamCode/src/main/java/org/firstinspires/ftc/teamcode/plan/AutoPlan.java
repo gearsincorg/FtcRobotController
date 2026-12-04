@@ -49,6 +49,7 @@ public class AutoPlan {
     public final String pointsInfo;
 
     private int counted;
+    private final java.util.Set<String> flagsSet = new java.util.HashSet<>(), flagsTested = new java.util.HashSet<>();
     private final Map<String, JSONObject> points;   // id -> {name, x, y}; null if the plan links no point
 
     private AutoPlan(String name, JSONObject json) throws Exception {
@@ -71,6 +72,8 @@ public class AutoPlan {
         this.blocks = json.getJSONArray("blocks");
         check(blocks, "blocks");
         this.blockCount = counted;
+        for (String f : flagsTested) if (!flagsSet.contains(f)) warnings.add("flag '" + f + "' is tested by an ifFlag but nothing sets it (always not set)");
+        for (String f : flagsSet) if (!flagsTested.contains(f)) warnings.add("flag '" + f + "' is set but never tested");
     }
 
     public static File pointsFile() {
@@ -167,7 +170,7 @@ public class AutoPlan {
     // == Checking ==============================================================
 
     private static final List<String> TYPES = Arrays.asList(
-            "goto", "shoot", "collect", "jiggle", "prune", "flower", "wait", "checkHive", "waitHiveUp",
+            "goto", "shoot", "collect", "jiggle", "prune", "flower", "wait", "checkHive", "waitHiveUp", "setFlag", "ifFlag",
             "parallel", "sequence", "path");
 
     private void check(JSONArray list, String where) throws Exception {
@@ -200,6 +203,17 @@ public class AutoPlan {
                 case "checkHive":
                     check(b.getJSONArray("ifUp"), at + ".ifUp");
                     check(b.getJSONArray("ifTipped"), at + ".ifTipped");
+                    if (!b.optString("remember", "").trim().isEmpty()) flagsSet.add(b.getString("remember").trim());
+                    break;
+                case "setFlag":
+                    if (b.optString("flag", "").trim().isEmpty()) throw new Exception(at + ": needs a flag name");
+                    flagsSet.add(b.getString("flag").trim());
+                    break;
+                case "ifFlag":
+                    if (b.optString("flag", "").trim().isEmpty()) throw new Exception(at + ": needs a flag name");
+                    flagsTested.add(b.getString("flag").trim());
+                    check(b.getJSONArray("ifSet"), at + ".ifSet");
+                    check(b.getJSONArray("ifNotSet"), at + ".ifNotSet");
                     break;
                 case "parallel":
                 case "sequence":

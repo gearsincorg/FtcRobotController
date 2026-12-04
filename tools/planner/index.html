@@ -116,7 +116,7 @@
       <span class="hint" id="toolHint"></span>
     </div>
     <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label></div>
-    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
+    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped / branch not expected</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
     <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
   <div id="splitter" title="Drag to make the map wider or narrower (double-click: reset)"></div>
@@ -178,7 +178,9 @@ const SCHEMA = {
   prune:      { label: 'prune',      fields: [['power','num',0.4],['ms','num',250]] },
   flower:     { label: 'flower',     fields: [['position','select','down',['up','down','bump']]] },
   wait:       { label: 'wait',       fields: [['ms','num',1000]] },
-  checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [] },
+  checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [['remember','text','']] },   // remember: optional flag name, set when the hive is tipped
+  setFlag:    { label: 'set flag',   fields: [['flag','text','']] },
+  ifFlag:     { label: 'if flag',    lists: ['ifSet','ifNotSet'], fields: [['flag','text','']] },
   waitHiveUp: { label: 'wait hive up', fields: [['timeoutMs','num',0]] },
   parallel:   { label: 'parallel',   lists: ['blocks'], fields: [] },
   sequence:   { label: 'sequence',   lists: ['blocks'], fields: [] },
@@ -191,7 +193,9 @@ const HELP = {
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
   prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
   flower: 'Move the flower servo.', wait: 'Pause.',
-  checkHive: 'Branch on the hive tilt at this moment: ifUp blocks, or ifTipped blocks.',
+  checkHive: 'Branch on the hive tilt at this moment: ifUp blocks, or ifTipped blocks. remember (optional): a flag name that is SET when the hive is tipped, so a later If flag block can act on it.',
+  setFlag: 'Set a named flag (it stays set for the rest of the run). Test it later with an If flag block. Flags start not set.',
+  ifFlag: 'Branch on a named flag, decided when this block starts: if set blocks, or if not set blocks. A flag nobody has set is not set.',
   waitHiveUp: 'Wait until the hive is up (timeoutMs 0 = for ever).',
   parallel: 'Run the child blocks at the same time; ends when all end.',
   sequence: 'Run the child blocks one after another (useful inside parallel).',
@@ -554,11 +558,14 @@ function drawRobot(x, y, hDeg, col, w) {
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
 function simulate() {
   const out = { segs: [], warn: [], time: 0, worst: 0, moves: [], spans: [], start: null };
+  let flags = new Set();   // flags set so far along the expected path (the one the estimate and the animation follow)
+  const ever = new Set(), tested = new Set();   // flags set anywhere earlier in the walk / tested anywhere
   const start = { x: plan.startPose.x, y: plan.startPose.y, h: num(plan.startPose.headingDeg, 0) };
   if (typeof plan.startPose.headingDeg !== 'number') out.warn.push({ text: 'the start pose has no heading (type one in the Start pose box; the robot refuses the plan)' });
   out.start = start;
   const total = run(plan.blocks, start, 0, out, 0);
   out.time = total.time; out.worst = total.worst;
+  for (const n of ever) if (!tested.has(n)) out.warn.push({ text: `flag '${n}' is set but never tested by an If flag block` });
   return out;
 
   function run(list, pos, alt, out, at) {   // `at`: seconds from the start of the plan when this list begins
@@ -571,7 +578,7 @@ function simulate() {
   }
   function one(b, pos, alt, out, at) {   // runs the block and records when it is active (leaf blocks only; the hive-up branch)
     const r = one0(b, pos, alt, out, at);
-    if (alt !== 2 && !['parallel', 'sequence', 'checkHive', 'path'].includes(b.type)) out.spans.push({ b, t0: at, t1: at + r.time });
+    if (alt !== 2 && !['parallel', 'sequence', 'checkHive', 'ifFlag', 'path'].includes(b.type)) out.spans.push({ b, t0: at, t1: at + r.time });
     return r;
   }
   function one0(b, pos, alt, out, at) {
@@ -599,10 +606,36 @@ function simulate() {
       case 'waitHiveUp': return { pos, time: (b.timeoutMs || 0) / 1000 };
       case 'flower': return { pos, time: 0.2 };
       case 'checkHive': {
-        const a = run(b.ifUp, pos, 1, out, at), c = run(b.ifTipped, pos, 2, out, at);
+        const f0 = flags, fl = String(b.remember || '').trim();
+        const a = run(b.ifUp, pos, 1, out, at), fUp = flags;
+        flags = new Set(f0); if (fl) { flags.add(fl); ever.add(fl); }
+        const c = run(b.ifTipped, pos, 2, out, at);
+        flags = fUp;   // the estimate follows the hive-up branch
         return { pos: a.pos, time: Math.max(a.time, c.time), worst: Math.max(a.worst, c.worst) };
       }
+      case 'setFlag': {
+        const fl = String(b.flag || '').trim();
+        if (!fl) out.warn.push({ text: 'set flag: needs a flag name (the robot refuses the plan)', b });
+        else { flags = new Set(flags); flags.add(fl); ever.add(fl); }
+        return { pos, time: 0 };
+      }
+      case 'ifFlag': {
+        const fl = String(b.flag || '').trim();
+        if (!fl) out.warn.push({ text: 'if flag: needs a flag name (the robot refuses the plan)', b });
+        else { tested.add(fl); if (!ever.has(fl)) out.warn.push({ text: `if flag '${fl}': nothing sets this flag earlier in the plan, so it is always "not set"`, b }); }
+        const isSet = flags.has(fl), f0 = flags;
+        // the branch the flag is expected to take follows the current drawing/animation; the other is drawn as "not taken" (alt 2)
+        const other = 2;
+        const a = run(isSet ? b.ifSet : b.ifNotSet, pos, alt, out, at), fExp = flags;
+        flags = new Set(f0);
+        const c = run(isSet ? b.ifNotSet : b.ifSet, pos, other, out, at);
+        flags = fExp;
+        return { pos: a.pos, time: a.time, worst: Math.max(a.worst, c.worst) };
+      }
       case 'parallel': {
+        const setsOf = k => { const o = new Set(); (function w(x) { if (x.type === 'setFlag' && x.flag) o.add(String(x.flag).trim()); if (x.type === 'checkHive' && x.remember) o.add(String(x.remember).trim()); for (const l of SCHEMA[x.type].lists || []) x[l].forEach(w); })(k); return o; };
+        const testsOf = k => { const o = new Set(); (function w(x) { if (x.type === 'ifFlag' && x.flag) o.add(String(x.flag).trim()); for (const l of SCHEMA[x.type].lists || []) x[l].forEach(w); })(k); return o; };
+        b.blocks.forEach((k, i) => { for (const n of testsOf(k)) if (!flags.has(n) && b.blocks.some((o, j) => j !== i && setsOf(o).has(n))) out.warn.push({ text: `flag '${n}' is set and tested in different branches of the same parallel: which happens first is not defined`, b }); });
         let time = 0, worst = 0, np = pos, moved = false;
         for (const k of b.blocks) {
           const r = one(k, pos, alt, out, at);
@@ -1085,6 +1118,8 @@ function summary(b) {
     case 'jiggle': return `${b.ms} ms`;
     case 'flower': return b.position;
     case 'wait': return `${b.ms} ms`;
+    case 'setFlag': case 'ifFlag': return b.flag ? `'${b.flag}'` : '⚠ no name';
+    case 'checkHive': return b.remember ? `remember '${b.remember}' if tipped` : '';
     case 'waitHiveUp': return b.timeoutMs ? `${b.timeoutMs} ms` : 'no timeout';
     case 'path': { const g = b.blocks.filter(k => k.type === 'goto'), t = pathTimeoutMs(b); return `${g.length} leg(s), ${t / 1000} s` + (g.some(k => !(k.timeoutMs > 0)) ? ' ⚠ a leg has no timeout' : ''); }
     default: return '';
@@ -1135,7 +1170,7 @@ function listEl(list, name, isRoot) {
     wrap.appendChild(row);
     for (const k of SCHEMA[b.type].lists || []) {
       const sub = document.createElement('div'); sub.className = 'sub';
-      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if hive up' : k === 'ifTipped' ? 'if hive tipped' : b.type === 'path' ? 'legs (gotos only)' : 'children', false));
+      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if hive up' : k === 'ifTipped' ? 'if hive tipped' : k === 'ifSet' ? 'if flag set' : k === 'ifNotSet' ? 'if flag not set' : b.type === 'path' ? 'legs (gotos only)' : 'children', false));
       wrap.appendChild(sub);
     }
   });
@@ -1176,12 +1211,17 @@ function renderAdd() {
 }
 
 // ---------- properties ----------
+function flagNames() {   // every flag name used in the plan, for the suggestions
+  const o = new Set();
+  (function w(list) { for (const x of list) { for (const k of ['flag', 'remember']) if (typeof x[k] === 'string' && x[k].trim()) o.add(x[k].trim()); for (const l of SCHEMA[x.type].lists || []) w(x[l]); } })(plan.blocks);
+  return [...o].sort();
+}
 function renderProps() {
   const el = document.getElementById('props');
   if (!selected) { el.innerHTML = '<span class="hint">Select a block in the list or on the field.</span>'; return; }
   if (el.dataset.for === String(planId(selected)) && el.contains(document.activeElement)) return;   // don't steal focus while typing
   el.dataset.for = String(planId(selected));
-  el.innerHTML = `<div class="hint">${esc(HELP[selected.type])}</div>`;
+  el.innerHTML = `<div class="hint">${esc(HELP[selected.type])}</div><datalist id="flagNames">${flagNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
   const row = document.createElement('div'); row.className = 'row'; el.appendChild(row);
   let pointSel = null;
   if (selected.type === 'goto') {   // link to a named point
@@ -1200,6 +1240,7 @@ function renderProps() {
     if (kind === 'select') { inp = document.createElement('select'); for (const o of opts) inp.add(new Option(o, o)); inp.value = selected[name]; }
     else if (kind === 'bool') { inp = document.createElement('input'); inp.type = 'checkbox'; inp.checked = !!selected[name]; }
     else { inp = document.createElement('input'); inp.type = kind === 'num' ? 'number' : 'text'; inp.step = 'any'; inp.value = selected[name] === undefined ? '' : selected[name];
+      if (name === 'flag' || name === 'remember') { inp.setAttribute('list', 'flagNames'); inp.placeholder = 'flag name'; }
       if (def === undefined) { inp.placeholder = 'required'; inp.style.borderColor = !(selected[name] > 0) ? '#c0392b' : ''; } }
     inp.oninput = inp.onchange = () => {
       if (kind === 'num' && def === undefined && inp.value === '') delete selected[name];   // a required number with no default: empty = not set
