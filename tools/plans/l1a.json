@@ -64,7 +64,8 @@
       "maxSpeed": 0,
       "via": [],
       "pointId": "p19",
-      "point": "Top flower Shot"
+      "point": "Top flower Shot",
+      "timeoutMs": 1500
     },
     {
       "type": "shoot",
