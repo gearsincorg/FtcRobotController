@@ -23,6 +23,9 @@ public class GFORCE_Auto extends CommandOpMode {
     // AprilTag status (yellow = the alliance's hive tag is seen, off = not).  RUN: only the tag status.
     private RgbIndicators rgb;
     private static final long RGB_PHASE_MS = 1000;
+    // While init is still waiting for the first camera frame both indicators flash yellow, 2 times a second
+    // (250 ms on, 250 ms off).
+    private static final long RGB_FLASH_HALF_MS = 250;
 
     @Override
     public void initialize() {
@@ -68,7 +71,14 @@ public class GFORCE_Auto extends CommandOpMode {
         telemetry.addData("Hive", robot.vision.rawPitchText());
         telemetry.update();
 
-        boolean showAlliance = (System.currentTimeMillis() / RGB_PHASE_MS) % 2 == 0;
+        long now = System.currentTimeMillis();
+        if (robot.vision.isWaitingForFrame()) {
+            // The camera has not given a frame yet (the Hive line says so): flash yellow twice a second
+            // until one arrives, then the normal init display below takes over.
+            rgb.set((now / RGB_FLASH_HALF_MS) % 2 == 0 ? RgbIndicators.YELLOW : RgbIndicators.OFF);
+            return;
+        }
+        boolean showAlliance = (now / RGB_PHASE_MS) % 2 == 0;
         rgb.set(showAlliance ? (robot.config.red ? RgbIndicators.RED : RgbIndicators.BLUE)
                              : (robot.vision.isTargetSeenNow() ? RgbIndicators.YELLOW : RgbIndicators.OFF));
     }
