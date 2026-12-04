@@ -67,7 +67,9 @@ def check_blocks(blocks, where):
         if b.get("type") == "path":
             if not b["blocks"] or any(k.get("type") != "goto" for k in b["blocks"]):
                 raise ValueError(f"{at}: a path needs at least one goto and holds only gotos")
-        for k in ("ifUp", "ifTipped", "blocks"):
+        if b.get("type") in ("setFlag", "ifFlag") and not str(b.get("flag", "")).strip():
+            raise ValueError(f"{at}: needs a flag name")
+        for k in ("ifUp", "ifTipped", "ifSet", "ifNotSet", "blocks"):
             if isinstance(b.get(k), list):
                 check_blocks(b[k], at)
 
