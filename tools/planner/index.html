@@ -670,7 +670,7 @@ document.getElementById('zoomOut').onclick = () => zoomBy(1 / 1.25);
 const rotBox = document.getElementById('rotView'); rotBox.checked = rotated;
 rotBox.onchange = () => { rotated = rotBox.checked; try { localStorage.setItem('plannerRot', rotated ? '1' : '0'); } catch (e) {} zoom = 0; applyZoom(); zoom = fitZoom(); applyZoom(); pane.scrollLeft = pane.scrollTop = 0; };
 document.getElementById('zoomFit').onclick = () => { zoom = fitZoom(); applyZoom(); zoom = fitZoom(); applyZoom(); pane.scrollLeft = pane.scrollTop = 0; };   // twice: a scrollbar going away changes the pane's height
-document.getElementById('zoom100').onclick = () => { zoom = 1; applyZoom(); pane.scrollLeft = 0; };
+document.getElementById('zoom100').onclick = () => { zoom = 1; applyZoom(); pane.scrollLeft = 0; pane.scrollTop = pane.scrollHeight; };   // and down to the bottom of the field
 // the splitter between the map and the right-hand column
 const mainEl = document.querySelector('main'), splitter = document.getElementById('splitter');
 const LEFT_MIN = 280, RIGHT_MIN = 340;
