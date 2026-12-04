@@ -102,7 +102,10 @@ public class VisionSubsystem extends SubsystemBase {
     // Tilt reported when the cluster isn't seen: counts as above the threshold (tipped down).
     public static final double NO_CLUSTER_TILT_DEG = 90;
 
-    private int exposureStep = 0;  // 0 = waiting for camera, 1 = manual mode set, 2 = done
+    private boolean exposureVerified = false;   // the camera read back manual mode with our values
+    private long lastExposureNs = 0;
+    private static final long EXPOSURE_RETRY_MS = 100;     // between sends until it reads back right
+    private static final long EXPOSURE_RECHECK_MS = 1000;  // between checks once it has
 
     // == Ball finder ==============================================
     // Only blobs in this size range (pixels) count, as in the test program.  Tune.
@@ -446,27 +449,46 @@ public class VisionSubsystem extends SubsystemBase {
     }
 
     /**
-     * Manual exposure can only be set once the camera is streaming.  Rather than blocking, do it
-     * over successive periodic() calls: set Manual mode first, then exposure and gain.
+     * Manual exposure can only be set once the camera is streaming, and "streaming" is not always
+     * "ready to take controls": a mode or exposure sent too early can be dropped without an error (seen
+     * on the robot: sometimes manual exposure didn't take until the menu value was changed).  So this
+     * doesn't trust a single send: every EXPOSURE_RETRY_MS until it reads back right (mode Manual, the
+     * exposure and gain we asked for) it sends all three again, then keeps checking every
+     * EXPOSURE_RECHECK_MS in case the camera restarted and fell back to auto.
      */
     private void updateExposure() {
-        if (!MANUAL_EXPOSURE || visionPortal == null || exposureStep >= 2) return;
+        if (!MANUAL_EXPOSURE || visionPortal == null) return;
         if (visionPortal.getCameraState() != VisionPortal.CameraState.STREAMING) return;
 
-        if (exposureStep == 0) {
-            ExposureControl exposure = visionPortal.getCameraControl(ExposureControl.class);
-            if (exposure.getMode() != ExposureControl.Mode.Manual) {
-                exposure.setMode(ExposureControl.Mode.Manual);
-            }
-            exposureStep = 1;
-        } else {
-            visionPortal.getCameraControl(ExposureControl.class)
-                    .setExposure((long) exposureMs, TimeUnit.MILLISECONDS);
-            // The camera's gain range is device specific (the Arducam OV9782 is 0..100): clamp.
-            GainControl gain = visionPortal.getCameraControl(GainControl.class);
-            gain.setGain(Math.max(gain.getMinGain(), Math.min(gain.getMaxGain(), gainValue)));
-            exposureStep = 2;
+        long now = System.nanoTime();
+        long wait = exposureVerified ? EXPOSURE_RECHECK_MS : EXPOSURE_RETRY_MS;
+        if (now - lastExposureNs < wait * 1_000_000L) return;
+        lastExposureNs = now;
+
+        ExposureControl exposure = visionPortal.getCameraControl(ExposureControl.class);
+        GainControl gain = visionPortal.getCameraControl(GainControl.class);
+        // The camera's gain range is device specific (the Arducam OV9782 is 0..100): clamp.
+        int wantGain = Math.max(gain.getMinGain(), Math.min(gain.getMaxGain(), gainValue));
+
+        boolean ok = exposure.getMode() == ExposureControl.Mode.Manual
+                && Math.abs(exposure.getExposure(TimeUnit.MILLISECONDS) - exposureMs) <= 1
+                && gain.getGain() == wantGain;
+        if (ok) {
+            exposureVerified = true;
+            return;
         }
+        exposureVerified = false;
+        if (exposure.getMode() != ExposureControl.Mode.Manual) {
+            exposure.setMode(ExposureControl.Mode.Manual);   // exposure is sent on the next try
+            return;
+        }
+        exposure.setExposure((long) exposureMs, TimeUnit.MILLISECONDS);
+        gain.setGain(wantGain);
+    }
+
+    /** True once the camera has read back manual mode with our exposure and gain (telemetry). */
+    public boolean isExposureSet() {
+        return !MANUAL_EXPOSURE || exposureVerified;
     }
 
     /**
@@ -478,7 +500,8 @@ public class VisionSubsystem extends SubsystemBase {
         if (exposureMs == this.exposureMs && gain == this.gainValue) return;
         this.exposureMs = exposureMs;
         this.gainValue = gain;
-        if (exposureStep >= 2) exposureStep = 1;   // manual mode is already set: just re-send the values
+        exposureVerified = false;   // send the new values at the next opportunity
+        lastExposureNs = 0;
     }
 
     /**

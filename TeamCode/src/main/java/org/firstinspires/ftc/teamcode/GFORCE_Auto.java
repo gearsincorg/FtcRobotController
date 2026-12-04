@@ -69,6 +69,7 @@ public class GFORCE_Auto extends CommandOpMode {
                 robot.intake.slotPattern(), robot.intake.isSimulated() ? "  (SIMULATED)" : "");
         telemetry.addData("Turret", "homed at init: it must point straight back (re-init if not)");
         telemetry.addData("Hive", robot.vision.rawPitchText());
+        if (!robot.vision.isExposureSet()) telemetry.addLine("Camera: manual exposure NOT confirmed yet");
         telemetry.update();
 
         long now = System.currentTimeMillis();
