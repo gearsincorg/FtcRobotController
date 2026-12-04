@@ -104,8 +104,14 @@ public class VisionSubsystem extends SubsystemBase {
 
     private boolean exposureVerified = false;   // the camera read back manual mode with our values
     private long lastExposureNs = 0;
-    private static final long EXPOSURE_RETRY_MS = 100;     // between sends until it reads back right
-    private static final long EXPOSURE_RECHECK_MS = 1000;  // between checks once it has
+    // Camera control calls are slow USB transfers that block the loop, so they are kept rare: a fast
+    // burst of tries to catch the camera becoming ready, then slow ones if it still doesn't read back.
+    private int exposureTries = 0;
+    private boolean initLoopSeen = false;   // the opmode calls initLoop(): exposure is only set during init
+    private static final int  EXPOSURE_FAST_TRIES = 15;
+    private static final long EXPOSURE_RETRY_MS = 100;       // between sends while the first tries last
+    private static final long EXPOSURE_SLOW_RETRY_MS = 2000; // after them, until it reads back right
+    private static final long EXPOSURE_RECHECK_MS = 5000;    // between checks once it has
 
     // == Ball finder ==============================================
     // Only blobs in this size range (pixels) count, as in the test program.  Tune.
@@ -212,7 +218,7 @@ public class VisionSubsystem extends SubsystemBase {
 
     @Override
     public void periodic() {
-        updateExposure();
+        if (!initLoopSeen) updateExposure();   // an opmode with an init loop sets exposure there only
         updateTarget();
         updateBall();
         showTelemetry();
@@ -452,7 +458,7 @@ public class VisionSubsystem extends SubsystemBase {
      * Manual exposure can only be set once the camera is streaming, and "streaming" is not always
      * "ready to take controls": a mode or exposure sent too early can be dropped without an error (seen
      * on the robot: sometimes manual exposure didn't take until the menu value was changed).  So this
-     * doesn't trust a single send: every EXPOSURE_RETRY_MS until it reads back right (mode Manual, the
+     * doesn't trust a single send: every EXPOSURE_RETRY_MS (then slower) until it reads back right (mode Manual, the
      * exposure and gain we asked for) it sends all three again, then keeps checking every
      * EXPOSURE_RECHECK_MS in case the camera restarted and fell back to auto.
      */
@@ -461,9 +467,11 @@ public class VisionSubsystem extends SubsystemBase {
         if (visionPortal.getCameraState() != VisionPortal.CameraState.STREAMING) return;
 
         long now = System.nanoTime();
-        long wait = exposureVerified ? EXPOSURE_RECHECK_MS : EXPOSURE_RETRY_MS;
+        long wait = exposureVerified ? EXPOSURE_RECHECK_MS
+                : exposureTries < EXPOSURE_FAST_TRIES ? EXPOSURE_RETRY_MS : EXPOSURE_SLOW_RETRY_MS;
         if (now - lastExposureNs < wait * 1_000_000L) return;
         lastExposureNs = now;
+        exposureTries++;
 
         ExposureControl exposure = visionPortal.getCameraControl(ExposureControl.class);
         GainControl gain = visionPortal.getCameraControl(GainControl.class);
@@ -475,6 +483,7 @@ public class VisionSubsystem extends SubsystemBase {
                 && gain.getGain() == wantGain;
         if (ok) {
             exposureVerified = true;
+            exposureTries = 0;
             return;
         }
         exposureVerified = false;
@@ -501,6 +510,7 @@ public class VisionSubsystem extends SubsystemBase {
         this.exposureMs = exposureMs;
         this.gainValue = gain;
         exposureVerified = false;   // send the new values at the next opportunity
+        exposureTries = 0;
         lastExposureNs = 0;
     }
 
@@ -509,6 +519,7 @@ public class VisionSubsystem extends SubsystemBase {
      * START, but the camera streams during init, so apply manual exposure there too.
      */
     public void initLoop() {
+        initLoopSeen = true;
         updateExposure();
     }
 
