@@ -65,6 +65,10 @@
   .msg { font-size: 13px; margin: 2px 0; } .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
   .legend span { margin-right: 12px; font-size: 12px; color: var(--muted); } .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
   .hint { color: var(--muted); font-size: 12px; }
+  /* locked plan: the parts that edit it are inert and dimmed (selecting a block or point to look at it still works) */
+  body.locked .lockable { opacity: .55; }
+  body.locked .tree .blk button { display: none; }
+  #btnLock.on { background: var(--warn); color: #000; border-color: var(--warn); }
 </style>
 </head>
 <body>
@@ -77,6 +81,7 @@
     <label>Plan name <input type="text" id="planName"></label>
     <span id="dirtyMark" class="msg warn" style="visibility:hidden;margin:0" title="This plan has changes that are not saved to its file">● unsaved</span>
     <button id="btnNew">New</button>
+    <button id="btnUndo" disabled>↶ Undo</button><button id="btnRedo" disabled>↷ Redo</button>
     <button id="btnLoad" title="Open a plan file from anywhere">Load…</button>
     <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
     <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
@@ -107,6 +112,7 @@
       <button id="toolPoint">Add Named Pt</button>
       <button id="toolKeep">Draw keep-out</button>
       <button id="btnSave2" title="Same as the Save All button at the top">Save All</button>
+      <button id="btnLock" title="Lock this plan (saved in the plan file): nothing on the map or in the blocks can be changed until it is unlocked. Named points can still be edited in their table.">Lock</button>
       <span class="hint" id="toolHint"></span>
     </div>
     <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label></div>
@@ -117,7 +123,7 @@
   <section>
     <div class="card"><h2>Check</h2><div id="checks"></div></div>
     <div class="card"><h2>Start pose</h2>
-      <div class="row">
+      <div class="row lockable" id="startRow">
         <label>x <input type="number" step="0.5" id="spx"></label>
         <label>y <input type="number" step="0.5" id="spy"></label>
         <label>heading° <input type="number" step="5" id="sph"></label>
@@ -125,12 +131,12 @@
       </div>
     </div>
     <div class="card"><h2>Blocks</h2>
-      <div class="row" id="addRow"></div>
+      <div class="row lockable" id="addRow"></div>
       <div class="hint">Drag a block by its row: onto the top/bottom half of another block to put it before/after, or onto a list heading (“children”, “if hive up”) to put it at the end of that list. ↑ ↓ also work.</div>
       <div class="tree" id="tree"></div>
     </div>
-    <div class="card" id="propsCard"><h2>Selected block</h2><div id="props"><span class="hint">Select a block in the list or on the field.</span></div></div>
-    <div class="card"><h2>Partner keep-out zones</h2><div id="keeps"></div>
+    <div class="card" id="propsCard"><h2>Selected block</h2><div id="props" class="lockable"><span class="hint">Select a block in the list or on the field.</span></div></div>
+    <div class="card"><h2>Partner keep-out zones</h2><div id="keeps" class="lockable"></div>
       <div class="row"><span class="hint">Robot (used for every keep-out and obstacle check; shown on the field at the start and each goto end):</span></div>
       <div class="row">
         <label>length <input type="number" id="robotL" value="15" step="0.5" min="1"></label>
@@ -197,7 +203,7 @@ let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag 
 function newPlan() {
   return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] };
 }
-function save() { if (typeof animStop === 'function') animStop(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} updateDirty(); }   // the browser's working copy; the FILE is only written by Save
+function save() { if (typeof animStop === 'function') animStop(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} histNote(); updateDirty(); }   // the browser's working copy; the FILE is only written by Save
 
 // ---------- unsaved-change tracking ----------
 // savedSnapshot = the plan as it is in its file (taken when it is saved, opened or new).  null = a working copy
@@ -215,6 +221,47 @@ function updateDirty() {
   }   // always takes its space, so the header never resizes
   if (typeof updateDeleteButton === 'function') updateDeleteButton();   // follows the plan's name
 }
+// ---------- undo / redo ----------
+// One history for the plan AND the named-point draft together (a point edit also moves the poses linked to it).
+// save() and savePoints() call histNote() after every edit; it compares the state with the last one and keeps the
+// older state.  Edits less than HIST_MERGE_MS apart (a drag, typing) are one step, and a mouse press or a focus
+// change always starts a new one.  Undo changes the editor only: it never touches files already saved.
+const HIST_MERGE_MS = 600, HIST_MAX = 200;
+let histUndo = [], histRedo = [], histCur = null, histT = 0, histBreak = true;
+const histState = () => JSON.stringify({ plan, points: POINTS, nextId: NEXT_ID });
+function histReset() { histUndo = []; histRedo = []; histCur = histState(); histBreak = true; histButtons(); }
+function histNote() {
+  if (histCur === null) return;
+  const s = histState(); if (s === histCur) return;
+  const now = Date.now();
+  if (histBreak || now - histT > HIST_MERGE_MS || !histUndo.length) { histUndo.push(histCur); if (histUndo.length > HIST_MAX) histUndo.shift(); histBreak = false; }
+  histCur = s; histT = now; histRedo = []; histButtons();
+}
+function histApply(str) {
+  const d = JSON.parse(str);
+  const wasLocked = !!(plan && plan.locked);   // undo never flips the lock
+  if (wasLocked) d.plan.locked = true; else delete d.plan.locked;
+  histCur = JSON.stringify(d); plan = d.plan; POINTS = d.points; NEXT_ID = d.nextId;
+  selected = null; addList = null; histBreak = true;
+  if (!plan.keepOut) plan.keepOut = [];
+  save(); savePoints(); renderAll(); histButtons();
+}
+function undo() { if (!histUndo.length) return; histRedo.push(histCur); histApply(histUndo.pop()); }
+function redo() { if (!histRedo.length) return; histUndo.push(histCur); histApply(histRedo.pop()); }
+function histButtons() {
+  const u = document.getElementById('btnUndo'), r = document.getElementById('btnRedo');
+  if (u) { u.disabled = !histUndo.length; u.title = 'Undo (Ctrl+Z): ' + histUndo.length + ' step(s)'; }
+  if (r) { r.disabled = !histRedo.length; r.title = 'Redo (Ctrl+Y or Ctrl+Shift+Z): ' + histRedo.length + ' step(s)'; }
+}
+document.addEventListener('pointerdown', () => { histBreak = true; }, true);
+document.addEventListener('focusin', () => { histBreak = true; });
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const t = e.target && e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;   // a field keeps its own text undo
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+});
 function confirmDiscard() {   // true if it is OK to replace the current plan
   return !isDirty() || confirm('The plan "' + plan.name + '" has unsaved changes (the file in tools/plans is older).\nDiscard them?');
 }
@@ -259,7 +306,7 @@ function loadPoints() {
   } catch (e) {}
   POINTS = JSON.parse(JSON.stringify(FILE_POINTS)); NEXT_ID = FILE_NEXT;
 }
-function savePoints() { try { localStorage.setItem('plannerPoints', JSON.stringify({ base: JSON.stringify({ points: FILE_POINTS, nextId: FILE_NEXT }), points: POINTS, nextId: NEXT_ID })); } catch (e) {} }
+function savePoints() { try { localStorage.setItem('plannerPoints', JSON.stringify({ base: JSON.stringify({ points: FILE_POINTS, nextId: FILE_NEXT }), points: POINTS, nextId: NEXT_ID })); } catch (e) {} histNote(); }
 const pointByName = n => POINTS.find(p => p.name === n);
 const pointById = id => POINTS.find(p => p.id === id);
 function unlink(o) { delete o.pointId; delete o.point; }
@@ -882,6 +929,13 @@ const snap = v => Math.round(v * 2) / 2;
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const p = fieldPt(e);
+  if (plan.locked) {   // locked: only look (select a block), never drag or add
+    let lb = null, ld = 1e9; const lt = 9 / S * 1.6;
+    for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (h.b && d < lt && d < ld) { lb = h.b; ld = d; } }
+    if (!lb) { const ps = pathAt(p); if (ps) lb = ps.b; }
+    selected = lb; renderAll();
+    return;
+  }
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
   if (tool === 'point') { addNamedPoint(snap(p.x), snap(p.y)); setTool('sel'); return; }
   if (tool === 'goto') {
@@ -965,7 +1019,7 @@ function viaAt(p) {   // the via handle under field position p, or null
 }
 function removeVia(h) { h.b.via.splice(h.i, 1); selected = h.b; save(); renderAll(); }
 cv.addEventListener('dblclick', e => {   // double-click a path to add a via point there; double-click a ■ to remove it
-  if (tool !== 'sel') return;
+  if (tool !== 'sel' || plan.locked) return;
   const p = fieldPt(e), v = viaAt(p);
   if (v) { removeVia(v); return; }
   const best = pathAt(p);
@@ -984,6 +1038,7 @@ function pathAt(p) {   // the drawn goto path within 3 in of field position p (t
   return best;
 }
 cv.addEventListener('contextmenu', e => {   // right-click a ■ to remove it
+  if (plan.locked) return;
   const v = viaAt(fieldPt(e));
   if (v) { e.preventDefault(); removeVia(v); }
 });
@@ -996,6 +1051,7 @@ function countType(t) { let n = 0; (function w(l) { for (const b of l) { if (b.t
 
 // ---------- tools ----------
 function setTool(t) {
+  if (plan && plan.locked && t !== 'sel') { flash('This plan is locked: unlock it to add or draw.'); t = 'sel'; }
   tool = t;
   for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolPoint', 'point'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
   document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', point: 'Click the field to add a named point there (rename it in the Named points card).', keep: 'Drag a rectangle over where a partner will drive.' }[t];
@@ -1007,6 +1063,7 @@ document.getElementById('toolKeep').onclick = () => setTool('keep');
 
 // ---------- block list ----------
 function addBlock(b) {
+  if (plan.locked) return;
   const list = addList || plan.blocks;
   const owner = ownerBlock(list);
   if (owner && owner.type === 'path' && b.type !== 'goto') { flash('A path only holds gotos: click “main sequence” (or another list) first, or wrap the path in a parallel.'); return; }
@@ -1056,7 +1113,7 @@ function listEl(list, name, isRoot) {
     row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
     row.onclick = e => { if (e.target.tagName !== 'BUTTON') { selected = b; renderAll(); } };
     // Drag a row onto the top half of another row (goes before it) or the bottom half (after it).
-    row.draggable = true;
+    row.draggable = !plan.locked;
     row.ondragstart = e => { dragBlock = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.type); row.classList.add('dragging'); e.stopPropagation(); };
     row.ondragend = () => { dragBlock = null; renderTree(); };
     row.ondragover = e => {
@@ -1096,6 +1153,7 @@ function canDrop(b, targetList) {
   return !inside(b);
 }
 function dropBlock(targetList, index) {
+  if (plan.locked) return;
   const b = dragBlock; dragBlock = null;
   if (!b || !canDrop(b, targetList)) { renderTree(); return; }
   const from = findParent(plan.blocks, b), i = from.indexOf(b);
@@ -1105,6 +1163,7 @@ function dropBlock(targetList, index) {
   selected = b; save(); renderAll();
 }
 function move(list, i, d) {
+  if (plan.locked) return;
   const j = i + d; if (j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]]; save(); renderAll();
 }
@@ -1209,15 +1268,16 @@ function renderKeeps() {
 
 // ---------- file ----------
 const nameEl = document.getElementById('planName');
+document.getElementById('btnUndo').onclick = undo; document.getElementById('btnRedo').onclick = redo;
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
-document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); selected = null; addList = null; renderAll(); markClean(); save(); } };
+document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); selected = null; addList = null; renderAll(); markClean(); save(); histReset(); } };
 function openPlanText(text, nameHint) {
   const p = JSON.parse(text);
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
   p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
   const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
   plan = p; selected = null; addList = null; applyPoints(); renderAll();
-  savedSnapshot = fileState; save();   // if a named point moved since, the plan now differs from its file: shown as unsaved
+  savedSnapshot = fileState; save(); histReset();   // if a named point moved since, the plan now differs from its file: shown as unsaved
 }
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
 document.getElementById('fileIn').onchange = e => {
@@ -1390,13 +1450,26 @@ function saveSettingsSoon() {
 for (const id of ['robotL', 'robotW', 'robotC', 'robotO']) document.getElementById(id).addEventListener('input', saveSettingsSoon);
 document.getElementById('snapOn').addEventListener('change', saveSettingsSoon);
 
-function renderAll() { animStop(); nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateDirty(); }
+function updateLockUI() {
+  const L = !!plan.locked, b = document.getElementById('btnLock');
+  document.body.classList.toggle('locked', L);
+  b.classList.toggle('on', L); b.textContent = L ? '🔒 Locked' : '🔓 Lock';
+  document.querySelectorAll('.lockable').forEach(el => { if (L) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
+  for (const id of ['toolGoto', 'toolPoint', 'toolKeep']) document.getElementById(id).disabled = L;
+  if (L && tool !== 'sel') setTool('sel');
+}
+document.getElementById('btnLock').onclick = () => {
+  if (plan.locked) delete plan.locked; else plan.locked = true;
+  save(); histReset(); renderAll();
+  flash(plan.locked ? 'Plan locked. Save All to keep the lock in the file.' : 'Plan unlocked.');
+};
+function renderAll() { animStop(); nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDirty(); }
 const draftPlan = loadSaved();   // the working copy from the last session, if any
 plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
 savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
-setTool('sel'); renderAll();
+setTool('sel'); renderAll(); histReset();
 restoreProject();
 window.addEventListener('resize', () => applyZoom());
 zoom = 0; applyZoom();
