@@ -1,5 +1,5 @@
 {
-  "name": "l1a-test",
+  "name": "Loading-Solo",
   "version": 1,
   "note": "Re-creation of Path_L1A (RED side). Path_L1A has no time limits on its paths and the hive wait has none; every goto must have a timeout, so these are guesses (3000, 3000, park 4000): adjust them.",
   "startPose": {
@@ -161,8 +161,8 @@
           "maxSpeed": 40,
           "via": [
             {
-              "x": 8,
-              "y": 17
+              "x": 8.5,
+              "y": 15
             }
           ],
           "pointId": "p4",
@@ -248,7 +248,7 @@
         {
           "type": "goto",
           "label": "",
-          "x": 13,
+          "x": 15,
           "y": 110,
           "headingDeg": -180,
           "maxSpeed": 50,
@@ -259,5 +259,6 @@
         }
       ]
     }
-  ]
+  ],
+  "locked": true
 }

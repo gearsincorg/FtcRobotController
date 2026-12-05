@@ -70,13 +70,13 @@ window.PLAN_POINTS = {
     {
       "id": "p9",
       "name": "Park left",
-      "x": 13,
+      "x": 15,
       "y": 120
     },
     {
       "id": "p21",
       "name": "Park Mid",
-      "x": 13,
+      "x": 15,
       "y": 110
     },
     {
