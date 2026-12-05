@@ -1,5 +1,5 @@
 window.PLAN_POINTS = {
-  "nextId": 20,
+  "nextId": 21,
   "points": [
     {
       "id": "p7",
@@ -51,7 +51,7 @@ window.PLAN_POINTS = {
     },
     {
       "id": "p11",
-      "name": "Loading shoot",
+      "name": "Loading shot 1",
       "x": 58,
       "y": 120
     },
@@ -102,6 +102,12 @@ window.PLAN_POINTS = {
       "name": "Under loading",
       "x": 60,
       "y": 108
+    },
+    {
+      "id": "p20",
+      "name": "Loading shot 2",
+      "x": 24,
+      "y": 120
     }
   ]
 };
