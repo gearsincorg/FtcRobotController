@@ -2,9 +2,11 @@ package org.firstinspires.ftc.teamcode; // This should match the file location. 
 
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.util.ElapsedTime;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 
 import org.firstinspires.ftc.teamcode.plan.PlanBuilder;
+import org.firstinspires.ftc.teamcode.util.LoopProfiler;
 import org.firstinspires.ftc.teamcode.util.RgbIndicators;
 
 @Autonomous(name = "G-FORCE AUTO", group = "Competition", preselectTeleOp = "G-FORCE TELEOP")
@@ -26,6 +28,17 @@ public class GFORCE_Auto extends CommandOpMode {
     // While init is still waiting for the first camera frame both indicators flash yellow, 2 times a second
     // (250 ms on, 250 ms off).
     private static final long RGB_FLASH_HALF_MS = 250;
+
+    // Loop (cycle) time: the time between initialize_loop() / run() calls, and a smoothed average
+    // (same as teleop's Cycle line).  The average starts again at START so the run's isn't mixed with init's.
+    private final ElapsedTime cycleTimer = new ElapsedTime();
+    private double cycleMs = 0, cycleAvgMs = 0;
+
+    private void timeCycle() {
+        cycleMs = cycleTimer.milliseconds();
+        cycleTimer.reset();
+        cycleAvgMs = cycleAvgMs == 0 ? cycleMs : cycleAvgMs + 0.05 * (cycleMs - cycleAvgMs);
+    }
 
     @Override
     public void initialize() {
@@ -58,6 +71,7 @@ public class GFORCE_Auto extends CommandOpMode {
     /** Run the setup menu and show the preload so the drive team can check both before START. */
     @Override
     public void initialize_loop() {
+        timeCycle();
         robot.config.runMenu();
         applyConfig();
 
@@ -69,6 +83,7 @@ public class GFORCE_Auto extends CommandOpMode {
                 robot.intake.slotPattern(), robot.intake.isSimulated() ? "  (SIMULATED)" : "");
         telemetry.addData("Turret", "homed at init: it must point straight back (re-init if not)");
         telemetry.addData("Hive", robot.vision.rawPitchText());
+        telemetry.addData("Cycle", "%4.1f ms  (avg %4.1f)", cycleMs, cycleAvgMs);
         if (!robot.vision.isExposureSet()) telemetry.addLine("Camera: manual exposure NOT confirmed yet");
         telemetry.update();
 
@@ -87,8 +102,10 @@ public class GFORCE_Auto extends CommandOpMode {
     @Override
     public void run() {
 
+        timeCycle();
         if (!autoStarted) {
             autoStarted = true;
+            cycleAvgMs = 0;
             // A plan from the hub (tools/planner).  With none selected, or one that failed to load (the init
             // menu showed why), nothing runs: the robot just sits at its start.
             if (robot.config.plan != null) {
@@ -96,20 +113,29 @@ public class GFORCE_Auto extends CommandOpMode {
             }
         }
         robot.updatePose();
+        long schedStart = System.nanoTime();
         super.run();
+        LoopProfiler.add(LoopProfiler.Phase.SCHED, schedStart);
         robot.update();
         rgb.set(robot.vision.hasTarget() ? RgbIndicators.YELLOW : RgbIndicators.OFF);   // tag status only
+        long telStart = System.nanoTime();
         showTelemetry();
+        LoopProfiler.set(LoopProfiler.Phase.TELEM, telStart);
     }
 
     /** End of the run (CommandOpMode calls this however it ends, even a stop during init). */
     @Override
     public void end() {
-        if (robot.vision != null) robot.vision.enableAprilTags(false);
+        robot.finish();   // the loop summary file
+        if (robot.vision != null) {
+            robot.vision.enableAprilTags(false);
+            robot.vision.close();   // release the camera and its processing threads when the opmode ends
+        }
     }
 
     public void showTelemetry() {
         if (robot.config.plan == null) telemetry.addLine("NO PLAN: auto is doing nothing");
+        telemetry.addData("Cycle", "%4.1f ms  (avg %4.1f)", cycleMs, cycleAvgMs);
         Pose pose = robot.drive.pose();
         telemetry.addData("Pose", "x %5.1f  y %5.1f  hdg %5.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));

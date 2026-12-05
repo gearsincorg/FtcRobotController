@@ -50,7 +50,10 @@ NUMERIC = ["t_s", "dt_ms", "target_rpm", "command_rpm", "actual_rpm", "rpm_err",
 # older log without them gets no turret panel.
 TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i", "tur_d", "tur_ks", "tur_ff",
           "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega",
-          "pose_age_ms", "pose_update_ms", "log_ms"]
+          "pose_age_ms", "pose_update_ms", "log_ms",
+          "hive_tilt_deg", "hive_up", "hive_seen", "hive_check", "hive_checks",
+          "sched_ms", "drive_ms", "shooter_ms", "intake_ms", "vision_ms", "tel_ms", "sh_read_ms", "sh_out_ms", "in_read_ms", "in_out_ms", "cpu_c", "cpu_mhz", "gc_n", "gc_ms",
+          "cam_fps"]
 
 
 def fail(msg):
@@ -74,6 +77,54 @@ def hub_files(exe):
     names = [n.strip() for n in r.stdout.split() if n.strip().endswith(".csv")]
     # Names end in _yyyyMMdd-HHmmss.csv, so sort by that stamp across opmodes.
     return sorted(names, key=lambda n: n.rsplit("_", 1)[-1])
+
+
+def hub_summaries(exe):
+    """Loop summary files (util/LoopSummary, written at the end of a run, also with the log OFF), oldest first."""
+    r = subprocess.run([exe, "shell", "ls", HUB_DIR], capture_output=True, text=True, timeout=15)
+    names = [n.strip() for n in r.stdout.split() if n.strip().endswith(".summary.txt")]
+    return sorted(names, key=lambda n: n.rsplit("_", 1)[-1])
+
+
+def read_summary(path):
+    d = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if " = " in line:
+            k, v = line.split(" = ", 1)
+            d[k.strip()] = v.strip()
+    return d
+
+
+def print_summary(name, d):
+    f = lambda k: float(d.get(k, -1))
+    print(f"{name}: {d.get('opmode', '?')}, {d.get('loops', '?')} loops over {d.get('duration_s', '?')} s")
+    print("  loop: mean %.1f  median %.0f  p90 %.0f  p99 %.0f  worst %.0f ms;  over 40 / 60 / 100 ms: %s / %s / %s"
+          % (f("loop_mean_ms"), f("loop_p50_ms"), f("loop_p90_ms"), f("loop_p99_ms"), f("loop_worst_ms"),
+             d.get("loops_over_40ms"), d.get("loops_over_60ms"), d.get("loops_over_100ms")))
+    print("  split (mean ms): scheduler %.1f (shooter %.1f [reads %.1f, writes %.1f], intake %.1f [reads %.1f, writes %.1f], vision %.1f) + drive %.1f + telemetry %.1f"
+          % (f("sched_ms"), f("shooter_ms"), f("sh_read_ms"), f("sh_out_ms"), f("intake_ms"), f("in_read_ms"),
+             f("in_out_ms"), f("vision_ms"), f("drive_ms"), f("tel_ms")))
+    print("  hub: cpu %.1f -> %.1f C (max %.1f), lowest clock %.0f MHz, garbage collections %s (%s ms), camera %.1f fps"
+          % (f("cpu_c_start"), f("cpu_c_end"), f("cpu_c_max"), f("cpu_mhz_min"), d.get("gc_count"), d.get("gc_ms"), f("cam_fps_mean")))
+
+
+def pull_summaries(exe, show_all=False):
+    """Pull the summaries we don't have yet into tools/logs and print the new ones (all of them with show_all)."""
+    names = hub_summaries(exe)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    new = []
+    for n in names:
+        dest = LOGS / n
+        if not dest.exists():
+            r = subprocess.run([exe, "pull", HUB_DIR + "/" + n, str(dest)], capture_output=True, text=True, timeout=60)
+            if r.returncode == 0:
+                new.append(n)
+    shown = names if show_all else new
+    for n in shown:
+        print_summary(n, read_summary(LOGS / n))
+    if not shown:
+        print("no new loop summaries" if names else "no loop summaries on the hub")
+    return names
 
 
 def pull(exe, name):
@@ -189,6 +240,41 @@ def summary(rows):
 
     opens = sum(1 for a, b in zip(rows, rows[1:]) if b["gate_open"] and not a["gate_open"])
     print(f"Gate opened {opens} time(s)")
+    if rows and "sched_ms" in rows[0]:
+        # where the loop time goes (LoopProfiler): means, then what dt_ms leaves unaccounted for
+        n = len(rows) - 1
+        def mean(k): return sum(r[k] for r in rows[1:]) / n
+        dts = [r["dt_ms"] for r in rows[1:]]
+        known = {k: mean(k) for k in ("sched_ms", "drive_ms", "tel_ms")}
+        logms = mean("log_ms") if "log_ms" in rows[0] else 0.0
+        other = mean("dt_ms") - known["sched_ms"] - known["drive_ms"] - known["tel_ms"] - logms
+        print("Loop time split (mean ms): loop %.1f = scheduler %.1f (shooter %.1f, intake %.1f, vision %.1f, the rest %.1f) + drive %.1f + telemetry %.1f + log %.1f + OUTSIDE OUR CODE %.1f"
+              % (mean("dt_ms"), known["sched_ms"], mean("shooter_ms"), mean("intake_ms"), mean("vision_ms"),
+                 known["sched_ms"] - mean("shooter_ms") - mean("intake_ms") - mean("vision_ms"),
+                 known["drive_ms"], known["tel_ms"], logms, other))
+        if "sh_read_ms" in rows[0]:
+            print("  inside those: shooter reads (hub bulk read) %.1f, shooter writes %.1f, intake sensor reads %.1f, intake writes %.1f"
+                  % (mean("sh_read_ms"), mean("sh_out_ms"), mean("in_read_ms"), mean("in_out_ms")))
+        first, last = rows[1], rows[-1]
+        print("Hub: cpu %.1f -> %.1f C, clock %.0f -> %.0f MHz, garbage collections %d (%.0f ms) during the run, camera %.1f fps"
+              % (first["cpu_c"], last["cpu_c"], first["cpu_mhz"], min(r["cpu_mhz"] for r in rows[1:] if r["cpu_mhz"] > 0) if any(r["cpu_mhz"] > 0 for r in rows[1:]) else -1,
+                 last["gc_n"] - first["gc_n"], last["gc_ms"] - first["gc_ms"], last["cam_fps"]))
+        slow = sorted(rows[1:], key=lambda r: -r["dt_ms"])[:5]
+        print("Slowest loops (dt / scheduler / shooter / intake / vision / drive / previous telemetry / outside):")
+        for r in slow:
+            out = r["dt_ms"] - r["sched_ms"] - r["drive_ms"] - r["tel_ms"] - r.get("log_ms", 0)
+            print("  t %5.1f s: %5.0f / %5.1f / %4.1f / %4.1f / %4.1f / %4.1f / %4.1f / %5.1f"
+                  % (r["t_s"], r["dt_ms"], r["sched_ms"], r["shooter_ms"], r["intake_ms"], r["vision_ms"], r["drive_ms"], r["tel_ms"], out))
+    if rows and "hive_checks" in rows[0]:
+        # each checkHive block that ran (the count went up): what it decided and what the camera saw then
+        prev = rows[0]["hive_checks"]
+        for r in rows[1:]:
+            if r["hive_checks"] > prev:
+                res = {1: "UP", 0: "TIPPED / not seen"}.get(int(r["hive_check"]), "?")
+                print(f"checkHive at {r['t_s']:.1f} s: {res}  (tilt {r['hive_tilt_deg']:.1f} deg, cluster seen {int(r['hive_seen'])})")
+            prev = r["hive_checks"]
+        seen = sum(1 for r in rows if r["hive_seen"]) / len(rows)
+        print(f"Hive cluster seen {seen:.0%} of the run; {int(rows[-1]['hive_checks'])} checkHive block(s) ran")
 
     fit_feedforward(rows)
 
@@ -562,6 +648,8 @@ def main():
     ap.add_argument("--list", action="store_true", help="list the logs on the hub")
     ap.add_argument("--file", help="pull and plot this log (a name from --list)")
     ap.add_argument("--csv", type=Path, help="plot a local CSV instead of pulling from the hub")
+    ap.add_argument("--summaries", action="store_true",
+                    help="only pull and print the loop summary files (written at the end of every run, also with the log OFF)")
     ap.add_argument("--index", action="store_true",
                     help="only make missing pages and rewrite tools/logs/index.html (no ADB)")
     ap.add_argument("--rebuild", action="store_true",
@@ -587,13 +675,17 @@ def main():
         path = args.csv
     else:
         exe = adb()
+        if args.summaries:
+            pull_summaries(exe, show_all=True)
+            return
+        pull_summaries(exe)   # new loop summaries too (a run with the log OFF leaves only one of these)
         names = hub_files(exe)
         if args.list:
             for n in names:
                 print(n)
             return
         if not names:
-            fail("no logs on the hub yet")
+            return   # no per-loop logs (log OFF); any loop summaries were printed above
         if args.file:
             if args.file not in names:
                 fail(f"{args.file} is not on the hub (try --list)")

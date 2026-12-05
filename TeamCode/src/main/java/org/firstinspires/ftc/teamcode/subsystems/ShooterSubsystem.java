@@ -457,11 +457,24 @@ public class ShooterSubsystem extends SubsystemBase {
 
     @Override
     public void periodic() {
+        long profStart = System.nanoTime();
+        try {
+            periodicInner();
+        } finally {
+            org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                    org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.SHOOTER, profStart);
+        }
+    }
+
+    private void periodicInner() {
 
         // One read of each per loop.  Simulated: read back what was last commanded instead.
+        long readStart = System.nanoTime();   // the first hardware read of the loop is the hub bulk read
         actualRPM       = SHOOTER_SIMULATED ? commandRPM : ticksPerSecToRpm(flywheel.getVelocity());
         actualTurretRad = readTurretRad();
         if (voltsTimer.seconds() >= VOLTS_PERIOD_S) readVolts();
+        org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.SH_READ, readStart);
 
         computeSolution();
 
@@ -1078,6 +1091,7 @@ public class ShooterSubsystem extends SubsystemBase {
         }
         turretPower = Range.clip(power, -tp.maxPower, tp.maxPower);   // the loop's power, at tp.nominalVolts
         turretMotorPower = Range.clip(turretPower * turretVoltsScale(), -1, 1);
+        long outStart = System.nanoTime();
         turret.setPower(turretMotorPower);
         poseAgeMs = poseReadNs == 0 ? 0 : (System.nanoTime() - poseReadNs) / 1e6;
 
@@ -1096,6 +1110,8 @@ public class ShooterSubsystem extends SubsystemBase {
             hood.setPosition(hoodPos);
             lastHoodPos = hoodPos;
         }
+        org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.SH_OUT, outStart);
     }
 
     // Last values sent to the hub, so unchanged ones aren't sent again.
