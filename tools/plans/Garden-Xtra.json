@@ -1,5 +1,5 @@
 {
-  "name": "g1a-solo",
+  "name": "Garden-Xtra",
   "version": 1,
   "note": "Re-creation of Path_G1A (RED side). The multi-line paths (6 and 2) are 'path' blocks: one continuous Pedro path, its time limit the sum of the leg timeouts (6: 5000, 2: 6000, as in Path_G1A). Mid-path points are plain numbers. Timeouts on '1 tiltCheck' (3000) and '7 driveToShoot' (4000) were not in Path_G1A (every goto must have one): adjust them.",
   "startPose": {
@@ -449,7 +449,7 @@
             {
               "type": "goto",
               "label": "goto",
-              "x": 13,
+              "x": 15,
               "y": 110,
               "headingDeg": 90,
               "maxSpeed": 40,
@@ -465,7 +465,7 @@
         {
           "type": "goto",
           "label": "",
-          "x": 13,
+          "x": 15,
           "y": 120,
           "via": [
             {
