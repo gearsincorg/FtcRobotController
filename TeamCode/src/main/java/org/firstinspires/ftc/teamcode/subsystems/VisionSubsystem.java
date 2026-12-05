@@ -67,6 +67,14 @@ public class VisionSubsystem extends SubsystemBase {
     //          test program.
     private static final boolean MANUAL_EXPOSURE = true;
 
+    // ---- LIVE_VIEW --------------------------------------------- Match: false
+    //  true  : the camera preview is drawn on the hub's display (what scrcpy
+    //          mirrors and the Camera Stream shows).  Costs CPU and, with
+    //          scrcpy running, more.
+    //  false : no preview is drawn (the camera still streams to the
+    //          processors); scrcpy shows no camera picture.
+    private static final boolean LIVE_VIEW = false;
+
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
@@ -98,7 +106,7 @@ public class VisionSubsystem extends SubsystemBase {
 
     // Hive tilt (getTiltAngleDeg(): the cluster's pitch in degrees, signed, + = tipping down).  waitForTipUpCommand()
     // waits for the tilt to drop below this, waitForTipDownCommand() for it to rise above it.  Tune.
-    public static double TILT_THRESHOLD_DEG = 15;
+    public static double TILT_THRESHOLD_DEG = 20;
     // Tilt reported when the cluster isn't seen: counts as above the threshold (tipped down).
     public static final double NO_CLUSTER_TILT_DEG = 90;
 
@@ -107,6 +115,8 @@ public class VisionSubsystem extends SubsystemBase {
     // Camera control calls are slow USB transfers that block the loop, so they are kept rare: a fast
     // burst of tries to catch the camera becoming ready, then slow ones if it still doesn't read back.
     private int exposureTries = 0;
+    private int lastHiveCheck = -1;
+    private int hiveChecks = 0;
     private boolean initLoopSeen = false;   // the opmode calls initLoop(): exposure is only set during init
     private static final int  EXPOSURE_FAST_TRIES = 15;
     private static final long EXPOSURE_RETRY_MS = 100;       // between sends while the first tries last
@@ -159,6 +169,7 @@ public class VisionSubsystem extends SubsystemBase {
             .setCamera(opMode.hardwareMap.get(WebcamName.class, CAMERA_NAME))
             .setCameraResolution(CAMERA_SIZE)
             .setStreamFormat(VisionPortal.StreamFormat.MJPEG)
+            .enableLiveView(LIVE_VIEW)
             .addProcessors(aprilTagSwitch, ballSwitch)
             .build();
     }
@@ -218,6 +229,16 @@ public class VisionSubsystem extends SubsystemBase {
 
     @Override
     public void periodic() {
+        long profStart = System.nanoTime();
+        try {
+            periodicInner();
+        } finally {
+            org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                    org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.VISION, profStart);
+        }
+    }
+
+    private void periodicInner() {
         if (!initLoopSeen) updateExposure();   // an opmode with an init loop sets exposure there only
         updateTarget();
         updateBall();
@@ -305,6 +326,23 @@ public class VisionSubsystem extends SubsystemBase {
         return getTiltAngleDeg() < TILT_THRESHOLD_DEG;
     }
 
+    /**
+     * The test a plan's checkHive block runs when it starts: isHiveUp(), remembered for the shooter log
+     * (getLastHiveCheck(), getHiveCheckCount()) so a log shows what each check decided.
+     */
+    public boolean checkHive() {
+        boolean up = isHiveUp();
+        lastHiveCheck = up ? 1 : 0;
+        hiveChecks++;
+        return up;
+    }
+
+    /** Result of the latest checkHive(): 1 = up, 0 = tipped (or no cluster), -1 = none yet. */
+    public int getLastHiveCheck() { return lastHiveCheck; }
+
+    /** How many checkHive() calls so far. */
+    public int getHiveCheckCount() { return hiveChecks; }
+
     /** isHiveUp() as a BooleanSupplier, for conditional commands and triggers. */
     public BooleanSupplier hiveUp() {
         return this::isHiveUp;
@@ -378,6 +416,11 @@ public class VisionSubsystem extends SubsystemBase {
     }
 
     // == Camera control ===========================================
+
+    /** Camera frames per second as the SDK measures it (-1 with no camera); safe from another thread. */
+    public double getFps() {
+        return visionPortal == null ? -1 : visionPortal.getFps();
+    }
 
     public void stopStreaming() {
         if (visionPortal != null) visionPortal.stopStreaming();

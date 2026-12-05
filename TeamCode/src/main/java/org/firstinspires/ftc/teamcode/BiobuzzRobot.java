@@ -41,7 +41,7 @@ public class BiobuzzRobot {
     //  TINY_LOG : the same file with only the flywheel, state, gate and boost
     //             columns (cheaper; not measured).
     //  OFF      : no log.  Use this for competition.
-    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.FULL_LOG;
+    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.OFF;
 
     // ---- DRIVE_UPDATE_FIRST ------------------------------------- Match: true
     //  true  : the pose is read at the START of each loop, so the turret aims
@@ -64,6 +64,11 @@ public class BiobuzzRobot {
     // /sdcard/FIRST/shooter_log/.  Pull and plot with `python tools/shotlog.py`.
     // Switched by SHOOTER_LOG (FEATURE SWITCHES, top of this class).
     public ShooterLog shooterLog;
+
+    // Hub health (a once-a-second background reader) and the end-of-run loop summary file: both
+    // work whatever SHOOTER_LOG is, so a run with the log OFF still leaves its loop times.
+    public final org.firstinspires.ftc.teamcode.util.HubHealth hubHealth = new org.firstinspires.ftc.teamcode.util.HubHealth();
+    public org.firstinspires.ftc.teamcode.util.LoopSummary loopSummary;
 
     private OpMode  opMode;
 
@@ -120,7 +125,7 @@ public class BiobuzzRobot {
         vision.setManualExposure(config.cameraExposure, config.cameraGain);
 
         if (SHOOTER_LOG != ShooterLog.Mode.OFF) {
-            shooterLog = new ShooterLog(opMode, SHOOTER_LOG);
+            shooterLog = new ShooterLog(opMode, SHOOTER_LOG, hubHealth);
             shooterLog.start(opMode.getClass().getSimpleName());
         }
     }
@@ -144,6 +149,8 @@ public class BiobuzzRobot {
         long start = System.nanoTime();     // Pedro reads the pose first thing in update()
         drive.update();
         shooter.setPoseTiming(start, (System.nanoTime() - start) / 1e6);
+        org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.DRIVE, start);
     }
 
     /***
@@ -152,7 +159,16 @@ public class BiobuzzRobot {
     public void update() {
         if (!DRIVE_UPDATE_FIRST) driveUpdate();
         if (startPoseSet) savedPose = drive.pose();   // for the next opmode (see savedPose)
-        if (shooterLog != null) shooterLog.row(shooter, intake, drive);   // after the subsystems ran this loop
+        hubHealth.poke(vision);
+        if (shooterLog != null) shooterLog.row(shooter, intake, drive, vision);   // after the subsystems ran this loop
+        if (loopSummary == null) loopSummary = new org.firstinspires.ftc.teamcode.util.LoopSummary(opMode, hubHealth);
+        loopSummary.record();
+        org.firstinspires.ftc.teamcode.util.LoopProfiler.reset();   // the next loop's phase totals start from zero
+    }
+
+    /** End of the run (teleop and auto call it from end()): writes the loop summary file. */
+    public void finish() {
+        if (loopSummary != null) loopSummary.write();
     }
 
     /** One telemetry line about the shooter log: its file and row count, or why it isn't logging. */

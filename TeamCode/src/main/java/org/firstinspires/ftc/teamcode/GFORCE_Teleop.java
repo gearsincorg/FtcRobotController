@@ -45,6 +45,7 @@ import com.seattlesolvers.solverslib.gamepad.GamepadKeys;
 
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.teamcode.util.LoopProfiler;
 import org.firstinspires.ftc.teamcode.util.RgbIndicators;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
 
@@ -234,13 +235,29 @@ public class GFORCE_Teleop extends CommandOpMode {
         if (BiobuzzRobot.DRIVE_UPDATE_FIRST) {
             manualDrive();          // the stick goes out as late as before; uses last loop's pose and aim
             robot.updatePose();     // so the turret aims from a pose read just now
-            super.run();
+            runScheduler();
         } else {
-            super.run();
+            runScheduler();
             manualDrive();
         }
         robot.update();
+        long telStart = System.nanoTime();
         showTelemetry();
+        LoopProfiler.set(LoopProfiler.Phase.TELEM, telStart);
+    }
+
+    /** End of the run (however it ends): release the camera and its processing threads. */
+    @Override
+    public void end() {
+        robot.finish();   // the loop summary file
+        if (robot.vision != null) robot.vision.close();
+    }
+
+    /** CommandScheduler.run(), timed for the loop profiler (the subsystems' periodic()s and every command). */
+    private void runScheduler() {
+        long start = System.nanoTime();
+        super.run();
+        LoopProfiler.add(LoopProfiler.Phase.SCHED, start);
     }
 
     // == Additional Methods ===================================================

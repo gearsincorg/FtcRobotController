@@ -207,7 +207,20 @@ public class IntakeSubsystem extends SubsystemBase {
 
     @Override
     public void periodic() {
+        long profStart = System.nanoTime();
+        try {
+            periodicInner();
+        } finally {
+            org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                    org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.INTAKE, profStart);
+        }
+    }
+
+    private void periodicInner() {
+        long readStart = System.nanoTime();
         readSensors();
+        org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.IN_READ, readStart);
         updateMode();
         applyOutputs();
         showTelemetry();
@@ -441,9 +454,12 @@ public class IntakeSubsystem extends SubsystemBase {
         this.intakePower  = intakePower;
         this.transferPower = transferPower;
         this.gatePosition = gatePosition;
+        long outStart = System.nanoTime();
         if (intake != null)   intake.setPower(intakePower);
         if (transfer != null) transfer.setPower(transferPower);
         if (gate != null) gate.setPosition(gatePosition);
+        org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
+                org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.IN_OUT, outStart);
     }
 
     // == Command methods  ==========================================

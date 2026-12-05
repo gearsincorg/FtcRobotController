@@ -9,6 +9,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
+import org.firstinspires.ftc.teamcode.subsystems.VisionSubsystem;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -58,6 +59,23 @@ import java.util.Locale;
  *   pose_age_ms       from just before the pose read (last loop's update()) to the turret power it led to
  *   pose_update_ms    how long this row's update() took (pose read, then the drive motor writes)
  *   log_ms            how long writing the PREVIOUS row took (the text, plus a flush every FLUSH_EVERY_ROWS)
+ *   sched_ms          the whole CommandScheduler.run() this loop: the subsystem periodic()s below, the hub bulk
+ *                     read and every command (LoopProfiler)
+ *   drive_ms, shooter_ms, intake_ms, vision_ms   Follower.update() (pose read and motor writes) and each
+ *                     subsystem's periodic(), part of sched_ms (drive is not)
+ *   sh_read_ms, sh_out_ms, in_read_ms, in_out_ms   inside shooter_ms / intake_ms: the shooter's first hardware
+ *                     reads (they trigger the hub bulk read), its motor and servo writes; the intake's sensor
+ *                     reads and its motor and servo writes
+ *   tel_ms            the PREVIOUS loop's telemetry update (it runs after the row)
+ *                     what dt_ms does not account for (dt - sched - drive - tel - log) is outside our code
+ *   cpu_c, cpu_mhz, gc_n, gc_ms, cam_fps   hub temperature, CPU clock, garbage collections and their total
+ *                     ms so far, camera frames per second; read once a second on a background thread
+ *                     (HubHealth), so they repeat; -1 = couldn't be read
+ *   hive_tilt_deg     vision.getTiltAngleDeg() (90 = no cluster)
+ *   hive_up           isHiveUp(): tilt below the threshold (0 with no cluster)
+ *   hive_seen         hasTarget(): the alliance cluster is seen (with its hold window)
+ *   hive_check        result of the latest plan checkHive: 1 up, 0 tipped or not seen, -1 none yet
+ *   hive_checks       how many checkHive blocks have run
  */
 public class ShooterLog {
 
@@ -70,10 +88,12 @@ public class ShooterLog {
 
     private static final String HEADER_TINY = "t_s,dt_ms,shooter_mode,target_rpm,command_rpm,actual_rpm,rpm_err,"
             + "ramping,boosting,at_speed,ready,blocked,intake_mode,gate_pos,gate_open,balls,shoot_held,"
-            + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power";
+            + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power,"
+            + "sched_ms,drive_ms,shooter_ms,intake_ms,vision_ms,tel_ms,sh_read_ms,sh_out_ms,in_read_ms,in_out_ms,cpu_c,cpu_mhz,gc_n,gc_ms,cam_fps";
     private static final String HEADER_FULL = HEADER_TINY + ","
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
-            + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms";
+            + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms,"
+            + "hive_tilt_deg,hive_up,hive_seen,hive_check,hive_checks";
 
     private final OpMode opMode;
     private final Mode   mode;
@@ -83,12 +103,14 @@ public class ShooterLog {
     private String status   = "not started";
     private int    rows     = 0;
 
+    private final HubHealth   health;
     private final ElapsedTime clock      = new ElapsedTime();
     private double            lastT      = -1;
 
-    public ShooterLog(OpMode opMode, Mode mode) {
+    public ShooterLog(OpMode opMode, Mode mode, HubHealth health) {
         this.opMode = opMode;
         this.mode = mode;
+        this.health = health;
     }
 
     /** Open a new log file for this opmode run (call once, during init). */
@@ -108,7 +130,7 @@ public class ShooterLog {
     }
 
     /** Write this loop's row (call once per loop, after the subsystems have run). */
-    public void row(ShooterSubsystem shooter, IntakeSubsystem intake, Follower drive) {
+    public void row(ShooterSubsystem shooter, IntakeSubsystem intake, Follower drive, VisionSubsystem vision) {
         if (out == null) return;
         long rowStart = System.nanoTime();
         if (lastT < 0) clock.reset();               // t = 0 at the first row (START)
@@ -129,7 +151,14 @@ public class ShooterLog {
                 shooter.getDistance(), shooter.getTargetHoodDeg(), Math.toDegrees(shooter.getAimError()),
                 shooter.getBatteryVolts(), shooter.getFlywheelPower(),
                 shooter.getFeedforwardPower(), shooter.getIntegralPower());
-        if (mode == Mode.FULL_LOG) line += fullColumns(shooter, drive);
+        line += String.format(Locale.US, ",%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.1f,%.0f,%.0f,%.0f,%.1f",
+                LoopProfiler.get(LoopProfiler.Phase.SCHED), LoopProfiler.get(LoopProfiler.Phase.DRIVE),
+                LoopProfiler.get(LoopProfiler.Phase.SHOOTER), LoopProfiler.get(LoopProfiler.Phase.INTAKE),
+                LoopProfiler.get(LoopProfiler.Phase.VISION), LoopProfiler.get(LoopProfiler.Phase.TELEM),
+                LoopProfiler.get(LoopProfiler.Phase.SH_READ), LoopProfiler.get(LoopProfiler.Phase.SH_OUT),
+                LoopProfiler.get(LoopProfiler.Phase.IN_READ), LoopProfiler.get(LoopProfiler.Phase.IN_OUT),
+                health.cpuC(), health.cpuMhz(), health.gcCount(), health.gcMs(), health.camFps());
+        if (mode == Mode.FULL_LOG) line += fullColumns(shooter, drive, vision);
         try {
             out.write(line);
             out.newLine();
@@ -141,18 +170,20 @@ public class ShooterLog {
     }
 
     /** The FULL_LOG columns: turret, odometry (read at the end of this loop) and timing. */
-    private String fullColumns(ShooterSubsystem shooter, Follower drive) {
+    private String fullColumns(ShooterSubsystem shooter, Follower drive, VisionSubsystem vision) {
         Pose pose = drive.pose();
         Velocity vel = drive.velocity();
         return String.format(Locale.US,
-                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f",
+                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d,%d",
                 Math.toDegrees(shooter.getTurretTargetRad()), Math.toDegrees(shooter.getactualTurretRad()),
                 Math.toDegrees(shooter.getTurretWantRad()), shooter.getTurretPower(),
                 shooter.getTurretPTerm(), shooter.getTurretITerm(), shooter.getTurretDTerm(),
                 shooter.getTurretKsTerm(), shooter.getTurretFfTerm(),
                 shooter.getTurretTransRate(), shooter.getTurretRotRate(), b(shooter.isTurretFlipping()),
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()), vel.vx, vel.vy, vel.omega,
-                shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs);
+                shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs,
+                vision.getTiltAngleDeg(), b(vision.isHiveUp()), b(vision.hasTarget()),
+                vision.getLastHiveCheck(), vision.getHiveCheckCount());
     }
 
     /** "shooter_log/<file> (n rows)", or why it isn't logging. */

@@ -123,7 +123,7 @@ public class PlanBuilder {
                 return new ConditionalCommand(
                         sequence(robot, flags, b.getJSONArray("ifUp")),
                         tipped,
-                        robot.vision::isHiveUp);
+                        robot.vision::checkHive);
             }
             case "setFlag": {
                 String name = b.getString("flag").trim();
