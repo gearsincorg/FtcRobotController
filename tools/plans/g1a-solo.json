@@ -1,5 +1,5 @@
 {
-  "name": "g1a-double-check",
+  "name": "g1a-solo",
   "version": 1,
   "note": "Re-creation of Path_G1A (RED side). The multi-line paths (6 and 2) are 'path' blocks: one continuous Pedro path, its time limit the sum of the leg timeouts (6: 5000, 2: 6000, as in Path_G1A). Mid-path points are plain numbers. Timeouts on '1 tiltCheck' (3000) and '7 driveToShoot' (4000) were not in Path_G1A (every goto must have one): adjust them.",
   "startPose": {
@@ -152,7 +152,7 @@
                   "type": "goto",
                   "label": "",
                   "x": 48,
-                  "y": 123,
+                  "y": 120,
                   "via": [
                     {
                       "x": 35.5,
@@ -219,7 +219,7 @@
                   "type": "goto",
                   "label": "",
                   "x": 48,
-                  "y": 123,
+                  "y": 120,
                   "via": [
                     {
                       "x": 35.5,
@@ -298,7 +298,7 @@
       "type": "goto",
       "label": "goto",
       "x": 48,
-      "y": 123,
+      "y": 120,
       "headingDeg": 90,
       "maxSpeed": 50,
       "via": [],
@@ -323,7 +323,7 @@
           "label": "goto",
           "x": 32,
           "y": 56,
-          "headingDeg": 90,
+          "headingDeg": -180,
           "maxSpeed": 50,
           "via": [
             {
@@ -371,70 +371,115 @@
           "ms": 250
         },
         {
-          "type": "flower",
-          "position": "up"
-        },
-        {
           "type": "checkHive",
           "remember": "",
           "ifUp": [
             {
-              "type": "goto",
-              "label": "goto",
-              "x": 13,
-              "y": 92,
-              "headingDeg": -90,
-              "maxSpeed": 0,
-              "via": [
+              "type": "parallel",
+              "blocks": [
                 {
-                  "x": 21.5,
-                  "y": 54
+                  "type": "goto",
+                  "label": "goto",
+                  "x": 13,
+                  "y": 96.5,
+                  "headingDeg": -90,
+                  "maxSpeed": 0,
+                  "via": [
+                    {
+                      "x": 21.5,
+                      "y": 54
+                    }
+                  ],
+                  "pointId": "p13",
+                  "point": "Park right",
+                  "timeoutMs": 3000
+                },
+                {
+                  "type": "sequence",
+                  "blocks": [
+                    {
+                      "type": "wait",
+                      "ms": 1000
+                    },
+                    {
+                      "type": "flower",
+                      "position": "up"
+                    }
+                  ]
                 }
-              ],
-              "pointId": "p13",
-              "point": "Park right",
-              "timeoutMs": 3000
+              ]
             }
           ],
           "ifTipped": [
             {
-              "type": "goto",
-              "label": "goto",
-              "x": 32,
-              "y": 110,
-              "headingDeg": 0,
-              "maxSpeed": 55,
-              "via": [],
-              "pointId": "p7",
-              "point": "Flower lane",
-              "timeoutMs": 3000
+              "type": "parallel",
+              "blocks": [
+                {
+                  "type": "goto",
+                  "label": "goto",
+                  "x": 32,
+                  "y": 110,
+                  "headingDeg": 90,
+                  "maxSpeed": 55,
+                  "via": [],
+                  "pointId": "p7",
+                  "point": "Flower lane",
+                  "timeoutMs": 3000
+                },
+                {
+                  "type": "sequence",
+                  "blocks": [
+                    {
+                      "type": "wait",
+                      "ms": 500
+                    },
+                    {
+                      "type": "flower",
+                      "position": "up"
+                    }
+                  ]
+                }
+              ]
             },
             {
               "type": "shoot",
               "minShootTimeMs": 0,
               "transferOnly": false
+            },
+            {
+              "type": "goto",
+              "label": "goto",
+              "x": 13,
+              "y": 110,
+              "headingDeg": 90,
+              "maxSpeed": 40,
+              "via": [],
+              "pointId": "p21",
+              "point": "Park Mid",
+              "timeoutMs": 2000
             }
           ]
         }
       ],
-      "ifNotSet": []
-    },
-    {
-      "type": "goto",
-      "label": "",
-      "x": 13,
-      "y": 122.5,
-      "via": [
+      "ifNotSet": [
         {
-          "x": 44.5,
-          "y": 122
+          "type": "goto",
+          "label": "",
+          "x": 13,
+          "y": 120,
+          "via": [
+            {
+              "x": 49,
+              "y": 118.5
+            }
+          ],
+          "maxSpeed": 40,
+          "timeoutMs": 4000,
+          "pointId": "p9",
+          "point": "Park left",
+          "headingDeg": 0
         }
-      ],
-      "maxSpeed": 40,
-      "timeoutMs": 4000,
-      "pointId": "p9",
-      "point": "Park left",
-      "headingDeg": 0
+      ]
     }
   ]
 }
