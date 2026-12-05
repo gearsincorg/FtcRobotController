@@ -1,5 +1,5 @@
 window.PLAN_POINTS = {
-  "nextId": 21,
+  "nextId": 22,
   "points": [
     {
       "id": "p7",
@@ -56,6 +56,12 @@ window.PLAN_POINTS = {
       "y": 120
     },
     {
+      "id": "p20",
+      "name": "Loading shot 2",
+      "x": 24,
+      "y": 120
+    },
+    {
       "id": "p10",
       "name": "Loading start 1",
       "x": 58,
@@ -65,13 +71,19 @@ window.PLAN_POINTS = {
       "id": "p9",
       "name": "Park left",
       "x": 13,
-      "y": 122.5
+      "y": 120
+    },
+    {
+      "id": "p21",
+      "name": "Park Mid",
+      "x": 13,
+      "y": 110
     },
     {
       "id": "p13",
       "name": "Park right",
       "x": 13,
-      "y": 92
+      "y": 96.5
     },
     {
       "id": "p3",
@@ -89,7 +101,7 @@ window.PLAN_POINTS = {
       "id": "p19",
       "name": "Top flower Shot",
       "x": 48,
-      "y": 123
+      "y": 120
     },
     {
       "id": "p15",
@@ -102,12 +114,6 @@ window.PLAN_POINTS = {
       "name": "Under loading",
       "x": 60,
       "y": 108
-    },
-    {
-      "id": "p20",
-      "name": "Loading shot 2",
-      "x": 24,
-      "y": 120
     }
   ]
 };

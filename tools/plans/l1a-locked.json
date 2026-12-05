@@ -14,7 +14,7 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Loading shoot",
+      "point": "Loading shot 1",
       "pointId": "p11",
       "x": 58,
       "y": 120,
@@ -39,7 +39,7 @@
       "point": "Top flower",
       "pointId": "p8",
       "x": 48,
-      "y": 128,
+      "y": 129,
       "headingDeg": 90,
       "via": [
         {
@@ -52,14 +52,14 @@
     },
     {
       "type": "collect",
-      "timeoutMs": 2000,
+      "timeoutMs": 1000,
       "jiggleMs": 1000
     },
     {
       "type": "goto",
       "label": "goto",
       "x": 48,
-      "y": 124,
+      "y": 120,
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
@@ -72,40 +72,20 @@
       "minShootTimeMs": 1500
     },
     {
-      "type": "parallel",
-      "blocks": [
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Park left",
-          "pointId": "p9",
-          "x": 13,
-          "y": 122.5,
-          "headingDeg": 0,
-          "via": [
-            {
-              "x": 48,
-              "y": 121.5
-            }
-          ],
-          "maxSpeed": 45,
-          "timeoutMs": 4000
-        },
-        {
-          "type": "sequence",
-          "blocks": [
-            {
-              "type": "wait",
-              "ms": 250
-            },
-            {
-              "type": "flower",
-              "position": "up"
-            }
-          ]
-        }
-      ]
+      "type": "flower",
+      "position": "up"
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Park left",
+      "pointId": "p9",
+      "x": 13,
+      "y": 120,
+      "headingDeg": 90,
+      "via": [],
+      "maxSpeed": 45,
+      "timeoutMs": 4000
     }
-  ],
-  "locked": true
+  ]
 }

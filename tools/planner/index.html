@@ -69,7 +69,7 @@
   .hint { color: var(--muted); font-size: 12px; }
   /* locked plan: the parts that edit it are inert and dimmed (selecting a block or point to look at it still works) */
   body.locked .lockable { opacity: .55; }
-  body.locked .tree .blk button { display: none; }
+  body.locked .tree .blk button:not(.simbtn) { display: none; }
   #btnLock.on { background: var(--warn); color: #000; border-color: var(--warn); }
 </style>
 </head>
@@ -134,6 +134,12 @@
     </div>
     <div class="card"><h2>Blocks</h2>
       <div class="row lockable" id="addRow"></div>
+      <div class="row" id="clipRow">
+        <button id="clipCopy" title="Copy the ticked blocks (each with its children) to the clipboard and the browser's memory, so they can be pasted into this or another plan.">Copy ticked</button>
+        <button id="clipPaste" title="Paste the copied blocks into the list being added to (after the selected block, else at the end). Works across plans.">Paste</button>
+        <button id="clipClear" title="Untick every block">Untick all</button>
+        <span class="hint" id="clipInfo"></span>
+      </div>
       <div class="hint" id="blocksHint">Drag a block by its row: onto the top/bottom half of another block to put it before/after, or onto a list heading (“children”, “if hive up”) to put it at the end of that list. ↑ ↓ also work.</div>
       <div class="tree" id="tree"></div>
     </div>
@@ -173,7 +179,7 @@ const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AU
 
 // Block types: [field, kind, default, options]
 const SCHEMA = {
-  goto:       { label: 'goto',       fields: [['label','text','goto'],['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num']] },   // timeoutMs: no default, the user must enter one
+  goto:       { label: 'goto',       fields: [['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num']] },   // timeoutMs: no default, the user must enter one
   shoot:      { label: 'shoot',      fields: [['minShootTimeMs','num',0],['transferOnly','bool',false]] },
   collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0]] },
   jiggle:     { label: 'jiggle',     fields: [['ms','num',1000]] },
@@ -422,7 +428,7 @@ function renderPoints(force) {
       row.appendChild(inp);
     }
     const use = document.createElement('button'); use.className = 'small'; use.textContent = '+ goto'; use.title = 'Add a goto linked to this point';
-    use.onclick = () => { const b = defaults('goto'); linkTo(b, p); b.label = p.name; addBlock(b); };
+    use.onclick = () => { const b = defaults('goto'); linkTo(b, p); addBlock(b); };
     const del = document.createElement('button'); del.className = 'small'; del.textContent = '✕'; del.title = 'Delete the point (asks first if any plan uses it)';
     del.onclick = () => deletePoint(i);
     const uses = usageOf(p.id), plans = [...new Set(uses.map(u => u.plan))];
@@ -558,6 +564,7 @@ function drawRobot(x, y, hDeg, col, w) {
 }
 
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
+const simTip = new WeakSet();   // check hive blocks previewed as TIPPED (view only: never saved, never sent to the robot; reset by reload / undo that rebuilds blocks)
 function simulate() {
   const out = { segs: [], warn: [], time: 0, worst: 0, moves: [], spans: [], start: null };
   let flags = new Set();   // flags set so far along the expected path (the one the estimate and the animation follow)
@@ -592,7 +599,7 @@ function simulate() {
         const len = plen(pts), spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
         let time = len < 0.5 ? 0 : len / spd;
         if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
-        const nm = b.label || 'goto';
+        const nm = 'goto';
         if (alt !== 2) out.moves.push({ t0: at, dur: time, pts, h0: pos.h, h1: num(b.headingDeg, 0) });   // the animation follows the hive-up branch
         if (typeof b.headingDeg !== 'number') out.warn.push({ text: `${nm}: has no heading (the robot refuses the plan)`, b });
         if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
@@ -608,12 +615,17 @@ function simulate() {
       case 'waitHiveUp': return { pos, time: (b.timeoutMs || 0) / 1000 };
       case 'flower': return { pos, time: 0.2 };
       case 'checkHive': {
+        // Preview only: simTip (the Up / Tipped button on the block's row) picks the branch the map, estimate and animation follow.
         const f0 = flags, fl = String(b.remember || '').trim();
-        const a = run(b.ifUp, pos, 1, out, at), fUp = flags;
-        flags = new Set(f0); if (fl) { flags.add(fl); ever.add(fl); }
-        const c = run(b.ifTipped, pos, 2, out, at);
-        flags = fUp;   // the estimate follows the hive-up branch
-        return { pos: a.pos, time: Math.max(a.time, c.time), worst: Math.max(a.worst, c.worst) };
+        const tipped = simTip.has(b), takenAlt = alt === 2 ? 2 : 1;
+        if (fl) ever.add(fl);
+        const fTip = new Set(f0); if (fl) fTip.add(fl);
+        const a = run(b.ifUp, pos, tipped ? 2 : takenAlt, out, at), fUp = flags;
+        flags = fTip;
+        const c = run(b.ifTipped, pos, tipped ? takenAlt : 2, out, at), fTp = flags;
+        flags = tipped ? fTp : fUp;
+        const t = tipped ? c : a;
+        return { pos: t.pos, time: t.time, worst: Math.max(a.worst, c.worst) };
       }
       case 'setFlag': {
         const fl = String(b.flag || '').trim();
@@ -976,7 +988,7 @@ cv.addEventListener('pointerdown', e => {
   if (tool === 'goto') {
     const prev = lastPos();
     const b = defaults('goto'), sp = snapPoint(p, e);
-    if (sp) { linkTo(b, sp); b.label = sp.name; } else { b.x = snap(p.x); b.y = snap(p.y); b.label = 'point' + (countType('goto') + 1); }
+    if (sp) linkTo(b, sp); else { b.x = snap(p.x); b.y = snap(p.y); }
     b.headingDeg = Math.round(Math.atan2(b.y - prev.y, b.x - prev.x) * 180 / Math.PI);   // facing the way it travels
     addBlock(b); setTool('sel'); return;
   }
@@ -1113,7 +1125,7 @@ function findParent(list, b) {
 const pathTimeoutMs = b => b.blocks.reduce((t, k) => t + (k.type === 'goto' && k.timeoutMs > 0 ? k.timeoutMs : 0), 0);   // a path's limit is the sum of its gotos' timeouts
 function summary(b) {
   switch (b.type) {
-    case 'goto': return `${b.label || ''} → ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ''}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ' ⚠ no timeout'}`;
+    case 'goto': return `→ ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ' max ips'}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ' ⚠ no timeout'}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
     case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;
@@ -1132,6 +1144,7 @@ function renderTree() {
   const root = document.getElementById('tree'); root.innerHTML = ''; rowOf.clear();
   root.appendChild(listEl(plan.blocks, 'main sequence', true));
   if (typeof updateAnimMarker === 'function') updateAnimMarker();
+  if (typeof updateClipUI === 'function') updateClipUI();
 }
 function listEl(list, name, isRoot) {
   const wrap = document.createElement('div');
@@ -1148,7 +1161,7 @@ function listEl(list, name, isRoot) {
     const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '') + (b.type === 'goto' && !(b.timeoutMs > 0) ? ' bad' : '');
     rowOf.set(b, row);
     row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
-    row.onclick = e => { if (e.target.tagName !== 'BUTTON') { selected = b; renderAll(); } };
+    row.onclick = e => { if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') { selected = b; renderAll(); } };
     // Drag a row onto the top half of another row (goes before it) or the bottom half (after it).
     row.draggable = !plan.locked;
     row.ondragstart = e => { dragBlock = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.type); row.classList.add('dragging'); e.stopPropagation(); };
@@ -1166,8 +1179,21 @@ function listEl(list, name, isRoot) {
       const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
       dropBlock(list, list.indexOf(b) + (after ? 1 : 0));
     };
-    for (const [txt, fn] of [['↑', () => move(list, i, -1)], ['↓', () => move(list, i, 1)], ['✕', () => { list.splice(i, 1); if (selected === b) selected = null; if (addList && !findParent(plan.blocks, addList[0] || {}) && addList.length === 0) { /* keep */ } save(); renderAll(); }]]) {
+    { const cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'clipcb'; cb.checked = clipSel.has(b);
+      cb.title = 'Tick to copy this block (with its children). Use Copy ticked, then Paste in this or another plan.';
+      cb.onclick = e => e.stopPropagation();
+      cb.onchange = () => { if (cb.checked) clipSel.add(b); else clipSel.delete(b); updateClipUI(); };
+      row.appendChild(cb); }
+    for (const [txt, fn] of [['✕', () => { list.splice(i, 1); if (selected === b) selected = null; if (addList && !findParent(plan.blocks, addList[0] || {}) && addList.length === 0) { /* keep */ } save(); renderAll(); }]]) {
       const btn = document.createElement('button'); btn.className = 'small'; btn.textContent = txt; btn.onclick = fn; row.appendChild(btn);
+    }
+    if (b.type === 'checkHive') {   // preview which way the hive goes, for Play and the map only
+      const sb = document.createElement('button'); sb.className = 'small simbtn';
+      const tp = simTip.has(b);
+      sb.textContent = tp ? 'Sim: tipped' : 'Sim: up';
+      sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check. Click to switch between hive up and hive tipped.';
+      sb.onclick = e => { e.stopPropagation(); if (simTip.has(b)) simTip.delete(b); else simTip.add(b); lastSim = simulate(); anim.t = 0; renderAll(); };
+      row.insertBefore(sb, row.children[1]);
     }
     wrap.appendChild(row);
     for (const k of SCHEMA[b.type].lists || []) {
@@ -1204,6 +1230,54 @@ function move(list, i, d) {
   const j = i + d; if (j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]]; save(); renderAll();
 }
+// ---------- copy / paste blocks (editor only; across plans through localStorage and the system clipboard) ----------
+const clipSel = new Set();   // ticked blocks
+const CLIP_KEY = 'plannerClip';
+let clipMem = null;   // fallback when localStorage is unavailable (same page only)
+const clipGet = () => { try { return localStorage.getItem(CLIP_KEY) || clipMem; } catch (e) { return clipMem; } };
+function tickedTop() {   // ticked blocks still in this plan, in plan order, leaving out any inside another ticked block (they come along as children)
+  const out = [];
+  (function w(list, inside) { for (const b of list) {
+    const take = clipSel.has(b) && !inside; if (take) out.push(b);
+    for (const k of SCHEMA[b.type].lists || []) w(b[k], inside || take);
+  } })(plan.blocks, false);
+  return out;
+}
+function updateClipUI() {
+  const n = tickedTop().length, info = document.getElementById('clipInfo');
+  let have = 0; try { have = JSON.parse(clipGet()).blocks.length; } catch (e) {}
+  info.textContent = (n ? n + ' ticked' : 'none ticked') + (have ? ' · ' + have + ' copied' : '');
+  document.getElementById('clipCopy').disabled = !n;
+  document.getElementById('clipPaste').disabled = !!(plan && plan.locked);
+}
+function cleanBlock(b) {   // a pasted block: known type, every list present (throws on junk)
+  if (!b || !SCHEMA[b.type]) throw new Error('unknown block type ' + (b && b.type));
+  const o = JSON.parse(JSON.stringify(b));
+  for (const l of SCHEMA[b.type].lists || []) o[l] = (b[l] || []).map(cleanBlock);
+  return o;
+}
+document.getElementById('clipCopy').onclick = () => {
+  const bl = tickedTop(); if (!bl.length) return;
+  const text = JSON.stringify({ plannerBlocks: 1, blocks: bl });
+  clipMem = text; try { localStorage.setItem(CLIP_KEY, text); } catch (e) {}
+  try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
+  updateClipUI(); flash('Copied ' + bl.length + ' block' + (bl.length > 1 ? 's' : '') + '. Open a plan and press Paste.');
+};
+document.getElementById('clipClear').onclick = () => { clipSel.clear(); renderTree(); updateClipUI(); };
+document.getElementById('clipPaste').onclick = async () => {
+  if (plan.locked) { flash('This plan is locked: unlock it to paste.'); return; }
+  let text = null;
+  try { const t = await navigator.clipboard.readText(); if (t && t.includes('plannerBlocks')) text = t; } catch (e) {}
+  if (!text) text = clipGet();
+  let blocks;
+  try { blocks = JSON.parse(text).blocks.map(cleanBlock); if (!blocks.length) throw 0; } catch (e) { flash('Nothing copied to paste: tick blocks and press Copy ticked first.'); return; }
+  const list = addList || plan.blocks, owner = ownerBlock(list);
+  if (owner && owner.type === 'path' && blocks.some(b => b.type !== 'goto')) { flash('A path only holds gotos: click “main sequence” (or another list) first.'); return; }
+  let at = selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
+  for (const b of blocks) list.splice(at++, 0, b);
+  selected = blocks[blocks.length - 1]; save(); renderAll();
+  flash('Pasted ' + blocks.length + ' block' + (blocks.length > 1 ? 's' : '') + '.');
+};
 function renderAdd() {
   const row = document.getElementById('addRow'); row.innerHTML = '';
   for (const t of Object.keys(SCHEMA)) {
