@@ -1,6 +1,12 @@
 window.PLAN_POINTS = {
-  "nextId": 22,
+  "nextId": 23,
   "points": [
+    {
+      "id": "p22",
+      "name": "Alliance Wall",
+      "x": 10,
+      "y": 89
+    },
     {
       "id": "p7",
       "name": "Flower lane",
