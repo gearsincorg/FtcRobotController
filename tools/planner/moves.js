@@ -129,7 +129,6 @@ function expTime(p0, b) {
   const spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
   return L < 0.5 ? 0 : L / spd;
 }
-const tightMs = e => Math.max(300, Math.floor((e + 0.45) * 20) * 50);
 const openMs = e => Math.max(500, Math.ceil(Math.max(e * 1.4, e + 0.6) * 10) * 100);
 
 // ---------------------------------------------------------------- build
@@ -383,19 +382,20 @@ function build(plan, points) {
   finish(blocks, { x: startPose.x, y: startPose.y });
   return { startPose, blocks, errors, warnings, after, before, listEnd, routed };
 
-  // ---- timeouts (rules T1 / T2), as build.py
+  // ---- timeouts (rules T1 / T2), as build.py: every goto gets the generous (open) timeout; a goto into a wall or
+  // flower ends by itself once stopped there (untilStopped), so its timeout is only a backstop too (since 2026-12-07)
   function finish(bs, pose) {
     for (const b of bs) {
       const t = b.type;
       if (t === 'goto') {
         const e = expTime(pose, b);
-        if (!fixed.has(b)) b.timeoutMs = solid.has(b) ? tightMs(e) : openMs(e);
+        if (!fixed.has(b)) b.timeoutMs = openMs(e);
         pose = { x: b.x, y: b.y };
       } else if (t === 'path') {
-        const legs = b.blocks, sol = legs.length && solid.has(legs[legs.length - 1]);
+        const legs = b.blocks;
         for (const leg of legs) {
           const e = expTime(pose, leg);
-          if (!fixed.has(leg)) leg.timeoutMs = sol ? Math.max(150, Math.floor((e + 0.45 / legs.length) * 20) * 50) : openMs(e);
+          if (!fixed.has(leg)) leg.timeoutMs = openMs(e);
           pose = { x: leg.x, y: leg.y };
         }
       } else if (t === 'parallel' || t === 'sequence') {

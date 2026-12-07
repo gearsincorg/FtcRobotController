@@ -57,7 +57,7 @@
               "y": 15
             }
           ],
-          "timeoutMs": 1250,
+          "timeoutMs": 1500,
           "untilStopped": true,
           "move": "m4",
           "part": "goto"
@@ -254,7 +254,7 @@
       "headingDeg": 90,
       "maxSpeed": 40,
       "via": [],
-      "timeoutMs": 750,
+      "timeoutMs": 1000,
       "untilStopped": true,
       "move": "m7",
       "part": "in"
@@ -338,7 +338,7 @@
               "y": 48
             }
           ],
-          "timeoutMs": 650,
+          "timeoutMs": 1100,
           "move": "m9",
           "part": "stage"
         },
@@ -352,7 +352,7 @@
           "headingDeg": 180,
           "maxSpeed": 30,
           "via": [],
-          "timeoutMs": 550,
+          "timeoutMs": 1000,
           "untilStopped": true,
           "move": "m9",
           "part": "contact"

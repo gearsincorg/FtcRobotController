@@ -59,7 +59,7 @@
           "y": 119.5
         }
       ],
-      "timeoutMs": 1000,
+      "timeoutMs": 1200,
       "untilStopped": true,
       "move": "m3",
       "part": "in"

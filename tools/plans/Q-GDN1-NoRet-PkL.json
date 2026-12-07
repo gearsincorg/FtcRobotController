@@ -63,7 +63,7 @@
               "y": 48
             }
           ],
-          "timeoutMs": 1350,
+          "timeoutMs": 1800,
           "move": "m3",
           "part": "stage"
         },
@@ -77,7 +77,7 @@
           "headingDeg": 180,
           "maxSpeed": 30,
           "via": [],
-          "timeoutMs": 550,
+          "timeoutMs": 1000,
           "untilStopped": true,
           "move": "m3",
           "part": "contact"
@@ -155,7 +155,7 @@
                   "y": 15
                 }
               ],
-              "timeoutMs": 1250,
+              "timeoutMs": 1500,
               "untilStopped": true,
               "move": "m7",
               "part": "harvest.goto"
@@ -315,7 +315,7 @@
       "headingDeg": 90,
       "maxSpeed": 40,
       "via": [],
-      "timeoutMs": 750,
+      "timeoutMs": 1000,
       "untilStopped": true,
       "move": "m9",
       "part": "in"

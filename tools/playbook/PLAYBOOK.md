@@ -52,7 +52,7 @@ and moves use them.
   Park Mid (15, 110) straddles both.
 
 ### Named points (`tools/planner/points.js`)
-**Solid** points end against a wall or flower, so their gotos get a tight timeout (rule T1). **Open** points are clear.
+**Solid** points end against a wall or flower, so their gotos have `untilStopped` (rule T1). **Open** points are clear.
 
 | Point | id | x, y | Role | Ends |
 |---|---|---|---|---|
@@ -271,8 +271,8 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 | F4 | **Back out and stop** after a flower collect, so the pollen rolls into the collector: a `prune`, or a short (≤ 15 in), straight goto away from the flower, before driving anywhere else. | both |
 | K1 | **One park point.** Every branch of a plan that parks ends at the same point. **Q:** every branch parks (the park counts toward the Swarm ranking point). **P:** a park is optional, and a tip comes first. | Q (all branches park), both (same point) |
 | K2 | **Loading-zone halves.** A plan that parks on one half of the loading zone assumes a robot may be on the other half at some point: no goto's footprint crosses the other half. Avoid Park Mid, which straddles both. | both |
-| T1 | **Tight timeout into something solid.** A goto that ends against a wall or a flower (frame, or the tool when down, within 1 in) has timeout ≤ expected + 0.5 s, because it ends by stalling. | both |
-| T2 | **Generous timeout when open.** An open goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. | both |
+| T1 | **Until stopped into something solid.** A goto that ends against a wall or a flower (frame, or the tool when down, within 1 in) has `untilStopped`: it ends once the robot has stopped there (`GoToCommand`), so its point can be a little past the wall and its timeout is only a backstop, as generous as T2. (Until 2026-12-07: a tight timeout, ≤ expected + 0.5 s, because it ended by stalling.) | both |
+| T2 | **Generous timeout.** Every goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. | both |
 | H1 | **Optional: tip check after a first-tip shot.** Checking after a garden-side shot, and where the retry pollen comes from, are the recipe's choices (`afterGardenShot`). `check.py` lists each unchecked garden-side shot as a **note**, never a break, so the choice stays visible. | note only |
 | H2 | **Each pollen location once a run.** No run collects from the same location (Garden corner, Left flower, Top flower) twice, so each location is retried at most once. | both |
 | W1 | **Partner waits time out.** Every `waitHiveUp` has a timeout and a stated fallback. | both |

@@ -12,9 +12,9 @@ Each recipe in recipes/<name>.md is mirrored by a function here (RECIPES at the 
 the same moves.  Change the recipe first, then this function, then rebuild and run check.py.
 
 Timeouts are not hand-set: finish() walks the plan and gives every goto one from the planner's
-expected time (rules T1 / T2): a goto ending against a wall or a flower gets expected + 0.45 s
-(rounded down to 50 ms), an open goto max(1.4 x expected, expected + 0.6 s) (rounded up to 100 ms).
-A path's legs share its allowance.  The expected time is the planner's rough estimate, so these
+expected time (rules T1 / T2): max(1.4 x expected, expected + 0.6 s) (rounded up to 100 ms), for
+every goto: a goto ending against a wall or a flower has untilStopped, so it ends once stopped there
+and its timeout is only a backstop (until 2026-12-07 it got a tight expected + 0.45 s).  The expected time is the planner's rough estimate, so these
 need checking on the robot; to keep a tuned value, pass t=<ms> to G() and say so in the recipe.
 """
 import json
@@ -32,7 +32,7 @@ CHECK_WAIT_MS = 750          # a tip check right after a shot waits this long: t
 # ---------------------------------------------------------------- blocks
 def G(pt, h, via=(), mx=0, solid=False, t=None):
     """goto a named point (or an (x, y) tuple), heading h, optional via points, speed cap mx.  solid = it ends
-    against a wall or flower (tight timeout, and untilStopped).  t = a fixed timeout in ms instead of the computed one."""
+    against a wall or flower (untilStopped: it ends once stopped there).  t = a fixed timeout in ms instead of the computed one."""
     b = {'type': 'goto', 'label': ''}
     if isinstance(pt, str):
         pid = BY_NAME[pt]
@@ -164,7 +164,6 @@ def exp_time(p0, b):
     return 0 if L < 0.5 else L / spd
 
 
-def tight_ms(exp_s): return max(300, int(math.floor((exp_s + 0.45) * 20)) * 50)
 def open_ms(exp_s): return max(500, int(math.ceil(max(exp_s * 1.4, exp_s + 0.6) * 10)) * 100)
 
 
@@ -175,17 +174,15 @@ def finish(blocks, pose):
         if t == 'goto':
             e = exp_time(pose, b)
             if not b.pop('_fixed'):
-                b['timeoutMs'] = tight_ms(e) if b['_solid'] else open_ms(e)
+                b['timeoutMs'] = open_ms(e)
             b.pop('_solid')
             pose = (b['x'], b['y'])
         elif t == 'path':
             legs = b['blocks']
-            solid = legs[-1]['_solid']
             for leg in legs:
                 e = exp_time(pose, leg)
                 if not leg.pop('_fixed'):
-                    leg['timeoutMs'] = (max(150, int(math.floor((e + 0.45 / len(legs)) * 20)) * 50) if solid
-                                        else open_ms(e))
+                    leg['timeoutMs'] = open_ms(e)
                 leg.pop('_solid')
                 pose = (leg['x'], leg['y'])
         elif t in ('parallel', 'sequence'):

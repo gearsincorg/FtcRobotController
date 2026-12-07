@@ -51,7 +51,7 @@
       "headingDeg": -90,
       "maxSpeed": 40,
       "via": [],
-      "timeoutMs": 700,
+      "timeoutMs": 900,
       "untilStopped": true,
       "move": "m3",
       "part": "goto"
@@ -125,7 +125,7 @@
                       "y": 48
                     }
                   ],
-                  "timeoutMs": 1050,
+                  "timeoutMs": 1500,
                   "move": "m7",
                   "part": "harvest.stage"
                 },
@@ -139,7 +139,7 @@
                   "headingDeg": 180,
                   "maxSpeed": 30,
                   "via": [],
-                  "timeoutMs": 550,
+                  "timeoutMs": 1000,
                   "untilStopped": true,
                   "move": "m7",
                   "part": "harvest.contact"
@@ -307,7 +307,7 @@
                       "y": 48
                     }
                   ],
-                  "timeoutMs": 1050,
+                  "timeoutMs": 1500,
                   "move": "m9",
                   "part": "stage"
                 },
@@ -321,7 +321,7 @@
                   "headingDeg": 180,
                   "maxSpeed": 30,
                   "via": [],
-                  "timeoutMs": 550,
+                  "timeoutMs": 1000,
                   "untilStopped": true,
                   "move": "m9",
                   "part": "contact"
@@ -551,7 +551,7 @@
       "headingDeg": 90,
       "maxSpeed": 40,
       "via": [],
-      "timeoutMs": 750,
+      "timeoutMs": 1000,
       "untilStopped": true,
       "move": "m12",
       "part": "in"
@@ -639,7 +639,7 @@
                   "y": 48
                 }
               ],
-              "timeoutMs": 650,
+              "timeoutMs": 1100,
               "move": "m15",
               "part": "stage"
             },
@@ -653,7 +653,7 @@
               "headingDeg": 180,
               "maxSpeed": 30,
               "via": [],
-              "timeoutMs": 550,
+              "timeoutMs": 1000,
               "untilStopped": true,
               "move": "m15",
               "part": "contact"
