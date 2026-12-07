@@ -1,6 +1,8 @@
-// Test for moves.js: the playbook recipes, written as moves, must rebuild the plans in tools/plans block for block
-// (the plans build.py made).  Run:  node tools/planner/moves_test.js
-//   --write   also store each recipe's moves (and the move / part tags on its blocks) in its plan file
+// Test for moves.js: every plan in tools/plans that has moves must rebuild, from those moves, to the blocks it was
+// saved with.  Run:  node tools/planner/moves_test.js
+//   --recipes  check the original 8 recipes below instead (the plans build.py made; Q-GDN1-Solo-PkL has been
+//              edited in Stinger since, so it no longer matches its recipe)
+//   --write    also store each recipe's moves (and the move / part tags on its blocks) in its plan file
 "use strict";
 const fs = require('fs'), path = require('path');
 const PB = require('./moves.js');
@@ -94,9 +96,16 @@ function firstDiff(a, b, at = '') {
   return at + ': differ';
 }
 
-const write = process.argv.includes('--write');
+// Default: every plan in tools/plans that has moves is rebuilt from ITS OWN moves (they are edited in Stinger now), so
+// this checks that moves.js still makes the blocks each plan was saved with.  --recipes: the original 8 recipes above
+// instead (how the moves were first written into the plans, with --write).
+const write = process.argv.includes('--write'), useRecipes = write || process.argv.includes('--recipes');
+const CASES = useRecipes ? Object.entries(RECIPES)
+  : fs.readdirSync(path.join(TOOLS, 'plans')).filter(f => f.endsWith('.json')).sort()
+      .map(f => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(TOOLS, 'plans', f), 'utf8')).moves])
+      .filter(([, moves]) => Array.isArray(moves) && moves.length);
 let bad = 0;
-for (const [name, moves] of Object.entries(RECIPES)) {
+for (const [name, moves] of CASES) {
   const file = path.join(TOOLS, 'plans', name + '.json');
   const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
   const mine = { moves: PB.giveIds(JSON.parse(JSON.stringify(moves))) };
