@@ -16,7 +16,7 @@
 ## Moves (`build.py` `lod2_both`)
 ```
 start loading
-preload loadingShot1 waitForPartner 6000 (fallback: shoot anyway)
+shootAt loadingShot1 waitForPartner 6000 (fallback: shoot anyway)
 topFlowerCycle from loadingShot1
 cross toGarden
 harvest leftFlower from gardenLane

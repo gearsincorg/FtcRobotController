@@ -10,7 +10,7 @@ parks left.
 ## Moves (`build.py` `lod2_half`)
 ```
 start loading
-preload loadingShot1 waitForPartner 6000 (fallback: shoot anyway)
+shootAt loadingShot1 waitForPartner 6000 (fallback: shoot anyway)
 topFlowerCycle from loadingShot1
 park left from topFlowerShot              (h-180 via 32.5,124; 31.5,119.5 max50)
 ```

@@ -106,17 +106,17 @@ The start pose:
 
 The flower is UP from init.
 
-### `preload(at)`: shoot what the robot starts with
-- `gardenClose`: `goto [Garden close](12.5,14,h270) via 23.5,14;19,13.5 max40 t2000`, then `shoot`.
-- `betterShot` (NoReturn): `goto [better shot](22,16.5,h180) via 28.5,14 max40 t2000`, then `shoot`.
-- `loadingShot1`: `goto [Loading shot 1](58,120,h90) max55 t3000`, then `flower down`, then `waitForPartner` (below),
-  then `shoot`. The flower goes down here because the next move is the Top flower.
-- A preload shot at the garden end is a first-tip shot, so rule H1 applies.
-
-### `shootAt(at, from)`: drive to a shooting spot and shoot
-- `goto [at]`, then (if the flower is down and the next move doesn't need it) `flower up`, then `shoot`.
-- `preload` is a `shootAt` from the start. The goto's via points, heading and timeout come from the recipe's Tuned
-  values.
+### `shootAt(at, flowerUp, waitMs)`: drive to a shooting spot and shoot
+- `goto [at]`, then `shoot`. The goto's via points, heading and timeout come from the route (from where the robot is)
+  and the recipe's Tuned values. The preload shot is just the first `shootAt` (a separate `preload` move was merged
+  into it 2026-12-07: it built the same blocks; the planner reads an old `preload` move as `shootAt`).
+- `gardenClose` (from the start): `goto [Garden close](12.5,14,h270) via 23.5,14;19,13.5 max40`, then `shoot`.
+- `betterShot` (from the start, NoReturn): `goto [better shot](22,16.5,h180) via 28.5,14 max40`, then `shoot`.
+- `loadingShot1` (from the loading start): `goto [Loading shot 1](58,120,h90) max55`, then `flower down`, then
+  `waitHiveUp waitMs` (the partner's tip; default 6000, never 0: rule W1), then `shoot`. The flower goes down here
+  because the next move is the Top flower.
+- `tiltCheck`, `topFlowerShot`: `flowerUp = yes` adds `flower up` before the shot (when the flower is down and isn't
+  needed next).
 - A shot at the garden end is a first-tip shot (H1).
 
 ### Raw blocks
@@ -310,16 +310,35 @@ For now, check by hand: compare these windows with the planner's time estimate a
 
 ## Workflow
 
-1. Write or change the recipe (`recipes/<name>.md`): match type, role, partner timeline, moves, tuned values.
-2. Ask Claude to mirror it in `build.py` (a new move goes into the move section, so other recipes can use it).
-   Then run `python tools/playbook/build.py <name>`, which writes `tools/plans/<name>.json` with `pointId`s linked
-   and the recipe name in `note`.
-3. Run `python tools/playbook/check.py tools/plans/<name>.json` and fix any breaks in the recipe and `build.py`.
-4. Open the plan in the planner. Check the time against 30 s and the warnings, and tweak numbers only.
-5. Copy every changed number into the recipe's **Tuned values**.
-6. Commit the recipe and plan. Push with `python tools/plan_push.py push`.
+Since 2026-12-07 a plan is made from moves in **Stinger's Playbook tab** (`tools/planner/moves.js`; see Roadmap).
+The plan file keeps the `moves` list, and every block it makes records its move (`move`, `part`; the robot ignores
+both).
 
-## Roadmap: a tool for writing autos (agreed 2026-12-06, not started)
+1. In Stinger, New (or open a plan), then on the **Playbook** tab add moves. The Add buttons offer only the moves that
+   make sense where the robot is at that point (its place, flower up or down, pollen already collected, flags), on
+   every way the branches can go. A tip check or if-flag opens its branches; click a branch heading to add into it.
+2. Errors (⛔, e.g. a place collected twice, H2; different park points, K1; a move after branches that end in different
+   places, V1) and warnings (⚠, e.g. no standard route: driven straight) show on the move and in the Check card.
+3. Tweak numbers on the **Blocks** tab or by dragging on the map. Each changed number is kept as that move's **tuned
+   value** (shown under Selected move, with Reset) and survives rebuilding. Adding, removing or moving blocks by hand
+   marks the plan "changed by hand"; the next move edit asks before rebuilding.
+4. Check the time and warnings, run `python tools/playbook/check.py tools/plans/<name>.json`, Save, commit, push with
+   `python tools/plan_push.py push`.
+5. A new kind of move, or a new standard route, goes into `moves.js` (`ROUTES`, `PARK`, the move's case in `build()`),
+   then `node tools/planner/moves_test.js` must still rebuild the 8 plans block for block.
+
+The recipes in `recipes/` and `build.py` made the first 8 plans. `build.py` now skips any plan that has moves (unless
+`--force`), and the recipes are kept as the record of why each plan is as it is.
+
+## Roadmap: a tool for writing autos (agreed 2026-12-06)
+
+**Status 2026-12-07:** built in JavaScript straight away rather than Python first (the planner can't run Python, so
+the moves would have been written twice): `tools/planner/moves.js` and the Playbook tab. Done: the moves stored in the
+plan (`moves`, each with an `id` and its `tune`), every block tagged with its move, the place-aware Add buttons, plain
+English errors, number edits kept as tuned values, hand edits flagged, the Blocks tab grouped by move (a colored side
+bar and the move's name above its first block), the selected move drawn wide on the map. The 8 plans carry their
+moves (`moves_test.js --write`). Not yet: the automatic plan name, `new NAME --like OTHER` (use Save under a new name),
+partner time windows, porting the `check.py` rules into the planner.
 
 Today a recipe is written in words and Claude turns it into a `build.py` function. The goal is a planner where the
 team builds an auto from moves directly. It is reached in two steps, and the first is built so the second follows.

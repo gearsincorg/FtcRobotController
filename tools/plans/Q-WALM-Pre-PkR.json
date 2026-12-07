@@ -21,7 +21,9 @@
       "headingDeg": -180,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 800
+      "timeoutMs": 800,
+      "move": "m2",
+      "part": "goto"
     },
     {
       "type": "checkHive",
@@ -46,12 +48,16 @@
               "y": 120
             }
           ],
-          "timeoutMs": 1700
+          "timeoutMs": 1700,
+          "move": "m3",
+          "part": "goto"
         },
         {
           "type": "shoot",
           "minShootTimeMs": 0,
-          "transferOnly": false
+          "transferOnly": false,
+          "move": "m3",
+          "part": "shoot"
         },
         {
           "type": "goto",
@@ -72,7 +78,9 @@
               "y": 96
             }
           ],
-          "timeoutMs": 1600
+          "timeoutMs": 1600,
+          "move": "m4",
+          "part": "goto"
         }
       ],
       "ifTipped": [
@@ -91,16 +99,22 @@
               "y": 76.5
             }
           ],
-          "timeoutMs": 2300
+          "timeoutMs": 2300,
+          "move": "m5",
+          "part": "goto"
         },
         {
           "type": "shoot",
           "minShootTimeMs": 0,
-          "transferOnly": false
+          "transferOnly": false,
+          "move": "m5",
+          "part": "shoot"
         },
         {
           "type": "wait",
-          "ms": 750
+          "ms": 750,
+          "move": "m6",
+          "part": "wait"
         },
         {
           "type": "checkHive",
@@ -121,12 +135,16 @@
                   "y": 15
                 }
               ],
-              "timeoutMs": 1250
+              "timeoutMs": 1250,
+              "move": "m7",
+              "part": "harvest.goto"
             },
             {
               "type": "collect",
               "timeoutMs": 2000,
-              "jiggleMs": 0
+              "jiggleMs": 0,
+              "move": "m7",
+              "part": "harvest.collect"
             },
             {
               "type": "goto",
@@ -143,25 +161,35 @@
                   "y": 14
                 }
               ],
-              "timeoutMs": 1500
+              "timeoutMs": 1500,
+              "move": "m7",
+              "part": "shoot.goto"
             },
             {
               "type": "shoot",
               "minShootTimeMs": 0,
-              "transferOnly": false
+              "transferOnly": false,
+              "move": "m7",
+              "part": "shoot.shoot"
             },
             {
               "type": "wait",
-              "ms": 750
+              "ms": 750,
+              "move": "m7",
+              "part": "check.wait"
             },
             {
               "type": "checkHive",
               "remember": "",
               "ifUp": [],
-              "ifTipped": []
+              "ifTipped": [],
+              "move": "m7",
+              "part": "check"
             }
           ],
-          "ifTipped": []
+          "ifTipped": [],
+          "move": "m6",
+          "part": "check"
         },
         {
           "type": "goto",
@@ -182,9 +210,83 @@
               "y": 92
             }
           ],
-          "timeoutMs": 2400
+          "timeoutMs": 2400,
+          "move": "m8",
+          "part": "goto"
         }
-      ]
+      ],
+      "move": "m2",
+      "part": "check"
+    }
+  ],
+  "moves": [
+    {
+      "move": "start",
+      "at": "allianceWall",
+      "id": "m1"
+    },
+    {
+      "move": "tipCheck",
+      "at": "parkRight",
+      "up": [
+        {
+          "move": "shootAt",
+          "at": "topFlowerShot",
+          "id": "m3"
+        },
+        {
+          "move": "park",
+          "at": "right",
+          "tune": {
+            "goto": {
+              "headingDeg": 180,
+              "via": [
+                {
+                  "x": 37.5,
+                  "y": 119.5
+                },
+                {
+                  "x": 38,
+                  "y": 96
+                }
+              ],
+              "maxSpeed": 0
+            }
+          },
+          "id": "m4"
+        }
+      ],
+      "tipped": [
+        {
+          "move": "shootAt",
+          "at": "tiltCheck",
+          "id": "m5"
+        },
+        {
+          "move": "tipCheck",
+          "at": "afterShot",
+          "up": [
+            {
+              "move": "retry",
+              "source": "gardenCorner",
+              "id": "m7"
+            }
+          ],
+          "tipped": [],
+          "id": "m6"
+        },
+        {
+          "move": "park",
+          "at": "right",
+          "tune": {
+            "goto": {
+              "maxSpeed": 0
+            }
+          },
+          "id": "m8"
+        }
+      ],
+      "id": "m2"
     }
   ]
 }
