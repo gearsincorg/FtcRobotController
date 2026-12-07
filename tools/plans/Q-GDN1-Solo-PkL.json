@@ -93,356 +93,161 @@
           "part": "shoot"
         },
         {
-          "type": "wait",
-          "ms": 750,
-          "move": "m6",
-          "part": "wait"
+          "type": "flower",
+          "position": "down",
+          "move": "m23",
+          "part": "flower"
         },
         {
-          "type": "checkHive",
-          "remember": "",
-          "ifUp": [
+          "type": "path",
+          "blocks": [
             {
-              "type": "flower",
-              "position": "down",
-              "move": "m7",
-              "part": "harvest.flower"
-            },
-            {
-              "type": "path",
-              "blocks": [
+              "type": "goto",
+              "label": "",
+              "x": 23,
+              "y": 48,
+              "headingDeg": 180,
+              "maxSpeed": 40,
+              "via": [
                 {
-                  "type": "goto",
-                  "label": "",
-                  "x": 23,
-                  "y": 48,
-                  "headingDeg": 180,
-                  "maxSpeed": 40,
-                  "via": [
-                    {
-                      "x": 24,
-                      "y": 48
-                    }
-                  ],
-                  "timeoutMs": 1050,
-                  "move": "m7",
-                  "part": "harvest.stage"
-                },
-                {
-                  "type": "goto",
-                  "label": "",
-                  "point": "Left flower",
-                  "pointId": "p6",
-                  "x": 15.5,
-                  "y": 48,
-                  "headingDeg": 180,
-                  "maxSpeed": 30,
-                  "via": [],
-                  "timeoutMs": 550,
-                  "move": "m7",
-                  "part": "harvest.contact"
+                  "x": 24,
+                  "y": 48
                 }
               ],
-              "move": "m7",
-              "part": "harvest.path"
-            },
-            {
-              "type": "collect",
-              "timeoutMs": 1000,
-              "jiggleMs": 1000,
-              "move": "m7",
-              "part": "harvest.collect"
-            },
-            {
-              "type": "prune",
-              "power": 0.4,
-              "ms": 250,
-              "move": "m7",
-              "part": "harvest.prune"
+              "timeoutMs": 1050,
+              "move": "m23",
+              "part": "stage"
             },
             {
               "type": "goto",
               "label": "",
-              "point": "Tilt check",
-              "pointId": "p3",
-              "x": 24,
-              "y": 24,
-              "headingDeg": -90,
-              "maxSpeed": 40,
-              "via": [
-                {
-                  "x": 18.5,
-                  "y": 40.5
-                }
-              ],
-              "timeoutMs": 1600,
-              "move": "m7",
-              "part": "shoot.goto"
-            },
-            {
-              "type": "shoot",
-              "minShootTimeMs": 0,
-              "transferOnly": false,
-              "move": "m7",
-              "part": "shoot.shoot"
-            },
-            {
-              "type": "wait",
-              "ms": 750,
-              "move": "m7",
-              "part": "check.wait"
-            },
-            {
-              "type": "checkHive",
-              "remember": "",
-              "ifUp": [],
-              "ifTipped": [],
-              "move": "m7",
-              "part": "check"
-            },
-            {
-              "type": "parallel",
-              "blocks": [
-                {
-                  "type": "path",
-                  "blocks": [
-                    {
-                      "type": "goto",
-                      "label": "",
-                      "point": "Flower lane",
-                      "pointId": "p7",
-                      "x": 32,
-                      "y": 103,
-                      "headingDeg": 90,
-                      "maxSpeed": 55,
-                      "via": [
-                        {
-                          "x": 34,
-                          "y": 45
-                        }
-                      ],
-                      "timeoutMs": 3000,
-                      "move": "m8",
-                      "part": "leg1"
-                    },
-                    {
-                      "type": "goto",
-                      "label": "",
-                      "point": "Top flower Shot",
-                      "pointId": "p19",
-                      "x": 48,
-                      "y": 120,
-                      "headingDeg": 90,
-                      "maxSpeed": 40,
-                      "via": [
-                        {
-                          "x": 35.5,
-                          "y": 123.5
-                        },
-                        {
-                          "x": 49.5,
-                          "y": 110.5
-                        }
-                      ],
-                      "timeoutMs": 1600,
-                      "move": "m8",
-                      "part": "leg2"
-                    }
-                  ],
-                  "move": "m8",
-                  "part": "path"
-                },
-                {
-                  "type": "sequence",
-                  "blocks": [
-                    {
-                      "type": "flower",
-                      "position": "bump",
-                      "move": "m8",
-                      "part": "bump"
-                    },
-                    {
-                      "type": "wait",
-                      "ms": 1800,
-                      "move": "m8",
-                      "part": "wait"
-                    },
-                    {
-                      "type": "flower",
-                      "position": "down",
-                      "move": "m8",
-                      "part": "down"
-                    }
-                  ],
-                  "move": "m8",
-                  "part": "seq"
-                }
-              ],
-              "move": "m8",
-              "part": "par"
+              "point": "Left flower",
+              "pointId": "p6",
+              "x": 15.5,
+              "y": 48,
+              "headingDeg": 180,
+              "maxSpeed": 30,
+              "via": [],
+              "timeoutMs": 550,
+              "move": "m23",
+              "part": "contact"
             }
           ],
-          "ifTipped": [
-            {
-              "type": "flower",
-              "position": "down",
-              "move": "m9",
-              "part": "flower"
-            },
+          "move": "m23",
+          "part": "path"
+        },
+        {
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 1000,
+          "move": "m23",
+          "part": "collect"
+        },
+        {
+          "type": "prune",
+          "power": 0.4,
+          "ms": 250,
+          "move": "m23",
+          "part": "prune"
+        },
+        {
+          "type": "parallel",
+          "blocks": [
             {
               "type": "path",
               "blocks": [
                 {
                   "type": "goto",
                   "label": "",
-                  "x": 23,
-                  "y": 48,
-                  "headingDeg": 180,
-                  "maxSpeed": 40,
+                  "point": "Garden lane",
+                  "pointId": "p18",
+                  "x": 32,
+                  "y": 56,
+                  "headingDeg": 90,
+                  "maxSpeed": 30,
                   "via": [
                     {
-                      "x": 24,
-                      "y": 48
+                      "x": 28,
+                      "y": 48.5
+                    },
+                    {
+                      "x": 31.0172,
+                      "y": 52
                     }
                   ],
-                  "timeoutMs": 1050,
-                  "move": "m9",
-                  "part": "stage"
+                  "timeoutMs": 1600,
+                  "move": "m24",
+                  "part": "leg1"
                 },
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Left flower",
-                  "pointId": "p6",
-                  "x": 15.5,
-                  "y": 48,
-                  "headingDeg": 180,
-                  "maxSpeed": 30,
+                  "point": "Flower lane",
+                  "pointId": "p7",
+                  "x": 32,
+                  "y": 103,
+                  "headingDeg": 90,
+                  "maxSpeed": 55,
                   "via": [],
-                  "timeoutMs": 550,
-                  "move": "m9",
-                  "part": "contact"
+                  "timeoutMs": 1900,
+                  "move": "m24",
+                  "part": "leg2"
+                },
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Top flower Shot",
+                  "pointId": "p19",
+                  "x": 48,
+                  "y": 120,
+                  "headingDeg": 90,
+                  "maxSpeed": 40,
+                  "via": [
+                    {
+                      "x": 35.5,
+                      "y": 122.5
+                    },
+                    {
+                      "x": 49.5,
+                      "y": 111.5
+                    }
+                  ],
+                  "timeoutMs": 1600,
+                  "move": "m24",
+                  "part": "leg3"
                 }
               ],
-              "move": "m9",
+              "move": "m24",
               "part": "path"
             },
             {
-              "type": "collect",
-              "timeoutMs": 1000,
-              "jiggleMs": 1000,
-              "move": "m9",
-              "part": "collect"
-            },
-            {
-              "type": "prune",
-              "power": 0.4,
-              "ms": 250,
-              "move": "m9",
-              "part": "prune"
-            },
-            {
-              "type": "parallel",
+              "type": "sequence",
               "blocks": [
                 {
-                  "type": "path",
-                  "blocks": [
-                    {
-                      "type": "goto",
-                      "label": "",
-                      "point": "Garden lane",
-                      "pointId": "p18",
-                      "x": 32,
-                      "y": 56,
-                      "headingDeg": 90,
-                      "maxSpeed": 30,
-                      "via": [
-                        {
-                          "x": 28,
-                          "y": 48.5
-                        },
-                        {
-                          "x": 31.0172,
-                          "y": 52
-                        }
-                      ],
-                      "timeoutMs": 1600,
-                      "move": "m10",
-                      "part": "leg1"
-                    },
-                    {
-                      "type": "goto",
-                      "label": "",
-                      "point": "Flower lane",
-                      "pointId": "p7",
-                      "x": 32,
-                      "y": 103,
-                      "headingDeg": 90,
-                      "maxSpeed": 55,
-                      "via": [],
-                      "timeoutMs": 1900,
-                      "move": "m10",
-                      "part": "leg2"
-                    },
-                    {
-                      "type": "goto",
-                      "label": "",
-                      "point": "Top flower Shot",
-                      "pointId": "p19",
-                      "x": 48,
-                      "y": 120,
-                      "headingDeg": 90,
-                      "maxSpeed": 40,
-                      "via": [
-                        {
-                          "x": 35.5,
-                          "y": 122.5
-                        },
-                        {
-                          "x": 49.5,
-                          "y": 111.5
-                        }
-                      ],
-                      "timeoutMs": 1600,
-                      "move": "m10",
-                      "part": "leg3"
-                    }
-                  ],
-                  "move": "m10",
-                  "part": "path"
+                  "type": "flower",
+                  "position": "bump",
+                  "move": "m24",
+                  "part": "bump"
                 },
                 {
-                  "type": "sequence",
-                  "blocks": [
-                    {
-                      "type": "flower",
-                      "position": "bump",
-                      "move": "m10",
-                      "part": "bump"
-                    },
-                    {
-                      "type": "wait",
-                      "ms": 1600,
-                      "move": "m10",
-                      "part": "wait"
-                    },
-                    {
-                      "type": "flower",
-                      "position": "down",
-                      "move": "m10",
-                      "part": "down"
-                    }
-                  ],
-                  "move": "m10",
-                  "part": "seq"
+                  "type": "wait",
+                  "ms": 1600,
+                  "move": "m24",
+                  "part": "wait"
+                },
+                {
+                  "type": "flower",
+                  "position": "down",
+                  "move": "m24",
+                  "part": "down"
                 }
               ],
-              "move": "m10",
-              "part": "par"
+              "move": "m24",
+              "part": "seq"
             }
           ],
-          "move": "m6",
-          "part": "check"
+          "move": "m24",
+          "part": "par"
         }
       ],
       "ifTipped": [
@@ -708,20 +513,6 @@
               "part": "shoot"
             },
             {
-              "type": "wait",
-              "ms": 750,
-              "move": "m18",
-              "part": "wait"
-            },
-            {
-              "type": "checkHive",
-              "remember": "",
-              "ifUp": [],
-              "ifTipped": [],
-              "move": "m18",
-              "part": "check"
-            },
-            {
               "type": "goto",
               "label": "",
               "point": "Park left",
@@ -882,33 +673,14 @@
           "id": "m5"
         },
         {
-          "move": "tipCheck",
-          "at": "afterShot",
-          "up": [
-            {
-              "move": "retry",
-              "source": "leftFlower",
-              "id": "m7"
-            },
-            {
-              "move": "cross",
-              "to": "loading",
-              "id": "m8"
-            }
-          ],
-          "tipped": [
-            {
-              "move": "harvest",
-              "source": "leftFlower",
-              "id": "m9"
-            },
-            {
-              "move": "cross",
-              "to": "loading",
-              "id": "m10"
-            }
-          ],
-          "id": "m6"
+          "move": "harvest",
+          "source": "leftFlower",
+          "id": "m23"
+        },
+        {
+          "move": "cross",
+          "to": "loading",
+          "id": "m24"
         }
       ],
       "tipped": [
@@ -947,13 +719,6 @@
               "at": "tiltCheck",
               "flowerUp": "yes",
               "id": "m17"
-            },
-            {
-              "move": "tipCheck",
-              "at": "afterShot",
-              "up": [],
-              "tipped": [],
-              "id": "m18"
             },
             {
               "move": "park",
