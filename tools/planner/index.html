@@ -52,6 +52,16 @@
     #side > #checkCard { max-height: 35vh; overflow: auto; margin: 12px 0 0; }
   }
   .tabpane[hidden] { display: none !important; }
+  /* playbook moves: each move has a color, used for its row here and for its blocks on the Blocks tab */
+  .tree .blk.mv { border-left: 4px solid var(--mv); background: color-mix(in srgb, var(--mv) 9%, transparent); margin-top: 1px; }
+  .tree .blk.mv.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .tree .blk.mvsel { outline: 1px dashed var(--mv); }
+  .tree .mvhead { font-size: 11px; font-weight: 600; color: var(--mv); margin: 6px 0 0 2px; }
+  .tree .blk .err { color: var(--bad); font-weight: 700; }
+  .tree .blk .wrn { color: var(--warn); font-weight: 700; }
+  #mvAdd button { font-size: 12px; }
+  #mvProps .msg { margin: 4px 0; }
+  .tune { font-size: 12px; color: var(--muted); margin: 2px 0; font-family: ui-monospace, Consolas, monospace; }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
   .tabs button { border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px; padding: 6px 16px; background: transparent; color: var(--muted); font-weight: 600; }
   .tabs button:hover { color: var(--ink); border-color: transparent; }
@@ -146,18 +156,19 @@
   <div id="splitter" title="Drag to make the map wider or narrower (double-click: reset)"></div>
   <section id="side">
     <div class="tabs" id="tabBar" role="tablist">
-      <button data-tab="blocks" class="on" role="tab" title="The plan: start pose, the block list and the selected block">Blocks</button>
+      <button data-tab="playbook" class="on" role="tab" title="The plan as playbook moves (tools/playbook/PLAYBOOK.md): the blocks are made from them">Playbook</button>
+      <button data-tab="blocks" role="tab" title="The plan's blocks (what the robot runs): the start pose (always the first row), the block list and the selected block">Blocks</button>
       <button data-tab="field" role="tab" title="Partner keep-out zones, the robot's size and the named points">Field</button>
     </div>
-    <div class="tabpane" id="tab-blocks" role="tabpanel">
-    <div class="card"><h2>Start pose</h2>
-      <div class="row lockable" id="startRow">
-        <label>x <input type="number" step="0.5" id="spx"></label>
-        <label>y <input type="number" step="0.5" id="spy"></label>
-        <label>heading° <input type="number" step="5" id="sph"></label>
-        <label>point <select id="spPoint"></select></label>
-      </div>
+    <div class="tabpane" id="tab-playbook" role="tabpanel">
+    <div class="card"><h2>Moves</h2>
+      <div id="pbBanner"></div>
+      <div class="tree" id="mvTree"></div>
+      <div class="row lockable" id="mvAdd"></div>
     </div>
+    <div class="card"><h2>Selected move</h2><div id="mvProps" class="lockable"></div></div>
+    </div>
+    <div class="tabpane" id="tab-blocks" role="tabpanel" hidden>
     <div class="card"><h2>Blocks</h2>
       <div class="row lockable" id="addRow"></div>
       <div class="row" id="clipRow">
@@ -202,6 +213,7 @@
 
 <div id="saveMsg" role="status"></div>
 <script src="points.js"></script>
+<script src="moves.js"></script>
 <script>
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
@@ -241,12 +253,13 @@ const HELP = {
   path: 'Gotos only. They are followed as ONE continuous path (no stop between them), like a multi-line path in a Path_*.java. Its time limit is the sum of the gotos\' timeouts. Drag gotos in and out; put the path in a parallel to do other things (flower, wait) at the same time.',
 };
 
+const START = { start: true };   // selected === START: the start pose row (not a block; kept as plan.startPose in the file)
 let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag = null, hits = [], keepDraft = null;
 
-function newPlan() {
-  return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] };
+function newPlan() {   // a playbook plan: call pbFill() (needs the named points) to make its start pose and blocks
+  return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [], moves: [{ id: 'm1', move: 'start', at: 'garden' }] };
 }
-function save() { if (typeof animStop === 'function') animStop(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} histNote(); updateDirty(); }   // the browser's working copy; the FILE is only written by Save
+function save() { if (typeof animStop === 'function') animStop(); pbSync(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} histNote(); updateDirty(); }   // the browser's working copy; the FILE is only written by Save
 
 // ---------- unsaved-change tracking ----------
 // savedSnapshot = the plan as it is in its file (taken when it is saved, opened or new).  null = a working copy
@@ -909,7 +922,7 @@ function draw() {
   const segs = [...sim.segs.filter(s => s.alt === 2), ...sim.segs.filter(s => s.alt !== 2)];
   for (const s of segs) {
     cx.setLineDash(s.alt === 2 ? [7, 5] : []);
-    cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : 2.5;
+    cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : selMoveId && s.b.move === selMoveId ? 5 : 2.5;
     cx.beginPath(); s.pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke();
     if (s.ghost) continue;   // the same goto from where the other branch ends: just the line (its end is drawn with the goto)
     const b = s.b, col = css(ALT_COLORS[s.alt]);
@@ -924,6 +937,7 @@ function draw() {
   const sp = plan.startPose, sr = num(sp.headingDeg, 0) * Math.PI / 180;
   drawRobot(sp.x, sp.y, num(sp.headingDeg, 0), css('--ink'), 1.5);
   cx.fillStyle = css('--ink'); cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 7, 0, 7); cx.fill();
+  if (selected === START) { cx.strokeStyle = css('--accent'); cx.lineWidth = 3; cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 11, 0, 7); cx.stroke(); }
   cx.strokeStyle = css('--ink'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(sp.x), py(sp.y)); cx.lineTo(px(sp.x + 10 * Math.cos(sr)), py(sp.y + 10 * Math.sin(sr))); cx.stroke();
   cx.fillText('start', px(sp.x) + 9, py(sp.y) + 4);
   hits.push({ kind: 'start', x: sp.x, y: sp.y }, { kind: 'starthead', x: sp.x + 10 * Math.cos(sr), y: sp.y + 10 * Math.sin(sr) });
@@ -1020,12 +1034,20 @@ function renderChecks(sim) {
     `<div class="msg ${over ? (long ? 'bad' : 'warn') : 'ok'}">Worst-case time ${sim.worst.toFixed(1)} s of ${BUDGET_S} s${over ? ' — too long' : ''}</div>` +
     (warns.length ? warns.map((w, i) => `<div class="msg warn warnrow" data-warn="${i}" title="Click to select this block and its line on the map">⚠ ${esc(w.text)}</div>`).join('') : '<div class="msg ok">No keep-out or field warnings</div>') +
     pointInfo.missing.map(m => `<div class="msg bad">⚠ point “${esc(m.label)}” (${esc(m.id)}) is not in the named points. The robot refuses this plan until you fix it: <button class="small" data-restore="${esc(m.id)}">Restore point</button> or pick another point in the goto's point box (or “(none)” to keep the numbers).</div>`).join('') +
-    (pointInfo.changed ? `<div class="msg">${pointInfo.changed} pose(s) moved to match their named point</div>` : '');
+    (pointInfo.changed ? `<div class="msg">${pointInfo.changed} pose(s) moved to match their named point</div>` : '') +
+    (pbHand ? '<div class="msg warn">⚠ The blocks were changed by hand (added, removed or moved): they no longer match the moves (Playbook tab)</div>' : '') +
+    (pbResult ? pbResult.errors.map(e => `<div class="msg bad warnrow" data-mv="${esc(e.id || '')}">⛔ ${esc(e.text)}</div>`).join('') +
+                pbResult.warnings.map(e => `<div class="msg warn warnrow" data-mv="${esc(e.id || '')}">⚠ ${esc(e.text)}</div>`).join('') : '');
 }
+document.getElementById('checks').addEventListener('click', e => {   // a move's error: select the move
+  const row = e.target.closest && e.target.closest('[data-mv]'); if (!row) return;
+  if (row.dataset.mv) selMoveId = row.dataset.mv;
+  showTab('playbook'); renderAll();
+});
 document.getElementById('checks').addEventListener('click', e => {   // a warning: select its block (map line + block list highlight)
   const row = e.target.closest && e.target.closest('[data-warn]'); if (!row) return;
   const w = lastWarns[+row.dataset.warn]; if (!w || !w.b) return;
-  selected = w.b; showTab('blocks'); renderAll();
+  pickBlock(w.b); renderAll();
   const r = document.querySelector('#tree .blk.sel'); if (r) r.scrollIntoView({ block: 'nearest' });
 });
 document.getElementById('checks').addEventListener('click', e => {   // Restore point
@@ -1051,7 +1073,7 @@ cv.addEventListener('pointerdown', e => {
   const p = fieldPt(e);
   if (plan.locked) {   // locked: only look (select a block), never drag or add
     let lb = null, ld = 1e9; const lt = 9 / S * 1.6;
-    for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (h.b && d < lt && d < ld) { lb = h.b; ld = d; } }
+    for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); const o = h.b || (h.kind === 'start' || h.kind === 'starthead' ? START : null); if (o && d < lt && d < ld) { lb = o; ld = d; } }
     if (!lb) { const ps = pathAt(p); if (ps) lb = ps.b; }
     selected = lb; renderAll();
     return;
@@ -1072,10 +1094,10 @@ cv.addEventListener('pointerdown', e => {
   }
   let best = null, bd = 1e9; const tol = 9 / S * 1.6;
   for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
-  if (best) { drag = best; if (best.b) { selected = best.b; showTab('blocks'); } cv.setPointerCapture(e.pointerId); renderAll(); }
+  if (best) { drag = best; if (best.b) pickBlock(best.b); else if (best.kind === 'start' || best.kind === 'starthead') pickBlock(START); cv.setPointerCapture(e.pointerId); renderAll(); }
   else {
     const s = pathAt(p);   // clicked on a path itself: select its goto and show it in the Blocks list
-    selected = s ? s.b : null; if (s) showTab('blocks'); renderAll();
+    selected = s ? s.b : null; if (s) pickBlock(s.b); renderAll();
     const row = document.querySelector('#tree .blk.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
   }
 });
@@ -1170,14 +1192,16 @@ function lastPos() { // where the plan's main path ends now (for the heading of 
 function countType(t) { let n = 0; (function w(l) { for (const b of l) { if (b.type === t) n++; for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks); return n; }
 
 // ---------- right-hand tabs (Blocks / Field; the Check card is under both) ----------
+let curTab = 'playbook';
 function showTab(t) {
-  if (!document.getElementById('tab-' + t)) t = 'blocks';
+  if (!document.getElementById('tab-' + t)) t = 'playbook';
+  curTab = t;
   for (const btn of document.querySelectorAll('#tabBar button')) btn.classList.toggle('on', btn.dataset.tab === t);
   for (const pane of document.querySelectorAll('#side > .tabpane')) pane.hidden = pane.id !== 'tab-' + t;
   try { localStorage.setItem('plannerTab', t); } catch (e) {}
 }
 document.getElementById('tabBar').addEventListener('click', e => { const btn = e.target.closest('button[data-tab]'); if (btn) showTab(btn.dataset.tab); });
-try { showTab(localStorage.getItem('plannerTab') || 'blocks'); } catch (e) { showTab('blocks'); }
+try { showTab(localStorage.getItem('plannerTab') || 'playbook'); } catch (e) { showTab('playbook'); }
 
 // ---------- tools ----------
 function setTool(t) {
@@ -1198,7 +1222,7 @@ function addBlock(b) {
   const list = addList || plan.blocks;
   const owner = ownerBlock(list);
   if (owner && owner.type === 'path' && b.type !== 'goto') { flash('A path only holds gotos: click “main sequence” (or another list) first, or wrap the path in a parallel.'); return; }
-  const at = selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
+  const at = selected === START && list === plan.blocks ? 0 : selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
   list.splice(at, 0, b); selected = b; save(); renderAll();
 }
 function findParent(list, b) {
@@ -1225,10 +1249,32 @@ function summary(b) {
 }
 const rowOf = new Map();   // block -> its row in the Blocks list (for the animation marker)
 function renderTree() {
-  const root = document.getElementById('tree'); root.innerHTML = ''; rowOf.clear();
+  const root = document.getElementById('tree'); root.innerHTML = ''; rowOf.clear(); treeMovesSeen.clear();
   root.appendChild(listEl(plan.blocks, 'main sequence', true));
   if (typeof updateAnimMarker === 'function') updateAnimMarker();
   if (typeof updateClipUI === 'function') updateClipUI();
+}
+function startRowEl() {   // the start pose, shown as the fixed first row of the main list (can't be moved, removed or nested)
+  const frag = document.createDocumentFragment();
+  const sm = plan.moves && plan.moves[0] && plan.moves[0].move === 'start' ? plan.moves[0] : null;
+  if (sm) {   // the start move's header, as for any move's blocks
+    treeMovesSeen.add(sm.id);
+    const h = document.createElement('div'); h.className = 'mvhead'; h.style.setProperty('--mv', mvColor(sm.id));
+    h.textContent = PLAYBOOK.describe(sm); h.title = 'The playbook move the start pose comes from (click: select it on the Playbook tab)';
+    h.style.cursor = 'pointer'; h.onclick = () => { selMoveId = sm.id; showTab('playbook'); renderAll(); };
+    frag.appendChild(h);
+  }
+  const sp = plan.startPose, row = document.createElement('div');
+  row.className = 'blk start' + (selected === START ? ' sel' : '') + (sm ? ' mv' : '') + (sm && sm.id === selMoveId ? ' mvsel' : '');
+  if (sm) row.style.setProperty('--mv', mvColor(sm.id));
+  row.title = 'Where the robot starts (sets the odometry). Always first: it can\'t be moved, removed or put in a list. Click to edit it.';
+  row.innerHTML = `<div class="t"><b>Start</b> <span>${esc(`${sp.point ? '@' + sp.point + ' ' : ''}(${sp.x}, ${sp.y}, ${num(sp.headingDeg, 0)}°)`)}</span></div>`;
+  row.onclick = () => { selected = START; renderAll(); };
+  row.ondragover = e => { if (dragBlock && canDrop(dragBlock, plan.blocks)) { e.preventDefault(); row.classList.add('drop-after'); } };   // dropped on the start row: the block goes first
+  row.ondragleave = () => row.classList.remove('drop-after');
+  row.ondrop = e => { e.preventDefault(); row.classList.remove('drop-after'); dropBlock(plan.blocks, 0); };
+  frag.appendChild(row);
+  return frag;
 }
 function listEl(list, name, isRoot) {
   const wrap = document.createElement('div');
@@ -1241,10 +1287,23 @@ function listEl(list, name, isRoot) {
   head.ondragleave = () => head.classList.remove('drop');
   head.ondrop = e => { e.preventDefault(); head.classList.remove('drop'); dropBlock(list, list.length); };
   wrap.appendChild(head);
+  if (isRoot) wrap.appendChild(startRowEl());
   list.forEach((b, i) => {
     const row = document.createElement('div'); row.className = 'blk' + (b === selected ? ' sel' : '') + (b.type === 'goto' && !(b.timeoutMs > 0) ? ' bad' : '');
     rowOf.set(b, row);
     row.innerHTML = `<div class="t"><b>${esc(SCHEMA[b.type].label)}</b> <span>${esc(summary(b))}</span></div>`;
+    const mvM = b.move && plan.moves ? PLAYBOOK.findMove(plan.moves, b.move) : null;
+    if (mvM) {   // a block made by a move: its color, and the move's name above its first block
+      row.classList.add('mv'); row.style.setProperty('--mv', mvColor(b.move));
+      if (b.move === selMoveId) row.classList.add('mvsel');
+      if (!treeMovesSeen.has(b.move)) {
+        treeMovesSeen.add(b.move);
+        const h = document.createElement('div'); h.className = 'mvhead'; h.style.setProperty('--mv', mvColor(b.move));
+        h.textContent = PLAYBOOK.describe(mvM); h.title = 'The playbook move these blocks come from (click: select it on the Playbook tab)';
+        h.style.cursor = 'pointer'; h.onclick = () => { selMoveId = b.move; showTab('playbook'); renderAll(); };
+        wrap.appendChild(h);
+      }
+    }
     row.onclick = e => { if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') { selected = b; renderAll(); } };
     // Drag a row onto the top half of another row (goes before it) or the bottom half (after it).
     row.draggable = !plan.locked;
@@ -1336,7 +1395,7 @@ function updateClipUI() {
 }
 function cleanBlock(b) {   // a pasted block: known type, every list present (throws on junk)
   if (!b || !SCHEMA[b.type]) throw new Error('unknown block type ' + (b && b.type));
-  const o = JSON.parse(JSON.stringify(b));
+  const o = JSON.parse(JSON.stringify(b)); delete o.move; delete o.part;   // pasted: a hand-placed block, not part of a move
   for (const l of SCHEMA[b.type].lists || []) o[l] = (b[l] || []).map(cleanBlock);
   return o;
 }
@@ -1357,7 +1416,7 @@ document.getElementById('clipPaste').onclick = async () => {
   try { blocks = JSON.parse(text).blocks.map(cleanBlock); if (!blocks.length) throw 0; } catch (e) { flash('Nothing copied to paste: tick blocks and press Copy ticked first.'); return; }
   const list = addList || plan.blocks, owner = ownerBlock(list);
   if (owner && owner.type === 'path' && blocks.some(b => b.type !== 'goto')) { flash('A path only holds gotos: click “main sequence” (or another list) first.'); return; }
-  let at = selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
+  let at = selected === START && list === plan.blocks ? 0 : selected && list.includes(selected) ? list.indexOf(selected) + 1 : list.length;
   for (const b of blocks) list.splice(at++, 0, b);
   selected = blocks[blocks.length - 1]; save(); renderAll();
   flash('Pasted ' + blocks.length + ' block' + (blocks.length > 1 ? 's' : '') + '.');
@@ -1381,6 +1440,7 @@ function renderProps() {
   if (!selected) { el.innerHTML = '<span class="hint">Select a block in the list or on the field.</span>'; return; }
   if (el.dataset.for === String(planId(selected)) && el.contains(document.activeElement)) return;   // don't steal focus while typing
   el.dataset.for = String(planId(selected));
+  if (selected === START) { renderStartProps(el); return; }
   el.innerHTML = `<div class="hint">${esc(HELP[selected.type])}</div><datalist id="flagNames">${flagNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
   const row = document.createElement('div'); row.className = 'row'; el.appendChild(row);
   let pointSel = null;
@@ -1437,24 +1497,30 @@ const ids = new WeakMap(); let nextId = 1;
 function planId(b) { if (!ids.has(b)) ids.set(b, nextId++); return ids.get(b); }
 
 // ---------- start pose, keep-outs ----------
-function renderStart() {
-  for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
-    const el = document.getElementById(id); if (document.activeElement !== el) el.value = plan.startPose[k];
-  }
-  const sel = document.getElementById('spPoint'); if (document.activeElement !== sel) fillPointSelect(sel, plan.startPose);
-}
-for (const [id, k] of [['spx', 'x'], ['spy', 'y'], ['sph', 'headingDeg']]) {
-  document.getElementById(id).oninput = e => {
-    plan.startPose[k] = num(parseFloat(e.target.value), 0);
-    if (k !== 'headingDeg' && plan.startPose.pointId) { unlink(plan.startPose); document.getElementById('spPoint').value = ''; }   // typed by hand: unlink
-    save(); draw();
+function renderStart() { }   // the start pose is the first row of the Blocks list; its fields are in the Selected block card
+function renderStartProps(el) {
+  const sp = plan.startPose;
+  el.innerHTML = '<div class="hint">Where the robot starts: the plan sets the odometry to this pose before the first block. Always the first row; it can\'t be moved or removed.</div>';
+  const row = document.createElement('div'); row.className = 'row'; el.appendChild(row);
+  const lab = document.createElement('label'); lab.textContent = 'point ';
+  const pointSel = document.createElement('select'); fillPointSelect(pointSel, sp);
+  pointSel.onchange = () => {
+    const p = pointById(pointSel.value);
+    if (p) linkTo(plan.startPose, p); else unlink(plan.startPose);
+    save(); document.activeElement.blur(); el.dataset.for = ''; draw(); renderTree(); renderProps();
   };
+  lab.appendChild(pointSel); row.appendChild(lab);
+  for (const [k, name, step] of [['x', 'x', 0.5], ['y', 'y', 0.5], ['headingDeg', 'heading°', 5]]) {
+    const l = document.createElement('label'); l.textContent = name + ' ';
+    const inp = document.createElement('input'); inp.type = 'number'; inp.step = step; inp.value = sp[k];
+    inp.oninput = () => {
+      plan.startPose[k] = num(parseFloat(inp.value), 0);
+      if (k !== 'headingDeg' && plan.startPose.pointId) { unlink(plan.startPose); pointSel.value = ''; }   // typed by hand: unlink
+      save(); draw(); renderTree();
+    };
+    l.appendChild(inp); row.appendChild(l);
+  }
 }
-document.getElementById('spPoint').onchange = e => {
-  const p = pointById(e.target.value);
-  if (p) linkTo(plan.startPose, p); else unlink(plan.startPose);
-  save(); e.target.blur(); draw(); renderStart();
-};
 for (const id of ['robotL', 'robotW', 'robotC', 'robotO']) document.getElementById(id).oninput = () => draw();
 function renderKeeps() {
   const el = document.getElementById('keeps'); el.innerHTML = plan.keepOut.length ? '' : '<span class="hint">None. Use “Draw keep-out”, then drag on the field.</span>';
@@ -1471,13 +1537,13 @@ function renderKeeps() {
 const nameEl = document.getElementById('planName');
 document.getElementById('btnUndo').onclick = undo; document.getElementById('btnRedo').onclick = redo;
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
-document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); selected = null; addList = null; renderAll(); markClean(); save(); histReset(); } };
+document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('playbook'); renderAll(); markClean(); save(); histReset(); } };
 function openPlanText(text, nameHint) {
   const p = JSON.parse(text);
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
   p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
   const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
-  plan = p; selected = null; addList = null; applyPoints(); renderAll();
+  plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); pbSync(); renderAll();
   savedSnapshot = fileState; save(); histReset();   // if a named point moved since, the plan now differs from its file: shown as unsaved
 }
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
@@ -1685,11 +1751,203 @@ document.getElementById('btnLock').onclick = () => {
   save(); histReset(); renderAll();
   flash(plan.locked ? 'Plan locked. Save All to keep the lock in the file.' : 'Plan unlocked.');
 };
-function renderAll() { animStop(); nameEl.value = plan.name; renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDeleteButton(); updateDirty(); }
+// ---------- Playbook tab: the plan as moves (moves.js); the blocks are made from them ----------
+// plan.moves is the source when it is there.  Editing a move rebuilds the blocks.  A number changed on a block (on the
+// Blocks tab or by dragging on the map) is kept as that move's tuned value (PLAYBOOK.capture, run by save()).  Adding,
+// removing or moving blocks by hand makes them differ from the moves (pbHand): the next move edit asks first.
+let selMoveId = null;          // the selected move's id
+let moveAdd = null;            // where Add puts moves: null = the main list, else {id: owner move id, key: its list}
+let pbResult = null, pbHand = false, pbBusy = false;
+const treeMovesSeen = new Set();
+const MV_COLORS = ['#f59e0b', '#3b82f6', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444', '#84cc16', '#f97316', '#6366f1'];
+function mvOrder() { const ids = []; (function w(ms) { for (const m of ms || []) { ids.push(m.id); for (const l of (PLAYBOOK.KINDS[m.move] || {}).lists || []) w(m[l]); } })(plan.moves); return ids; }
+function mvColor(id) { const i = mvOrder().indexOf(id); return MV_COLORS[(i < 0 ? 0 : i) % MV_COLORS.length]; }
+function pbSync() {   // keep the moves' tuned values in step with the blocks (number edits only)
+  if (pbBusy || !plan || !plan.moves || typeof PLAYBOOK === 'undefined') { if (plan && !plan.moves) pbHand = false; return; }
+  pbHand = PLAYBOOK.capture(plan, POINTS).handEdited;
+}
+function pbFill() {   // make the blocks from the moves (no questions; for a new plan)
+  if (!plan.moves) return;
+  const r = PLAYBOOK.build(plan, POINTS); plan.startPose = r.startPose; plan.blocks = r.blocks; pbHand = false;
+}
+function pbApply() {   // rebuild the blocks after a move edit, keeping the Sim choices of tip checks
+  const keep = new Set();
+  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && simTip.has(b) && b.move) keep.add(b.move + '|' + b.part); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+  pbBusy = true;
+  try { pbFill(); } finally { pbBusy = false; }
+  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && keep.has(b.move + '|' + b.part)) simTip.add(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+  selected = null; save(); renderAll();
+}
+function pbEdit(fn) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks
+  if (plan.locked) { flash('This plan is locked: unlock it to change it.'); return; }
+  if (pbHand && !confirm('The blocks were changed by hand (blocks added, removed or moved). Rebuilding them from the moves loses those changes (Undo brings them back). Go on?')) { renderAll(); return; }
+  fn(); PLAYBOOK.giveIds(plan.moves); pbApply();
+}
+function pickBlock(b) {   // a block picked on the map or in a warning
+  selected = b;
+  if (b === START && curTab === 'playbook' && plan.moves && plan.moves[0] && plan.moves[0].move === 'start') selMoveId = plan.moves[0].id;
+  else if (b === START) showTab('blocks');
+  else if (curTab === 'playbook' && b && b.move && plan.moves && PLAYBOOK.findMove(plan.moves, b.move)) selMoveId = b.move;
+  else showTab('blocks');
+}
+function moveListOf(ref) {   // {id, key} -> that list (null: the main list)
+  if (!ref) return plan.moves;
+  const m = PLAYBOOK.findMove(plan.moves, ref.id);
+  return m && Array.isArray(m[ref.key]) ? m[ref.key] : plan.moves;
+}
+function parentListOf(id, list) {   // the list holding move id
+  for (const m of list || []) { if (m.id === id) return list; for (const l of (PLAYBOOK.KINDS[m.move] || {}).lists || []) { const r = parentListOf(id, m[l]); if (r) return r; } }
+  return null;
+}
+function blocksOfMove(id) { const out = []; (function w(l) { for (const b of l) { if (b.move === id) out.push(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks); return out; }
+
+function renderMoves() {
+  const tree = document.getElementById('mvTree'), banner = document.getElementById('pbBanner'), add = document.getElementById('mvAdd'), props = document.getElementById('mvProps');
+  tree.innerHTML = ''; add.innerHTML = ''; props.innerHTML = '';
+  if (!plan.moves) {
+    pbResult = null;
+    banner.innerHTML = '<div class="hint">This plan was made block by block: it has no moves. It can still be edited on the Blocks tab.</div>';
+    const b = document.createElement('button'); b.textContent = 'Start it again as a playbook plan';
+    b.title = 'Replace the blocks with a new playbook plan (start at the garden end). Undo brings the blocks back.';
+    b.className = 'lockable';
+    b.onclick = () => {
+      if (plan.locked) return;
+      if (plan.blocks.length && !confirm('Replace this plan\'s blocks with a new playbook plan (start at the garden end)? Undo brings them back.')) return;
+      plan.moves = [{ id: 'm1', move: 'start', at: 'garden' }]; selMoveId = 'm1'; moveAdd = null; pbHand = false; pbApply();
+    };
+    banner.appendChild(b);
+    return;
+  }
+  pbResult = PLAYBOOK.build(plan, POINTS);
+  if (selMoveId && !PLAYBOOK.findMove(plan.moves, selMoveId)) selMoveId = null;
+  banner.innerHTML = '';
+  if (pbHand) {
+    banner.innerHTML = '<div class="msg warn">⚠ The blocks were changed by hand (added, removed or moved), so they no longer match these moves. Number changes are fine: they are kept with their move.</div>';
+    const b = document.createElement('button'); b.textContent = 'Rebuild the blocks from the moves'; b.className = 'lockable';
+    b.title = 'Throws away the hand changes to the blocks (Undo brings them back)';
+    b.onclick = () => { if (!plan.locked && confirm('Rebuild the blocks from the moves? The hand changes are lost (Undo brings them back).')) { pbHand = false; pbApply(); } };
+    banner.appendChild(b);
+  }
+  const probs = new Map();   // move id -> [{bad, text}]
+  for (const e of pbResult.errors) { if (!probs.has(e.id)) probs.set(e.id, []); probs.get(e.id).push({ bad: true, text: e.text }); }
+  for (const e of pbResult.warnings) { if (!probs.has(e.id)) probs.set(e.id, []); probs.get(e.id).push({ bad: false, text: e.text }); }
+  const target = moveListOf(moveAdd);
+  tree.appendChild(mvListEl(plan.moves, 'moves', null, target, probs));
+
+  // Add: the moves that make sense where the robot is (after the selected move, else at the end of the target list)
+  const sel = selMoveId ? PLAYBOOK.findMove(plan.moves, selMoveId) : null;
+  const at = sel && target.includes(sel) ? target.indexOf(sel) + 1 : target.length;
+  const worlds = sel && target.includes(sel) ? pbResult.after.get(sel) : pbResult.listEnd.get(target);
+  const lab = document.createElement('span'); lab.className = 'hint';
+  lab.textContent = 'Add ' + (at < target.length ? 'after the selected move' : 'at the end of ' + (moveAdd ? PLAYBOOK.LIST_LABEL[moveAdd.key] : 'the moves')) + ':';
+  add.appendChild(lab);
+  for (const o of PLAYBOOK.nextMoves(worlds, POINTS)) {
+    const b = document.createElement('button'); b.textContent = o.label;
+    b.onclick = () => pbEdit(() => {
+      const m = JSON.parse(JSON.stringify(o.move)); m.id = PLAYBOOK.nextMoveId(plan.moves);
+      target.splice(at, 0, m); selMoveId = m.id;
+      const ls = (PLAYBOOK.KINDS[m.move] || {}).lists;
+      if (ls) moveAdd = { id: m.id, key: ls[0] };   // a branch: fill its first list next
+    });
+    add.appendChild(b);
+  }
+
+  // Selected move
+  if (!sel) { props.innerHTML = '<span class="hint">Select a move in the list (or click its path on the map).</span>'; return; }
+  const kind = PLAYBOOK.KINDS[sel.move] || { params: [] };
+  const h = document.createElement('div'); h.innerHTML = `<b>${esc(PLAYBOOK.describe(sel))}</b>`; props.appendChild(h);
+  const row = document.createElement('div'); row.className = 'row';
+  for (const [name, type, def] of kind.params) {
+    if (sel.move === 'shootAt' && name === 'waitMs' && sel.at !== 'loadingShot1') continue;   // the partner wait: only at Loading shot 1
+    if (sel.move === 'shootAt' && name === 'flowerUp' && sel.at === 'loadingShot1') continue;   // there the flower goes down
+    const label = document.createElement('label'); label.textContent = name + ' ';
+    let inp;
+    if (Array.isArray(type)) {
+      inp = document.createElement('select');
+      for (const v of type) { const op = document.createElement('option'); op.value = v; op.textContent = PLAYBOOK.OPT_LABEL[v] || v; inp.appendChild(op); }
+      inp.value = sel[name] ?? def;
+    } else {
+      inp = document.createElement('input'); inp.type = type === 'ms' ? 'number' : 'text'; if (type === 'ms') inp.step = 100;
+      inp.value = sel[name] ?? def;
+    }
+    inp.onchange = () => pbEdit(() => { sel[name] = type === 'ms' ? (parseFloat(inp.value) || 0) : inp.value; });
+    label.appendChild(inp); row.appendChild(label);
+  }
+  props.appendChild(row);
+  for (const p of probs.get(sel.id) || []) { const d = document.createElement('div'); d.className = 'msg ' + (p.bad ? 'bad' : 'warn'); d.textContent = (p.bad ? '⛔ ' : '⚠ ') + p.text; props.appendChild(d); }
+  const tune = sel.tune && Object.keys(sel.tune).length ? sel.tune : null;
+  if (tune) {
+    const t = document.createElement('div'); t.className = 'hint'; t.textContent = 'Tuned values (numbers changed on the Blocks tab or on the map; kept when the blocks are rebuilt):'; props.appendChild(t);
+    for (const [part, f] of Object.entries(tune)) for (const [k, v] of Object.entries(f)) {
+      const d = document.createElement('div'); d.className = 'tune';
+      d.textContent = `${part}.${k} = ${v === null ? '(removed)' : Array.isArray(v) ? v.map(q => q.x + ',' + q.y).join('; ') || '(none)' : v}`;
+      props.appendChild(d);
+    }
+  }
+  const r2 = document.createElement('div'); r2.className = 'row';
+  const sb = document.createElement('button'); sb.textContent = 'Show its blocks'; sb.title = 'Open the Blocks tab at this move\'s blocks';
+  sb.onclick = () => { const bl = blocksOfMove(sel.id); selected = sel.move === 'start' ? START : bl[0] || null; showTab('blocks'); renderAll(); const r = document.querySelector('#tree .blk.sel'); if (r) r.scrollIntoView({ block: 'nearest' }); };
+  r2.appendChild(sb);
+  if (tune) {
+    const rb = document.createElement('button'); rb.textContent = 'Reset tuned values'; rb.className = 'lockable';
+    rb.title = 'Back to the playbook\'s standard numbers for this move';
+    rb.onclick = () => pbEdit(() => { delete sel.tune; });
+    r2.appendChild(rb);
+  }
+  props.appendChild(r2);
+}
+
+function mvListEl(list, name, owner, target, probs) {
+  const wrap = document.createElement('div');
+  const head = document.createElement('div');
+  const isT = list === target;
+  head.className = 'lh' + (isT ? ' tgt' : '');
+  head.textContent = (isT ? '▶ adding to: ' : '') + name;
+  head.title = 'Click: add moves to this list';
+  head.onclick = () => { moveAdd = owner; if (selMoveId && !list.some(m => m.id === selMoveId)) selMoveId = null; renderAll(); };
+  wrap.appendChild(head);
+  list.forEach((m, i) => {
+    const row = document.createElement('div');
+    row.className = 'blk mv' + (m.id === selMoveId ? ' sel' : '');
+    row.style.setProperty('--mv', mvColor(m.id));
+    const pr = probs.get(m.id) || [], bad = pr.some(p => p.bad);
+    row.innerHTML = `<div class="t">${pr.length ? `<span class="${bad ? 'err' : 'wrn'}" title="${esc(pr.map(p => p.text).join('\n'))}">${bad ? '⛔' : '⚠'}</span> ` : ''}<b>${esc(PLAYBOOK.describe(m))}</b></div>`;
+    row.onclick = e => { if (e.target.tagName === 'BUTTON') return; selMoveId = m.id; const bl = blocksOfMove(m.id); selected = m.move === 'start' ? START : bl.find(b => b.type === 'goto') || null; renderAll(); };
+    if (m.move === 'tipCheck') {   // preview which way the hive goes (as on the Blocks tab)
+      const cb = blocksOfMove(m.id).find(b => b.type === 'checkHive');
+      if (cb) {
+        const sb = document.createElement('button'); sb.className = 'small simbtn'; sb.textContent = simTip.has(cb) ? 'Sim: tipped' : 'Sim: up';
+        sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check.';
+        sb.onclick = e => { e.stopPropagation(); if (simTip.has(cb)) simTip.delete(cb); else simTip.add(cb); lastSim = simulate(); anim.t = 0; renderAll(); };
+        row.appendChild(sb);
+      }
+    }
+    if (!(m.move === 'start' && list === plan.moves && i === 0)) {
+      for (const [txt, tip, fn] of [
+        ['↑', 'Move up', () => { if (i > (list === plan.moves ? 1 : 0)) { list.splice(i - 1, 0, list.splice(i, 1)[0]); } }],
+        ['↓', 'Move down', () => { if (i < list.length - 1) list.splice(i + 1, 0, list.splice(i, 1)[0]); }],
+        ['✕', 'Remove this move (and its branches)', () => { list.splice(i, 1); if (selMoveId === m.id) selMoveId = null; if (moveAdd && !PLAYBOOK.findMove(plan.moves, moveAdd.id)) moveAdd = null; }]]) {
+        const b = document.createElement('button'); b.className = 'small'; b.textContent = txt; b.title = tip;
+        b.onclick = e => { e.stopPropagation(); pbEdit(fn); };
+        row.appendChild(b);
+      }
+    }
+    wrap.appendChild(row);
+    for (const k of (PLAYBOOK.KINDS[m.move] || {}).lists || []) {
+      if (!Array.isArray(m[k])) m[k] = [];
+      const sub = document.createElement('div'); sub.className = 'sub';
+      sub.appendChild(mvListEl(m[k], PLAYBOOK.LIST_LABEL[k], { id: m.id, key: k }, target, probs));
+      wrap.appendChild(sub);
+    }
+  });
+  return wrap;
+}
+function renderAll() { animStop(); nameEl.value = plan.name; renderMoves(); renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDeleteButton(); updateDirty(); }
 const draftPlan = loadSaved();   // the working copy from the last session, if any
 plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
+if (!draftPlan) pbFill(); else pbSync();
 savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
 setTool('sel'); renderAll(); histReset();
 restoreProject();

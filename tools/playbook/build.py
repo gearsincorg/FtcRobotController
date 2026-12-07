@@ -4,6 +4,9 @@
     python tools/playbook/build.py                # write every recipe below to tools/plans/<name>.json
     python tools/playbook/build.py --out DIR      # write them somewhere else (e.g. to compare)
     python tools/playbook/build.py NAME [NAME..]  # only these
+    --force: overwrite a plan that has a `moves` list (2026-12-07: the plans are now made from moves in
+    Stinger's Playbook tab, tools/planner/moves.js, which rebuilds these 8 block for block; this script
+    is kept only until that has been used for a while)
 
 Each recipe in recipes/<name>.md is mirrored by a function here (RECIPES at the bottom), written in
 the same moves.  Change the recipe first, then this function, then rebuild and run check.py.
@@ -314,15 +317,23 @@ def main(argv):
         i = argv.index('--out')
         out = argv[i + 1]
         argv = argv[:i] + argv[i + 2:]
+    force = '--force' in argv
+    argv = [a for a in argv if a != '--force']
     names = argv or list(RECIPES)
     os.makedirs(out, exist_ok=True)
     for n in names:
         start, fn, note = RECIPES[n]
         p = plan(n, note, start, fn())
-        with open(os.path.join(out, n + '.json'), 'w', newline='\n') as f:
+        dest = os.path.join(out, n + '.json')
+        if os.path.exists(dest) and not force:
+            with open(dest, encoding='utf-8') as f:
+                if 'moves' in json.load(f):
+                    print(f"skipped {dest}: it has moves (made in Stinger's Playbook tab, which owns it now); --force overwrites")
+                    continue
+        with open(dest, 'w', newline='\n') as f:
             json.dump(p, f, indent=2)
             f.write('\n')
-        print(f"wrote {os.path.join(out, n + '.json')}")
+        print(f"wrote {dest}")
 
 
 if __name__ == '__main__':

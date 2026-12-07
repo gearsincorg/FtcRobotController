@@ -20,7 +20,7 @@ Every run parks at the same point: Park left for PkL, Park right for PkR.
 ## Moves (`build.py` `gdn1_solo`)
 ```
 start garden
-preload gardenClose
+shootAt gardenClose
 harvest gardenCorner                      (from Garden close)
 goto Tilt check h100                      (from Garden corner)
 tipCheck here remember "Flower Full"

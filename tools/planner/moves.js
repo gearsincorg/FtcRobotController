@@ -1,0 +1,484 @@
+// Playbook moves for Stinger (tools/playbook/PLAYBOOK.md): a plan's `moves` list -> its `blocks`.
+//
+// The moves are the source; the blocks are generated from them.  Each generated block records the move it came from
+// (`move`: the move's id, e.g. "m3") and its part in that move (`part`, e.g. "goto", "collect"); the robot ignores both.
+// A number changed on a generated block (a via point, a heading, a timeout ...) is kept in its move's `tune`
+// ({part: {field: value}}; null = the field is removed) and re-applied on every rebuild.
+//
+// The engine knows where the robot is after each move (and whether the flower is down, which pollen it has already
+// collected and which flags are set), separately for every way the branches can go (a "world"), so a move picks its
+// route from where the robot is, and refuses what can't work ("harvest Left flower: already collected on this run").
+//
+// Runs in the planner (window.PLAYBOOK) and in Node (module.exports; tools/planner/moves_test.js).
+(function (root) {
+"use strict";
+
+const MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7;   // as the planner's time estimate
+const CHECK_WAIT_MS = 750;                       // a tip check right after a shot: the last ball is still in flight
+const SAME_PLACE_IN = 3;                         // two worlds at places closer than this are "the same place"
+const LEFT_STAGE = { x: 23, y: 48 };             // 7.5 in out from Left flower: the last leg is straight and square
+
+// Places the robot can be, by their named point (ids are permanent; the names are only for messages).
+const LOC = {
+  gardenStart: 'p1', gardenClose: 'p17', gardenCorner: 'p4', tiltCheck: 'p3', leftFlower: 'p6', betterShot: 'p25',
+  gardenLane: 'p18', flowerLane: 'p7', topFlowerShot: 'p19', topFlower: 'p8', loadingShot1: 'p11',
+  loadingStart: 'p10', corner: 'p23', allianceWall: 'p22', parkLeft: 'p9', parkRight: 'p13', parkMid: 'p21',
+};
+const LOC_LABEL = {
+  gardenStart: 'Garden start', gardenClose: 'Garden close', gardenCorner: 'Garden corner', tiltCheck: 'Tilt check',
+  leftFlower: 'Left flower', betterShot: 'better shot', gardenLane: 'Garden lane', flowerLane: 'Flower lane',
+  topFlowerShot: 'Top flower Shot', topFlower: 'Top flower', loadingShot1: 'Loading shot 1', loadingStart: 'Loading start',
+  corner: 'Corner', allianceWall: 'Alliance Wall', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
+};
+const START = { garden: ['gardenStart', -90], loading: ['loadingStart', 90], corner: ['corner', 180], allianceWall: ['allianceWall', 180] };
+
+// Standard gotos: ROUTES[to][from] = {h: heading, via: [[x, y]...], mx: speed cap (0 = none)}.  A route that isn't
+// here is driven straight (and warned about): tune it on the Blocks tab.
+const ROUTES = {
+  gardenClose:   { gardenStart: { h: 270, via: [[23.5, 14], [19, 13.5]], mx: 40 } },
+  betterShot:    { gardenStart: { h: 180, via: [[28.5, 14]], mx: 40 } },
+  loadingShot1:  { loadingStart: { h: 90, mx: 55 } },
+  gardenCorner:  { gardenClose: { h: -90, mx: 40 }, tiltCheck: { h: -90, via: [[8.5, 15]], mx: 40 } },
+  tiltCheck:     { gardenCorner: { h: 100, via: [[19.5, 14]], mx: 40 }, leftFlower: { h: -90, via: [[18.5, 40.5]], mx: 40 },
+                   gardenStart: { h: -90, mx: 55 }, flowerLane: { h: -90, via: [[37, 90.5], [39, 30]] },
+                   parkRight: { h: -90, via: [[24, 76.5]] } },
+  flowerLane:    { corner: { h: -180 } },
+  parkRight:     { allianceWall: { h: -180 } },
+  topFlowerShot: { parkRight: { h: 180, via: [[42, 95.5], [32.5, 120]] } },
+};
+const PARK = {   // PARK[at][from]; speed cap 40
+  parkLeft:  { tiltCheck: { h: 90, via: [[30, 60], [30, 112]] }, flowerLane: { h: 90, via: [[24, 116]] },
+               topFlowerShot: { h: 180, via: [[40, 124], [28, 120]] } },
+  parkRight: { tiltCheck: { h: 90, via: [[30, 60], [24, 92]] }, flowerLane: { h: 90, via: [[27.5, 95]] },
+               topFlowerShot: { h: 180, via: [[49, 118.5], [32.5, 99.5]] } },
+  parkMid: {}, allianceWall: {},
+};
+const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
+const LEFT_STAGE_VIA = { tiltCheck: [[24, 48]], gardenLane: [[30, 48]], betterShot: [[23, 40], [26, 48]] };
+
+// ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
+// params: [name, options or 'text' / 'ms', default]; lists: the branches a move has.
+const KINDS = {
+  start:          { label: 'start', params: [['at', ['garden', 'loading', 'corner', 'allianceWall'], 'garden']] },
+  shoot:          { label: 'shoot', params: [['minMs', 'ms', 0]] },
+  // shoot at: drive there, shoot.  At Loading shot 1 it puts the flower down and waits for the partner's tip first (waitMs,
+  // the waitHiveUp timeout); elsewhere flowerUp lifts the flower before the shot.  (Replaced the 'preload' move 2026-12-07.)
+  shootAt:        { label: 'shoot at', params: [['at', ['gardenClose', 'betterShot', 'loadingShot1', 'tiltCheck', 'topFlowerShot'], 'tiltCheck'], ['flowerUp', ['no', 'yes'], 'no'], ['waitMs', 'ms', 6000]] },
+  harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
+  tipCheck:       { label: 'tip check', params: [['at', ['here', 'afterShot', 'tiltCheck', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', '']], lists: ['up', 'tipped'] },
+  retry:          { label: 'retry', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
+  cross:          { label: 'cross', params: [['to', ['loading', 'garden', 'loadingShot'], 'loading']] },
+  topFlowerCycle: { label: 'top flower cycle', params: [] },
+  park:           { label: 'park', params: [['at', ['left', 'right', 'mid', 'wall'], 'left']] },
+  ifFlag:         { label: 'if flag', params: [['flag', 'text', '']], lists: ['set', 'notSet'] },
+  wait:           { label: 'wait', params: [['ms', 'ms', 1000]] },
+};
+const LIST_LABEL = { up: 'if up', tipped: 'if tipped', set: 'if set', notSet: 'if not set' };
+const OPT_LABEL = Object.assign({}, LOC_LABEL, {
+  garden: 'garden', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
+  afterShot: 'after the shot', loadingShot: 'loading shot (Flower lane)', left: 'Park left', right: 'Park right',
+  mid: 'Park Mid', wall: 'Alliance Wall', yes: 'flower up', no: '',
+});
+
+function upgrade(moves) {   // older plans: a 'preload' move is a 'shoot at' (same blocks, same parts)
+  (function w(ms) { for (const m of ms || []) {
+    if (m.move === 'preload') { m.move = 'shootAt'; if (!m.at) m.at = 'gardenClose'; if (m.at !== 'loadingShot1') delete m.waitMs; }
+    for (const l of (KINDS[m.move] || {}).lists || []) w(m[l]);
+  } })(moves);
+  return moves;
+}
+
+function describe(m) {   // one line, e.g. "harvest Left flower", "tip check at Tilt check (remember Flower Full)"
+  const k = KINDS[m.move]; if (!k) return m.move + ' (unknown move)';
+  const o = v => OPT_LABEL[v] !== undefined ? OPT_LABEL[v] : v;
+  switch (m.move) {
+    case 'start': return 'start at the ' + o(m.at || 'garden') + (m.at === 'corner' || m.at === 'allianceWall' ? '' : ' end');
+    case 'shoot': return 'shoot' + (m.minMs ? ` (min ${m.minMs} ms)` : '');
+    case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'loadingShot1' ? `, wait for the partner (${((m.waitMs ?? 6000) / 1000)} s)` : m.flowerUp === 'yes' ? ', flower up' : '');
+    case 'harvest': return 'harvest ' + o(m.source || 'gardenCorner');
+    case 'tipCheck': {
+      const at = m.at || 'here';
+      return 'tip check ' + (at === 'here' ? 'here' : at === 'afterShot' ? 'after the shot' : 'at ' + o(at))
+        + (m.waitMs ? `, after ${m.waitMs / 1000} s` : '') + (m.remember ? ` (remember tipped as “${m.remember}”)` : '');
+    }
+    case 'retry': return 'retry with ' + o(m.source || 'gardenCorner') + ' pollen';
+    case 'cross': return { loading: 'cross to the loading end', garden: 'cross to the garden end', loadingShot: 'to Flower lane, shoot' }[m.to || 'loading'];
+    case 'topFlowerCycle': return 'top flower cycle';
+    case 'park': return 'park at ' + o(m.at || 'left');
+    case 'ifFlag': return `if flag “${m.flag || ''}”`;
+    case 'wait': return `wait ${m.ms ?? 1000} ms`;
+  }
+  return k.label;
+}
+
+// ---------------------------------------------------------------- geometry (as the planner and check.py)
+function bezier(p0, b) {
+  const P = [p0, ...(b.via || []).slice(0, 2), { x: b.x, y: b.y }], pts = [];
+  for (let i = 0; i <= 30; i++) {
+    const t = i / 30, u = 1 - t;
+    const c = P.length === 2 ? [u, t] : P.length === 3 ? [u * u, 2 * u * t, t * t] : [u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3];
+    pts.push({ x: c.reduce((s, k, j) => s + k * P[j].x, 0), y: c.reduce((s, k, j) => s + k * P[j].y, 0) });
+  }
+  return pts;
+}
+const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0, 0);
+function expTime(p0, b) {
+  const L = plen(bezier(p0, b));
+  const spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
+  return L < 0.5 ? 0 : L / spd;
+}
+const tightMs = e => Math.max(300, Math.floor((e + 0.45) * 20) * 50);
+const openMs = e => Math.max(500, Math.ceil(Math.max(e * 1.4, e + 0.6) * 10) * 100);
+
+// ---------------------------------------------------------------- build
+const clone = v => JSON.parse(JSON.stringify(v));
+const LISTS_OF_BLOCK = { parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'], checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'] };
+
+function build(plan, points) {
+  const byId = {}; for (const p of points || []) byId[p.id] = p;
+  const errors = [], warnings = [];
+  const solid = new WeakSet(), fixed = new WeakSet();
+  const after = new Map(), listEnd = new Map(), before = new Map();   // move -> worlds after it; list -> worlds at its end; move -> worlds before it
+  const moves = upgrade(plan.moves || []);
+  const err = (m, text) => errors.push({ id: m && m.id, text: (m ? describe(m) + ': ' : '') + text });
+  const warn = (m, text) => warnings.push({ id: m && m.id, text: (m ? describe(m) + ': ' : '') + text });
+  const pt = loc => byId[LOC[loc]];
+  const where = loc => { const p = pt(loc); return p ? { x: p.x, y: p.y } : null; };
+  const endOf = w => w.pos && w.pos.y > 72 ? 'loading' : 'garden';
+
+  // ---- start pose
+  const first = moves[0];
+  let startPose = plan.startPose ? clone(plan.startPose) : { x: 30, y: 10, headingDeg: 270 };
+  let worlds = [];
+  if (!first || first.move !== 'start') err(null, 'the first move must be start');
+  else {
+    const [loc, h] = START[first.at || 'garden'] || START.garden, p = pt(loc);
+    if (!p) err(first, `named point ${LOC[loc]} (${LOC_LABEL[loc]}) is missing`);
+    else startPose = { point: p.name, pointId: p.id, x: p.x, y: p.y, headingDeg: h };
+    if (first.tune && first.tune.start) for (const [k, v] of Object.entries(first.tune.start)) { if (v === null) delete startPose[k]; else startPose[k] = clone(v); }
+    worlds = [{ at: loc, pos: { x: startPose.x, y: startPose.y }, flower: 'up', used: [], flags: {} }];
+
+    after.set(first, worlds.map(w => ({ ...w, pos: { ...w.pos }, used: [], flags: {} })));   // so Add after the start move works
+  }
+
+  // ---- blocks
+  function G(m, part, loc, spec, isSolid) {   // a goto to a named place (loc) or a plain {x, y}
+    const b = { type: 'goto', label: '' };
+    if (typeof loc === 'string') {
+      const p = pt(loc);
+      if (!p) { err(m, `named point ${LOC[loc]} (${LOC_LABEL[loc]}) is missing`); b.x = 0; b.y = 0; }
+      else Object.assign(b, { point: p.name, pointId: p.id, x: p.x, y: p.y });
+    } else Object.assign(b, { x: loc.x, y: loc.y });
+    Object.assign(b, { headingDeg: spec.h, maxSpeed: spec.mx || 0, via: (spec.via || []).map(([x, y]) => ({ x, y })), timeoutMs: 0 });
+    if (isSolid) solid.add(b);
+    return tag(b, m, part);
+  }
+  function tag(b, m, part) { b.move = m.id; b.part = part; return b; }
+  const shootB = (m, part, min) => tag({ type: 'shoot', minShootTimeMs: min || 0, transferOnly: false }, m, part);
+  const flowerB = (m, part, pos) => tag({ type: 'flower', position: pos }, m, part);
+  const collectB = (m, part, t, j) => tag({ type: 'collect', timeoutMs: t, jiggleMs: j }, m, part);
+  const waitB = (m, part, ms) => tag({ type: 'wait', ms }, m, part);
+  const par = (m, part, ...bs) => tag({ type: 'parallel', blocks: bs }, m, part);
+  const seq = (m, part, ...bs) => tag({ type: 'sequence', blocks: bs }, m, part);
+  const pathB = (m, part, ...bs) => tag({ type: 'path', blocks: bs }, m, part);
+
+  // ---- worlds: every way the run can have gone so far
+  const cloneW = w => ({ at: w.at, pos: w.pos && { ...w.pos }, flower: w.flower, used: w.used.slice(), flags: { ...w.flags } });
+  function here(m, ws, what) {   // the one place every world is at (null + an error if they differ)
+    if (!ws.length) return null;
+    const a = ws[0];
+    for (const w of ws) if (!w.pos || !a.pos || Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) > SAME_PLACE_IN) {
+      err(m, `the branches before it end in different places (${[...new Set(ws.map(v => LOC_LABEL[v.at] || 'somewhere'))].join(', ')}): ${what || 'put this move at the end of each branch'} (rule V1)`);
+      return null;
+    }
+    return a.at;
+  }
+  function route(m, table, to, from, what) {
+    const r = table[to] && table[to][from];
+    if (r) return r;
+    warn(m, `no standard route to ${LOC_LABEL[to]} from ${LOC_LABEL[from] || 'here'}: driven straight; tune it on the Blocks tab`);
+    return { h: 90, mx: 40 };
+  }
+  const moveTo = (ws, loc) => { for (const w of ws) { w.at = loc; w.pos = where(loc); } };
+
+  function harvest(m, ws, source, pre) {   // pre: part prefix (a retry's parts are "harvest.goto" ...)
+    const from = here(m, ws); if (from === null && ws.length) return [];
+    for (const w of ws) if (w.used.includes(source)) { err(m, `${LOC_LABEL[source]} is already collected on this run (rule H2)`); break; }
+    let out;
+    if (source === 'gardenCorner') {
+      if (from !== 'gardenClose' && from !== 'tiltCheck') warn(m, `no standard route to Garden corner from ${LOC_LABEL[from] || 'here'}`);
+      const r = from === 'gardenClose' ? ROUTES.gardenCorner.gardenClose : ROUTES.gardenCorner.tiltCheck;
+      out = [G(m, pre + 'goto', 'gardenCorner', from === 'gardenClose' ? r : (ROUTES.gardenCorner[from] || r), true),
+             collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
+    } else {
+      const via = LEFT_STAGE_VIA[from];
+      if (!via) warn(m, `no standard approach to Left flower from ${LOC_LABEL[from] || 'here'}: straight to the staging point; tune it`);
+      out = [flowerB(m, pre + 'flower', 'down'),
+             pathB(m, pre + 'path', G(m, pre + 'stage', LEFT_STAGE, { h: 180, via: via || [], mx: 40 }),
+                   G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30 }, true)),
+             collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
+      for (const w of ws) w.flower = 'down';
+    }
+    moveTo(ws, source);
+    for (const w of ws) w.used.push(source);
+    return out;
+  }
+  function shootAt(m, ws, at, flowerUp, pre) {
+    const from = here(m, ws);
+    const out = [G(m, pre + 'goto', at, route(m, ROUTES, at, from))];
+    if (at === 'loadingShot1') {   // tool down, then wait for the partner's tip before shooting
+      const wt = m.waitMs ?? 6000;
+      out.push(flowerB(m, pre + 'flower', 'down'), tag({ type: 'waitHiveUp', timeoutMs: wt }, m, pre + 'wait'));
+      for (const w of ws) w.flower = 'down';
+      if (!(wt > 0)) err(m, 'the wait for the partner needs a timeout (rule W1)');
+    } else if (flowerUp) { out.push(flowerB(m, pre + 'flower', 'up')); for (const w of ws) w.flower = 'up'; }
+    out.push(shootB(m, pre + 'shoot'));
+    moveTo(ws, at);
+    return out;
+  }
+  function checkB(m, part, remember, up, tipped) { return tag({ type: 'checkHive', remember: remember || '', ifUp: up, ifTipped: tipped }, m, part); }
+
+  function list(ms, ws) {   // build a list of moves from worlds ws; returns [blocks, worlds at its end]
+    const out = [];
+    for (const m of ms) {
+      if (m === first) continue;
+      before.set(m, ws.map(cloneW));
+      const r = one(m, ws);
+      for (const b of r.blocks) out.push(b);
+      ws = r.worlds;
+      applyTune(m, r.blocks);
+      after.set(m, ws.map(cloneW));
+    }
+    listEnd.set(ms, ws.map(cloneW));
+    return [out, ws];
+  }
+  function branch(m, key, ws) {   // a branch list of move m, built from worlds ws
+    if (!Array.isArray(m[key])) m[key] = [];
+    if (!ws.length) warn(m, `the “${LIST_LABEL[key]}” branch can never run`);
+    return list(m[key], ws);
+  }
+
+  function one(m, ws) {
+    ws = ws.map(cloneW);
+    const from = () => here(m, ws);
+    switch (m.move) {
+      case 'start': err(m, 'start must be the first move, and only once'); return { blocks: [], worlds: ws };
+      case 'shoot': return { blocks: [shootB(m, 'shoot', m.minMs)], worlds: ws };
+      case 'wait': return { blocks: [waitB(m, 'wait', m.ms ?? 1000)], worlds: ws };
+      case 'shootAt': return { blocks: shootAt(m, ws, m.at || 'tiltCheck', m.flowerUp === 'yes', ''), worlds: ws };
+      case 'harvest': return { blocks: harvest(m, ws, m.source || 'gardenCorner', ''), worlds: ws };
+      case 'retry': {
+        const src = m.source || 'gardenCorner', f = from();
+        if (f !== null && f !== 'tiltCheck') warn(m, `a retry starts at Tilt check (the robot is at ${LOC_LABEL[f] || 'another place'})`);
+        const blocks = harvest(m, ws, src, 'harvest.');
+        blocks.push(...shootAt(m, ws, 'tiltCheck', false, 'shoot.'));
+        blocks.push(waitB(m, 'check.wait', CHECK_WAIT_MS), checkB(m, 'check', '', [], []));
+        return { blocks, worlds: ws };
+      }
+      case 'tipCheck': {
+        const at = m.at || 'here', blocks = [];
+        if (at === 'afterShot') blocks.push(waitB(m, 'wait', CHECK_WAIT_MS));
+        else if (at !== 'here') { blocks.push(G(m, 'goto', at, route(m, ROUTES, at, from()))); moveTo(ws, at); }
+        if (m.waitMs > 0) blocks.push(waitB(m, at === 'afterShot' ? 'wait2' : 'wait', m.waitMs));
+        const upW = ws.map(cloneW), tipW = ws.map(cloneW);
+        if (m.remember) { for (const w of upW) delete w.flags[m.remember]; for (const w of tipW) w.flags[m.remember] = true; }
+        const [ub, uw] = branch(m, 'up', upW), [tb, tw] = branch(m, 'tipped', tipW);
+        blocks.push(checkB(m, 'check', m.remember, ub, tb));
+        return { blocks, worlds: uw.concat(tw) };
+      }
+      case 'ifFlag': {
+        if (!m.flag) err(m, 'name the flag');
+        const setW = ws.filter(w => w.flags[m.flag]), notW = ws.filter(w => !w.flags[m.flag]);
+        const [sb, sw] = branch(m, 'set', setW), [nb, nw] = branch(m, 'notSet', notW);
+        return { blocks: [tag({ type: 'ifFlag', flag: m.flag || '', ifSet: sb, ifNotSet: nb }, m, 'if')], worlds: sw.concat(nw) };
+      }
+      case 'cross': {
+        const to = m.to || 'loading', f = from();
+        if (to === 'garden') {
+          if (f !== null && f !== 'topFlowerShot') warn(m, `the standard crossing to the garden starts at Top flower Shot (the robot is at ${LOC_LABEL[f] || 'another place'})`);
+          const blocks = [G(m, 'goto', 'gardenLane', { h: -180, via: [[33.5, 118], [32.5, 101]], mx: 50 })];
+          moveTo(ws, 'gardenLane');
+          return { blocks, worlds: ws };
+        }
+        if (to === 'loadingShot') {
+          if (f !== null && f !== 'leftFlower') warn(m, `the standard drive to the loading shot starts at Left flower (the robot is at ${LOC_LABEL[f] || 'another place'})`);
+          const blocks = [par(m, 'par', G(m, 'goto', 'flowerLane', { h: 90, mx: 55 }), seq(m, 'seq', waitB(m, 'wait', 500), flowerB(m, 'flower', 'up'))), shootB(m, 'shoot')];
+          moveTo(ws, 'flowerLane'); for (const w of ws) w.flower = 'up';
+          return { blocks, worlds: ws };
+        }
+        let legs, bump;
+        if (f === 'leftFlower') {
+          legs = [G(m, 'leg1', 'gardenLane', { h: 90, via: [[28, 48.5], [31.0172, 52]], mx: 30 }), G(m, 'leg2', 'flowerLane', { h: 90, mx: 55 }),
+                  G(m, 'leg3', 'topFlowerShot', { h: 90, via: [[35.5, 122.5], [49.5, 111.5]], mx: 40 })];
+          bump = 1600;
+        } else {
+          if (f !== null && f !== 'gardenCorner' && f !== 'tiltCheck') warn(m, `no standard crossing from ${LOC_LABEL[f] || 'here'}: the Tilt check one is used; tune it`);
+          legs = [G(m, 'leg1', 'flowerLane', { h: 90, via: [f === 'gardenCorner' ? [34, 20] : [34, 45]], mx: 55 }),
+                  G(m, 'leg2', 'topFlowerShot', { h: 90, via: [[35.5, 123.5], [49.5, 110.5]], mx: 40 })];
+          bump = 1800;
+        }
+        const blocks = [par(m, 'par', pathB(m, 'path', ...legs), seq(m, 'seq', flowerB(m, 'bump', 'bump'), waitB(m, 'wait', bump), flowerB(m, 'down', 'down')))];
+        moveTo(ws, 'topFlowerShot'); for (const w of ws) w.flower = 'down';
+        return { blocks, worlds: ws };
+      }
+      case 'topFlowerCycle': {
+        const f = from();
+        for (const w of ws) if (w.flower !== 'down') { err(m, 'the flower must be down first (cross to the loading end, or shoot at Loading shot 1)'); break; }
+        for (const w of ws) if (w.used.includes('topFlower')) { err(m, 'Top flower is already collected on this run (rule H2)'); break; }
+        let blocks;
+        if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', 2000, 1000)];
+        else {
+          if (f !== null && f !== 'topFlowerShot') warn(m, `starts at Top flower Shot or Loading shot 1 (the robot is at ${LOC_LABEL[f] || 'another place'})`);
+          blocks = [shootB(m, 'shoot1'), G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, 1000)];
+        }
+        blocks.push(G(m, 'out', 'topFlowerShot', { h: 90, mx: 50 }), shootB(m, 'shoot', 1500), flowerB(m, 'flower', 'up'));
+        moveTo(ws, 'topFlowerShot'); for (const w of ws) { w.flower = 'up'; w.used.push('topFlower'); }
+        return { blocks, worlds: ws };
+      }
+      case 'park': {
+        const at = PARK_AT[m.at || 'left'] || 'parkLeft', f = from();
+        const r = (PARK[at] || {})[f] || route(m, {}, at, f);
+        const blocks = [G(m, 'goto', at, { h: r.h, via: r.via, mx: 40 })];
+        moveTo(ws, at); for (const w of ws) w.parked = at;
+        return { blocks, worlds: ws };
+      }
+    }
+    err(m, 'unknown move');
+    return { blocks: [], worlds: ws };
+  }
+
+  function applyTune(m, blocks) {
+    const t = m.tune; if (!t) return;
+    const walk = bs => { for (const b of bs) {
+      if (b.move === m.id && t[b.part]) for (const [k, v] of Object.entries(t[b.part])) {
+        if (v === null) delete b[k]; else b[k] = clone(v);
+        if (k === 'timeoutMs' && v !== null) fixed.add(b);
+      }
+      for (const l of LISTS_OF_BLOCK[b.type] || []) if (b.move === m.id) walk(b[l]);   // a branch's own moves apply their own tune
+    } };
+    walk(blocks);
+  }
+
+  const [blocks, endW] = list(moves, worlds);
+
+  // K1: one park point per plan
+  const parks = new Set(endW.map(w => w.parked || ''));
+  if (parks.size > 1) err(null, `runs end at different park points (${[...parks].map(p => p ? LOC_LABEL[p] : 'no park').join(', ')}): use one park point in every branch (rule K1)`);
+
+  finish(blocks, { x: startPose.x, y: startPose.y });
+  return { startPose, blocks, errors, warnings, after, before, listEnd };
+
+  // ---- timeouts (rules T1 / T2), as build.py
+  function finish(bs, pose) {
+    for (const b of bs) {
+      const t = b.type;
+      if (t === 'goto') {
+        const e = expTime(pose, b);
+        if (!fixed.has(b)) b.timeoutMs = solid.has(b) ? tightMs(e) : openMs(e);
+        pose = { x: b.x, y: b.y };
+      } else if (t === 'path') {
+        const legs = b.blocks, sol = legs.length && solid.has(legs[legs.length - 1]);
+        for (const leg of legs) {
+          const e = expTime(pose, leg);
+          if (!fixed.has(leg)) leg.timeoutMs = sol ? Math.max(150, Math.floor((e + 0.45 / legs.length) * 20) * 50) : openMs(e);
+          pose = { x: leg.x, y: leg.y };
+        }
+      } else if (t === 'parallel' || t === 'sequence') {
+        const p = pose;
+        for (const k of b.blocks) { const q = finish([k], p); if (q.x !== p.x || q.y !== p.y) pose = q; }
+      } else if (t === 'checkHive') { const a = finish(b.ifUp, pose); finish(b.ifTipped, pose); pose = a; }
+      else if (t === 'ifFlag') { const a = finish(b.ifSet, pose); finish(b.ifNotSet, pose); pose = a; }
+    }
+    return pose;
+  }
+}
+
+// ---------------------------------------------------------------- what can come next (for the Add buttons)
+// worlds: where the robot can be at the insert point.  Returns [{label, move}] of the moves that make sense there.
+function nextMoves(ws, points) {
+  const byId = {}; for (const p of points || []) byId[p.id] = p;
+  const out = [], add = (label, m) => out.push({ label, move: m });
+  if (!ws || !ws.length) return [{ label: 'wait', move: { move: 'wait', ms: 1000 } }];
+  const a = ws[0], same = ws.every(w => w.pos && a.pos && Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) <= SAME_PLACE_IN);
+  const at = same ? a.at : null, used = s => ws.some(w => w.used.includes(s)), down = ws.every(w => w.flower === 'down');
+  const garden = same && a.pos && a.pos.y <= 72;
+  if (at === 'gardenStart') { add('shoot at Garden close', { move: 'shootAt', at: 'gardenClose' }); add('shoot at better shot', { move: 'shootAt', at: 'betterShot' }); }
+  if (at === 'loadingStart') add('shoot at Loading shot 1 (waits for the partner)', { move: 'shootAt', at: 'loadingShot1', waitMs: 6000 });
+  add('shoot here', { move: 'shoot' });
+  if (at && at !== 'tiltCheck' && garden) add('shoot at Tilt check' + (down ? ', flower up' : ''), { move: 'shootAt', at: 'tiltCheck', flowerUp: down ? 'yes' : 'no' });
+  if (at && ROUTES.topFlowerShot[at]) add('shoot at Top flower Shot', { move: 'shootAt', at: 'topFlowerShot' });
+  if (at && (at === 'gardenClose' || at === 'tiltCheck') && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
+  if (at && LEFT_STAGE_VIA[at] && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
+  if (at === 'tiltCheck') for (const s of ['gardenCorner', 'leftFlower']) if (!used(s)) add('retry with ' + LOC_LABEL[s] + ' pollen', { move: 'retry', source: s });
+  add('tip check here', { move: 'tipCheck', at: 'here', up: [], tipped: [] });
+  add('tip check after the shot', { move: 'tipCheck', at: 'afterShot', up: [], tipped: [] });
+  if (at && at !== 'tiltCheck' && ROUTES.tiltCheck[at]) add('tip check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });
+  if (at && ROUTES.flowerLane[at]) add('tip check at Flower lane', { move: 'tipCheck', at: 'flowerLane', up: [], tipped: [] });
+  if (at && ROUTES.parkRight[at]) add('tip check at Park right', { move: 'tipCheck', at: 'parkRight', up: [], tipped: [] });
+  if (at === 'leftFlower' || at === 'gardenCorner' || at === 'tiltCheck') add('cross to the loading end', { move: 'cross', to: 'loading' });
+  if (at === 'leftFlower') add('to Flower lane, shoot', { move: 'cross', to: 'loadingShot' });
+  if (at === 'topFlowerShot') add('cross to the garden end', { move: 'cross', to: 'garden' });
+  if ((at === 'topFlowerShot' || at === 'loadingShot1') && down && !used('topFlower')) add('top flower cycle', { move: 'topFlowerCycle' });
+  for (const [k, loc] of [['left', 'parkLeft'], ['right', 'parkRight']]) if (at && PARK[loc][at]) add('park at ' + LOC_LABEL[loc], { move: 'park', at: k });
+  const flags = new Set(); for (const w of ws) for (const f of Object.keys(w.flags)) flags.add(f);
+  for (const f of flags) add(`if flag “${f}”`, { move: 'ifFlag', flag: f, set: [], notSet: [] });
+  add('wait', { move: 'wait', ms: 1000 });
+  return out;
+}
+
+// ---------------------------------------------------------------- tuning: carry block edits back into the moves
+// Compares the plan's blocks with a fresh build of its moves.  Where only numbers differ (same blocks, same order),
+// each difference on a generated block becomes its move's tune, and the computed timeouts are refreshed IN PLACE
+// (the block objects stay the same, so the planner's selection and drags carry on).  Returns {handEdited, changed}.
+const KEYS_SKIP = new Set(['type', 'move', 'part', 'blocks', 'ifUp', 'ifTipped', 'ifSet', 'ifNotSet']);
+function flatten(bs) { const out = []; (function w(l) { for (const b of l) { out.push(b); for (const k of LISTS_OF_BLOCK[b.type] || []) { out.push('[' + k); w(b[k] || []); out.push(']'); } } })(bs); return out; }
+const sig = x => typeof x === 'string' ? x : x.type + '|' + (x.move || '') + '|' + (x.part || '');
+function sameShape(a, b) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (sig(a[i]) !== sig(b[i])) return false; return true; }
+function findMove(ms, id) { for (const m of ms || []) { if (m.id === id) return m; for (const l of (KINDS[m.move] || {}).lists || []) { const r = findMove(m[l], id); if (r) return r; } } return null; }
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function capture(plan, points) {
+  if (!plan.moves || !plan.moves.length) return { handEdited: false, changed: false };
+  const r0 = build(plan, points), cur = flatten(plan.blocks), gen0 = flatten(r0.blocks);
+  let changed = false;
+  const m0 = plan.moves[0];   // the start pose belongs to the start move
+  if (m0 && m0.move === 'start' && plan.startPose) for (const k of new Set([...Object.keys(plan.startPose), ...Object.keys(r0.startPose)])) {
+    const cv = k in plan.startPose ? plan.startPose[k] : null, gv = k in r0.startPose ? r0.startPose[k] : null;
+    if (eq(cv, gv)) continue;
+    m0.tune = m0.tune || {}; m0.tune.start = m0.tune.start || {}; m0.tune.start[k] = cv === null ? null : clone(cv); changed = true;
+  }
+  if (!sameShape(cur, gen0)) return { handEdited: true, changed };
+  for (let i = 0; i < cur.length; i++) {
+    const c = cur[i], g = gen0[i]; if (typeof c === 'string' || !c.move) continue;
+    const m = findMove(plan.moves, c.move); if (!m) continue;
+    for (const k of new Set([...Object.keys(c), ...Object.keys(g)])) {
+      if (KEYS_SKIP.has(k)) continue;
+      const cv = k in c ? c[k] : null, gv = k in g ? g[k] : null;
+      if (eq(cv, gv)) continue;
+      m.tune = m.tune || {}; m.tune[c.part] = m.tune[c.part] || {};
+      m.tune[c.part][k] = cv === null ? null : clone(cv);
+      changed = true;
+    }
+  }
+  if (changed) {   // refresh the computed timeouts in place
+    const gen1 = flatten(build(plan, points).blocks);
+    for (let i = 0; i < cur.length; i++) if (typeof cur[i] !== 'string' && 'timeoutMs' in gen1[i] && cur[i].type === 'goto') cur[i].timeoutMs = gen1[i].timeoutMs;
+  }
+  return { handEdited: false, changed };
+}
+
+// ---------------------------------------------------------------- ids
+function nextMoveId(moves) {
+  let n = 0;
+  (function w(ms) { for (const m of ms || []) { const k = /^m(\d+)$/.exec(m.id || ''); if (k) n = Math.max(n, +k[1]); for (const l of (KINDS[m.move] || {}).lists || []) w(m[l]); } })(moves);
+  return 'm' + (n + 1);
+}
+function giveIds(moves) {   // every move gets an id (m1, m2 ...); returns moves
+  upgrade(moves);
+  (function w(ms) { for (const m of ms || []) { if (!m.id) m.id = nextMoveId(moves); for (const l of (KINDS[m.move] || {}).lists || []) { if (!Array.isArray(m[l])) m[l] = []; w(m[l]); } } })(moves);
+  return moves;
+}
+
+const PB = { KINDS, LIST_LABEL, OPT_LABEL, LOC, LOC_LABEL, build, nextMoves, capture, describe, flatten, findMove, nextMoveId, giveIds };
+if (typeof module !== 'undefined' && module.exports) module.exports = PB; else root.PLAYBOOK = PB;
+})(typeof window !== 'undefined' ? window : this);
