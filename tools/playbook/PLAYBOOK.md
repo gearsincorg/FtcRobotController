@@ -318,3 +318,40 @@ For now, check by hand: compare these windows with the planner's time estimate a
 4. Open the plan in the planner. Check the time against 30 s and the warnings, and tweak numbers only.
 5. Copy every changed number into the recipe's **Tuned values**.
 6. Commit the recipe and plan. Push with `python tools/plan_push.py push`.
+
+## Roadmap: a tool for writing autos (agreed 2026-12-06, not started)
+
+Today a recipe is written in words and Claude turns it into a `build.py` function. The goal is a planner where the
+team builds an auto from moves directly. It is reached in two steps, and the first is built so the second follows.
+
+### Step 1: the recipe's move list is the source, read by `build.py`
+- The **Moves** text (as in each recipe now) becomes real input: `build.py` reads it, with no Python per recipe.
+- **No `from …`:** `build.py` knows where the robot is (and whether the flower is up or down) after each move and
+  picks the move's version (vias, staging) from that.
+- **Plain-English errors** naming the move and the fix, e.g. "`harvest topFlower`: the robot is at the garden end,
+  cross first", "`park left` here but `park right` on another branch (K1)". `check.py` still runs on the result.
+- `build.py new NAME --like OTHER` starts a recipe from an existing one.
+- **The moves are stored in the plan file**, as a `moves` list next to the generated `blocks` (the robot ignores it,
+  like `locked`; `plan_push.py` passes it through). The recipe text is a readable view of that list, not a second copy.
+- **Tuned values belong to a move**: a number changed in the planner (a timeout, a via point, a speed) is kept with
+  the move it came from and reused on every rebuild. This replaces "copy changed numbers into the recipe by hand".
+- **Hand edits:** a structural edit to the blocks (add, remove, reorder) marks the plan "edited by hand" and a rebuild
+  warns that it would undo it; a number edit on a block that came from a move becomes that move's tuned value.
+- **Each generated block records the move it came from** (e.g. `"move": 3`, the index into `moves`; the robot ignores
+  it). Number edits go to the right move this way, and the Blocks tab can show the moves (step 2).
+
+### Step 2: a Moves tab in Stinger (the planner)
+- The planner gets tabs. **Moves** (the main screen): the map and a Moves pane. **Blocks**: today's block list, for
+  checking, backup, playback and fine-tuning.
+- The Moves pane offers only the moves that make sense from where the robot is (e.g. at the garden end with the flower
+  up: `harvest gardenCorner`, `harvest leftFlower`, `tipCheck`, `cross toLoading`, `park`). A `tipCheck` opens Up /
+  Tipped branches, filled the same way.
+- **On the Blocks tab the moves stay visible:** the blocks of one move are marked as a group, by a solid side bar or
+  a faint background color (alternating colors from move to move, inside branches too), with the move's name on its
+  first block. Selecting a move on the Moves tab highlights its blocks, and its paths on the map. Blocks added by hand
+  have no move and no color, so they stand out.
+- Each move shows on the map at once as its blocks, with the rule checks and the 30 s time live. The plan name is
+  built from the choices (match, start, role, park), following the naming code.
+- The moves and rules are ported from Python to JavaScript (the planner runs from a file and can't run Python),
+  following the move language settled in step 1. Once the planner builds plans itself, `build.py` is retired or kept
+  only as a command-line checker, so there is one copy of the moves to keep in step.
