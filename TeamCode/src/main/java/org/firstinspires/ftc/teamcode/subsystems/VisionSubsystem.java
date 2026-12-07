@@ -104,9 +104,21 @@ public class VisionSubsystem extends SubsystemBase {
     public static long LOST_TIMEOUT_MS = 250;
     private long lastSeenNs = 0;
 
-    // Hive tilt (getTiltAngleDeg(): the cluster's pitch in degrees, signed, + = tipping down).  waitForTipUpCommand()
-    // waits for the tilt to drop below this, waitForTipDownCommand() for it to rise above it.  Tune.
-    public static double TILT_THRESHOLD_DEG = 20;
+    // Hive tilt (getTiltAngleDeg(): degrees the hive has tipped from up, measured against gravity, so
+    // the same from any viewing angle; + = tipping down).  waitForTipUpCommand() waits for the tilt to
+    // drop below this, waitForTipDownCommand() for it to rise above it.  10 matches the old raw-pitch
+    // threshold of 20 seen square-on (a hive that is up read pitch 10).  Tune: about half the hive's
+    // full tip.
+    public static double TILT_THRESHOLD_DEG = 10;
+    // Camera mount: degrees the camera looks up from horizontal (robot level).  The turret only yaws
+    // it, which doesn't change the tilt.  Calibrate: with the hive up, the init Hive line's tilt should
+    // stay near 0 seen square-on and from 30-40 deg to each side; if it changes with the viewing
+    // angle, adjust this.
+    public static double CAMERA_PITCH_DEG = 45;
+    // The hive tag's angle against gravity with the hive up (hiveAngleDeg()).  The tag is on the
+    // underside of the hive, facing down; square-on it read pitch 10 with the hive up, so 45 + 10.
+    // Calibrate: the init Hive line's "ang" with the hive up.
+    public static double HIVE_UP_ANGLE_DEG = 55;
     // Tilt reported when the cluster isn't seen: counts as above the threshold (tipped down).
     public static final double NO_CLUSTER_TILT_DEG = 90;
 
@@ -301,13 +313,35 @@ public class VisionSubsystem extends SubsystemBase {
     }
 
     /**
-     * Hive tilt in degrees: the target cluster's pitch minus a quarter of the size of its roll (a
-     * correction for roll leaking into the pitch reading), signed; positive as the hive tips down.
-     * With no valid cluster (not seen, AprilTags off, or no frame processed yet) it is
+     * Hive tilt in degrees: how far the hive has tipped from up (hiveAngleDeg() - HIVE_UP_ANGLE_DEG),
+     * measured against gravity, so it doesn't depend on where the robot views it from; positive as the
+     * hive tips down.  With no valid cluster (not seen, AprilTags off, or no frame processed yet) it is
      * NO_CLUSTER_TILT_DEG, i.e. above TILT_THRESHOLD_DEG (counts as tipped down).
      */
     public double getTiltAngleDeg() {
-        return (targetCluster == null) ? NO_CLUSTER_TILT_DEG : targetCluster.ftcPose.pitch - (Math.abs(targetCluster.ftcPose.roll / 4.0));
+        return (targetCluster == null) ? NO_CLUSTER_TILT_DEG : hiveTiltDeg(targetCluster.ftcPose);
+    }
+
+    /** Tilt from up for a cluster pose: hiveAngleDeg() - HIVE_UP_ANGLE_DEG. */
+    private static double hiveTiltDeg(AprilTagPoseFtc p) {
+        return hiveAngleDeg(p) - HIVE_UP_ANGLE_DEG;
+    }
+
+    /**
+     * Angle above horizontal of the direction into the tag face (the tag's z axis), in degrees, from
+     * the camera-relative ftcPose and the camera's upward tilt CAMERA_PITCH_DEG (robot level).
+     * The SDK builds ftcPose from the raw rotation as intrinsic YXZ (yaw = -first, pitch, roll), so
+     * the tag's z axis in camera coordinates (x right, y down, z forward) is
+     * (-cos P sin Y, -sin P, cos P cos Y), and straight up is (0, -cos phi, sin phi); their dot
+     * product is the sine of the angle.  Roll is a spin about the tag's own normal, so it drops out;
+     * yaw (viewing off square) is what made raw pitch change with the viewing angle.  Square-on it is
+     * CAMERA_PITCH_DEG + pitch.  Camera roll is assumed 0.
+     */
+    private static double hiveAngleDeg(AprilTagPoseFtc p) {
+        double phi = Math.toRadians(CAMERA_PITCH_DEG);
+        double pitch = Math.toRadians(p.pitch), yaw = Math.toRadians(p.yaw);
+        double s = Math.sin(phi) * Math.cos(pitch) * Math.cos(yaw) + Math.cos(phi) * Math.sin(pitch);
+        return Math.toDegrees(Math.asin(Math.max(-1.0, Math.min(1.0, s))));
     }
 
     /**
@@ -451,10 +485,6 @@ public class VisionSubsystem extends SubsystemBase {
     }
 
     /**
-     * Telemetry line for init (periodic() doesn't run then): the pitch of the alliance cluster in the
-     * latest frame, straight from the detector (no hold window), or "not seen".  AprilTags must be on.
-     */
-    /**
      * True if the alliance's cluster is in the latest processed frame, read straight from the detector
      * (no hold window), for init, where periodic() doesn't run.  False until a frame has been processed.
      */
@@ -471,12 +501,18 @@ public class VisionSubsystem extends SubsystemBase {
         return aprilTag == null || !aprilTagSwitch.hasResults();
     }
 
+    /**
+     * Telemetry line for init (periodic() doesn't run then): the alliance cluster in the latest frame,
+     * straight from the detector (no hold window): tilt from up, hive angle (for calibrating
+     * HIVE_UP_ANGLE_DEG), the raw pitch and yaw, and range; or "not seen".  AprilTags must be on.
+     */
     public String rawPitchText() {
         if (isWaitingForFrame()) return "waiting for a frame";
         AprilTagClusterDetection c = findCluster();
         return (c == null) ? "not seen (" + targetName + ")"
-                : String.format("%s  pitch %5.1f deg  roll %5.1f  (%5.1f) rng %4.1f",
-                        c.metadata.name, c.ftcPose.pitch, c.ftcPose.roll, c.ftcPose.pitch - Math.abs(c.ftcPose.roll / 4.0), c.ftcPose.range);
+                : String.format("%s  tilt %5.1f  ang %5.1f  (pitch %5.1f yaw %5.1f) rng %4.1f",
+                        c.metadata.name, hiveTiltDeg(c.ftcPose), hiveAngleDeg(c.ftcPose),
+                        c.ftcPose.pitch, c.ftcPose.yaw, c.ftcPose.range);
     }
 
     private void updateTarget() {
