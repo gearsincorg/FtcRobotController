@@ -21,6 +21,9 @@ Usage:
   python tools/shotlog.py --file NAME  pull and plot that log, update the index
   python tools/shotlog.py --csv FILE   plot a local CSV (no ADB), update the index
   python tools/shotlog.py --index      only make missing pages and rewrite the index (no ADB)
+  python tools/shotlog.py --stops PLAN also print each stop against the plan's gotos (top speed, where
+                                       braking started, overshoot, where it came to rest; FULL_LOG only),
+                                       e.g. --stops TEST-BrakeStops; works with --csv and --file too
   python tools/shotlog.py --rebuild    remake every page that has its CSV (after a plot change), then
                                        the index (no ADB)
 """
@@ -643,6 +646,92 @@ def build_index():
     print(f"Index: {INDEX} ({len(rows)} log(s))")
 
 
+# ---------------------------------------------------------------- path stops (brake / overshoot test)
+MOVE_SPEED = 10.0    # in/s: a drive counts as a move once it is faster than this
+REST_SPEED = 2.0     # in/s: below this the robot is at rest (a move starts / has stopped)
+
+
+def plan_gotos(name):
+    """The plan's gotos in the order they run (main list, blocks inside parallel / sequence / path in order).
+    Branches (checkHive, ifFlag) take their first list only: a stop test has none."""
+    p = Path(name)
+    if not p.exists():
+        p = ROOT / "tools" / "plans" / (name if name.endswith(".json") else name + ".json")
+    if not p.exists():
+        fail(f"plan {name} not found (a name in tools/plans or a path)")
+    out = []
+
+    def walk(blocks):
+        for b in blocks:
+            if b.get("type") == "goto":
+                out.append(b)
+            for k in ("blocks", "ifUp", "ifSet"):
+                if isinstance(b.get(k), list):
+                    walk(b[k])
+    walk(json.loads(p.read_text(encoding="utf-8"))["blocks"])
+    return out
+
+
+def stops(rows, plan):
+    """For each move in the log (paired in order with the plan's gotos): top speed, where braking started, the
+    average braking deceleration, how far it went past the target, and where it came to rest."""
+    if not rows or "vx" not in rows[0]:
+        fail("this log has no odometry columns: set BiobuzzRobot.SHOOTER_LOG = FULL_LOG and run the plan again")
+    gotos = plan_gotos(plan)
+    sp = [(r["vx"] ** 2 + r["vy"] ** 2) ** 0.5 for r in rows]
+    # moves: each time the speed rises past MOVE_SPEED after having been at rest
+    starts, armed = [], True
+    for i, s in enumerate(sp):
+        if armed and s > MOVE_SPEED:
+            j = i
+            while j > 0 and sp[j - 1] >= REST_SPEED:
+                j -= 1
+            starts.append(j)
+            armed = False
+        elif s < REST_SPEED:
+            armed = True
+    if not starts:
+        print("No moves found (nothing faster than %.0f in/s)." % MOVE_SPEED)
+        return
+    if len(starts) != len(gotos):
+        print(f"  note: {len(starts)} move(s) in the log, {len(gotos)} goto(s) in the plan: paired in order, "
+              f"extra ones left out")
+    print(f"\nStops ({plan}): + = past the target along the direction of travel; 'rest' = where it ended up "
+          f"before the next move")
+    print(f"  {'goto':<12} {'cap':>4} {'top':>5} {'brake at':>9} {'decel':>7} {'past':>6} {'rest':>6} "
+          f"{'side':>5} {'stop':>5}")
+    print(f"  {'':<12} {'in/s':>4} {'in/s':>5} {'in left':>9} {'in/s2':>7} {'in':>6} {'in':>6} {'in':>5} "
+          f"{'s':>5}")
+    for k, (a, g) in enumerate(zip(starts, gotos)):
+        b = starts[k + 1] if k + 1 < len(starts) else len(rows)
+        sx, sy, tx, ty = rows[a]["x"], rows[a]["y"], float(g["x"]), float(g["y"])
+        d = ((tx - sx) ** 2 + (ty - sy) ** 2) ** 0.5 or 1.0
+        ux, uy = (tx - sx) / d, (ty - sy) / d
+
+        def along(r):   # + past the target along the travel direction
+            return (r["x"] - tx) * ux + (r["y"] - ty) * uy
+
+        def side(r):    # off the line, left +
+            return -(r["x"] - tx) * uy + (r["y"] - ty) * ux
+        seg = range(a, b)
+        peak = max(seg, key=lambda i: sp[i])
+        # braking starts at the last loop still within 2 % of the top speed before the speed falls below 90 % of it
+        drop = next((i for i in range(peak, b) if sp[i] < 0.9 * sp[peak]), peak)
+        brake = max((i for i in range(peak, drop + 1) if sp[i] >= 0.98 * sp[peak]), default=peak)
+        stop = next((i for i in range(brake, b) if sp[i] < REST_SPEED), b - 1)
+        dt = rows[stop]["t_s"] - rows[brake]["t_s"]
+        decel = (sp[brake] - sp[stop]) / dt if dt > 0 else 0.0
+        past = max(along(rows[i]) for i in range(brake, b))
+        end = rows[b - 1] if b - 1 > a else rows[a]
+        cap = float(g.get("maxSpeed", 0) or 0)
+        print(f"  {(g.get('label') or ('goto ' + str(k + 1)))[:12]:<12} {cap:>4.0f} {sp[peak]:>5.1f} "
+              f"{-along(rows[brake]):>9.1f} {decel:>7.0f} {past:>+6.2f} {along(end):>+6.2f} {side(end):>+5.2f} "
+              f"{rows[stop]['t_s'] - rows[a]['t_s']:>5.2f}")
+    print("  top = fastest it went; brake at = distance to the target when it began to slow; decel = average\n"
+          "  from there to rest; past = furthest beyond the target (0 or less = never passed it); stop = start\n"
+          "  of the move to rest.  If 'past' grows with speed, the brake model starts braking too late.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--list", action="store_true", help="list the logs on the hub")
@@ -652,6 +741,9 @@ def main():
                     help="only pull and print the loop summary files (written at the end of every run, also with the log OFF)")
     ap.add_argument("--index", action="store_true",
                     help="only make missing pages and rewrite tools/logs/index.html (no ADB)")
+    ap.add_argument("--stops", metavar="PLAN",
+                    help="also print each stop of the log against this plan's gotos (needs a FULL_LOG run; "
+                         "e.g. TEST-BrakeStops)")
     ap.add_argument("--rebuild", action="store_true",
                     help="remake every page from its CSV in tools/logs, then the index (no ADB)")
     args = ap.parse_args()
@@ -710,6 +802,8 @@ def main():
 
     rows = read_rows(path)
     summary(rows)
+    if args.stops:
+        stops(rows, args.stops)
     write_html(rows, path)
     build_index()
 

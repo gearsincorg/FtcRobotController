@@ -1829,6 +1829,13 @@ function pickBlock(b) {   // a block picked on the map or in a warning
   else if (curTab === 'playbook' && b && b.move && plan.moves && PLAYBOOK.findMove(plan.moves, b.move)) selMoveId = b.move;
   else showTab('blocks');
 }
+function listRefOf(id, list = plan.moves, ref = null) {   // {ref} of the list holding move id (ref null = the main list)
+  for (const m of list || []) {
+    if (m.id === id) return { ref };
+    for (const l of (PLAYBOOK.KINDS[m.move] || {}).lists || []) { const r = listRefOf(id, m[l], { id: m.id, key: l }); if (r) return r; }
+  }
+  return null;
+}
 function moveListOf(ref) {   // {id, key} -> that list (null: the main list)
   if (!ref) return plan.moves;
   const m = PLAYBOOK.findMove(plan.moves, ref.id);
@@ -1920,6 +1927,8 @@ function renderMoves() {
   const probs = new Map();   // move id -> [{bad, text}]
   for (const e of pbResult.errors) { if (!probs.has(e.id)) probs.set(e.id, []); probs.get(e.id).push({ bad: true, text: e.text }); }
   for (const e of pbResult.warnings) { if (!probs.has(e.id)) probs.set(e.id, []); probs.get(e.id).push({ bad: false, text: e.text }); }
+  // the Add buttons always work on the selected move's own list (selecting a move in a branch adds into that branch)
+  if (selMoveId && !moveListOf(moveAdd).some(m => m.id === selMoveId)) { const r = listRefOf(selMoveId); if (r) moveAdd = r.ref; }
   const target = moveListOf(moveAdd);
   tree.appendChild(mvListEl(plan.moves, 'moves', null, target, probs));
 
@@ -1928,7 +1937,8 @@ function renderMoves() {
   const at = sel && target.includes(sel) ? target.indexOf(sel) + 1 : target.length;
   const worlds = sel && target.includes(sel) ? pbResult.after.get(sel) : pbResult.listEnd.get(target);
   const lab = document.createElement('span'); lab.className = 'hint';
-  lab.textContent = 'Add ' + (at < target.length ? 'after the selected move' : 'at the end of ' + (moveAdd ? PLAYBOOK.LIST_LABEL[moveAdd.key] : 'the moves')) + ':';
+  const listName = moveAdd ? `“${PLAYBOOK.LIST_LABEL[moveAdd.key]}” of ${PLAYBOOK.describe(PLAYBOOK.findMove(plan.moves, moveAdd.id))}` : 'the main list';
+  lab.textContent = 'Add ' + (sel && target.includes(sel) ? `after “${PLAYBOOK.describe(sel)}” (in ${listName})` : 'at the end of ' + listName) + ':';
   add.appendChild(lab);
   for (const o of PLAYBOOK.nextMoves(worlds, POINTS)) {
     const b = document.createElement('button'); b.textContent = o.label;

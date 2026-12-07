@@ -1,0 +1,101 @@
+{
+  "name": "TEST-BrakeStops",
+  "version": 1,
+  "note": "Brake test (2026-12-07): the same straight 72 in drive along x = 24, out (forward) and back (reversing, heading held at 90), at 40, 55 and 65 in/s, with a 1.5 s stop after each. Not a match plan. Needs SHOOTER_LOG = FULL_LOG; summarise with python tools/shotlog.py --stops TEST-BrakeStops.",
+  "startPose": {
+    "x": 24,
+    "y": 30,
+    "headingDeg": 90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "wait",
+      "ms": 1000
+    },
+    {
+      "type": "goto",
+      "label": "out 40",
+      "x": 24,
+      "y": 102,
+      "headingDeg": 90,
+      "maxSpeed": 40,
+      "timeoutMs": 4000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1500
+    },
+    {
+      "type": "goto",
+      "label": "back 40",
+      "x": 24,
+      "y": 30,
+      "headingDeg": 90,
+      "maxSpeed": 40,
+      "timeoutMs": 4000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1500
+    },
+    {
+      "type": "goto",
+      "label": "out 55",
+      "x": 24,
+      "y": 102,
+      "headingDeg": 90,
+      "maxSpeed": 55,
+      "timeoutMs": 4000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1500
+    },
+    {
+      "type": "goto",
+      "label": "back 55",
+      "x": 24,
+      "y": 30,
+      "headingDeg": 90,
+      "maxSpeed": 55,
+      "timeoutMs": 4000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1500
+    },
+    {
+      "type": "goto",
+      "label": "out 65",
+      "x": 24,
+      "y": 102,
+      "headingDeg": 90,
+      "maxSpeed": 65,
+      "timeoutMs": 4000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1500
+    },
+    {
+      "type": "goto",
+      "label": "back 65",
+      "x": 24,
+      "y": 30,
+      "headingDeg": 90,
+      "maxSpeed": 65,
+      "timeoutMs": 4000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1500
+    }
+  ]
+}
