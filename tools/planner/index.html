@@ -438,8 +438,6 @@ function renderPoints(force) {
       inp.oninput = () => { p[k] = num(parseFloat(inp.value), 0); pointsChanged(); };
       row.appendChild(inp);
     }
-    const use = document.createElement('button'); use.className = 'small'; use.textContent = '+ goto'; use.title = 'Add a goto linked to this point';
-    use.onclick = () => { const b = defaults('goto'); linkTo(b, p); addBlock(b); };
     const del = document.createElement('button'); del.className = 'small'; del.textContent = '✕'; del.title = 'Delete the point (asks first if any plan uses it)';
     del.onclick = () => deletePoint(i);
     const uses = usageOf(p.id), plans = [...new Set(uses.map(u => u.plan))];
@@ -447,7 +445,7 @@ function renderPoints(force) {
     use2.textContent = uses.length ? uses.length + '× in ' + plans.length : 'unused';
     use2.title = (uses.length ? uses.map(u => u.plan + ': ' + u.where).join('\n') : 'No plan uses this point') +
       (projectDir ? '' : '\n(only the open plan is checked: set the project folder to see every plan)');
-    row.append(use2, use, del); el.appendChild(row);
+    row.append(use2, del); el.appendChild(row);
   });
 }
 function fillPointSelect(sel, obj) {   // options: (none) + every point; shows obj's link
