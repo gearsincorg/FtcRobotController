@@ -112,7 +112,7 @@
                   "y": 15
                 }
               ],
-              "timeoutMs": 1250,
+              "timeoutMs": 1500,
               "untilStopped": true,
               "move": "m7",
               "part": "harvest.goto"

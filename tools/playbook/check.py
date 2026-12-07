@@ -15,7 +15,7 @@ Rule ids (as in PLAYBOOK.md):
   F3 jiggle at a flower                        F4 back out and stop after a flower collect
   K1 all parks of a plan at one point          K2 a plan that parks on one half of the loading zone never
                                                    crosses the other half
-  T1 goto ending against something solid: tight timeout   T2 open goto: timeout long enough to arrive
+  T1 goto ending against something solid: untilStopped   T2 every goto: timeout long enough to arrive
   H1 (optional: shown as a note, never a break) a first-tip (garden-side) shot is followed by a tip
      check before leaving the garden end; whether to check, and where retry pollen comes from, is
      the recipe's choice
@@ -59,7 +59,6 @@ SQUARE_STRETCH_IN = 2.0    # F2: the last this-many inches must be straight and 
 BACKOUT_MAX_IN = 15.0      # F4: a back-out goto is at most this long ...
 BACKOUT_TOL_DEG = 30.0     # ... and heads within this of straight away from the flower
 SOLID_GAP_IN = 1.0         # T1: frame or tool within this of a wall = the goto ends against something solid
-TIGHT_MARGIN_S = 0.5       # T1: a solid goto's timeout should be at most expected + this
 OPEN_MARGIN_S = 0.3        # T2: an open goto's timeout should be at least expected + this
 GARDEN_MAX_Y = 72.0      # a pose below this is at the garden end (shots go into the garden-end goal)
 HIVE_LEGS = {'x1': 47.27, 'x2': 47.27 + 2.4, 'y1': 52.5, 'y2': 91.5}   # planner OBSTACLES
@@ -389,11 +388,10 @@ def check_plan(path):
                     exp_s, to_s = acc
                     what = f"path ending at {gn} ({leg[2]} legs)"
                 if not leg or leg[1] == leg[2] - 1:
-                    if against_wall(nx, ny, nh, flower == 'down'):
-                        if to_s > exp_s + TIGHT_MARGIN_S + 0.05:
-                            add('T1', f"{what} ends against a wall or flower: timeout {to_s:.1f} s vs about {exp_s:.1f} s expected (tight = up to {exp_s + TIGHT_MARGIN_S:.1f} s)", labels)
-                    elif to_s < exp_s + OPEN_MARGIN_S - 0.05:
-                        add('T2', f"{what} is open (nothing to stop it) but its timeout {to_s:.1f} s is short for about {exp_s:.1f} s expected", labels)
+                    if against_wall(nx, ny, nh, flower == 'down') and not b.get('untilStopped'):
+                        add('T1', f"{what} ends against a wall or flower but has no untilStopped (it would run to its timeout)", labels)
+                    if to_s < exp_s + OPEN_MARGIN_S - 0.05:
+                        add('T2', f"{what}: timeout {to_s:.1f} s is short for about {exp_s:.1f} s expected", labels)
                 if path_hits(pts, h, nh, HIVE_LEGS):
                     add('O1', f"goto {gn}: the robot footprint touches the hive legs", labels)
                 # R1: follow the turret along the goto (heading turning the short way, as Pedro's linear)
