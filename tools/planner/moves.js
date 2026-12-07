@@ -28,33 +28,30 @@ const LOC_LABEL = {
   gardenStart: 'Garden start', gardenClose: 'Garden close', gardenCorner: 'Garden corner', tiltCheck: 'Tilt check',
   leftFlower: 'Left flower', betterShot: 'better shot', gardenLane: 'Garden lane', flowerLane: 'Flower lane',
   topFlowerShot: 'Top flower Shot', topFlower: 'Top flower', loadingShot1: 'Loading shot 1', loadingStart: 'Loading start',
-  corner: 'Corner', allianceWall: 'Alliance Wall', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
+  corner: 'Corner', allianceWall: 'Alliance Wall', leftStage: 'Left flower (staging point)', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
 };
 const START = { garden: ['gardenStart', -90], loading: ['loadingStart', 90], corner: ['corner', 180], allianceWall: ['allianceWall', 180] };
 
-// Standard gotos: ROUTES[to][from] = {h: heading, via: [[x, y]...], mx: speed cap (0 = none)}.  A route that isn't
-// here is driven straight (and warned about): tune it on the Blocks tab.
-const ROUTES = {
-  gardenClose:   { gardenStart: { h: 270, via: [[23.5, 14], [19, 13.5]], mx: 40 } },
-  betterShot:    { gardenStart: { h: 180, via: [[28.5, 14]], mx: 40 } },
-  loadingShot1:  { loadingStart: { h: 90, mx: 55 } },
-  gardenCorner:  { gardenClose: { h: -90, mx: 40 }, tiltCheck: { h: -90, via: [[8.5, 15]], mx: 40 } },
-  tiltCheck:     { gardenCorner: { h: 100, via: [[19.5, 14]], mx: 40 }, leftFlower: { h: -90, via: [[18.5, 40.5]], mx: 40 },
-                   gardenStart: { h: -90, mx: 55 }, flowerLane: { h: -90, via: [[37, 90.5], [39, 30]] },
-                   parkRight: { h: -90, via: [[24, 76.5]] } },
-  flowerLane:    { corner: { h: -180 } },
-  parkRight:     { allianceWall: { h: -180 } },
-  topFlowerShot: { parkRight: { h: 180, via: [[42, 95.5], [32.5, 120]] } },
-};
-const PARK = {   // PARK[at][from]; speed cap 40
-  parkLeft:  { tiltCheck: { h: 90, via: [[30, 60], [30, 112]] }, flowerLane: { h: 90, via: [[24, 116]] },
-               topFlowerShot: { h: 180, via: [[40, 124], [28, 120]] } },
-  parkRight: { tiltCheck: { h: 90, via: [[30, 60], [24, 92]] }, flowerLane: { h: 90, via: [[27.5, 95]] },
-               topFlowerShot: { h: 180, via: [[49, 118.5], [32.5, 99.5]] } },
-  parkMid: {}, allianceWall: {},
-};
+// Standard routes, from tools/planner/routes.js (window.PLAN_ROUTES; the planner's "Save as standard route" writes it):
+// routes[to][from] = {h: heading, via: [[x, y]...], mx: speed cap (0 = none)} for shoot at / tip check gotos,
+// park[at][from] the same for park (speed cap 40 unless mx is set).  A route that isn't there is driven straight (and
+// warned about): tune it on the Blocks tab, then save it as a standard route.
+let ROUTES = {}, PARK = {};
+function setRoutes(r) { ROUTES = (r && r.routes) || {}; PARK = (r && r.park) || {}; }
+const hasRoute = (table, to, from) => !!(table[to] && table[to][from]);
+if (root && root.PLAN_ROUTES) setRoutes(root.PLAN_ROUTES);
+function routesFileText(r) {   // routes.js as the planner writes it: one line per route, sorted, so diffs stay small
+  const NL = '\n';
+  const tab = t => '{' + NL + Object.keys(t || {}).sort().map(to => '    ' + JSON.stringify(to) + ': {' + NL
+    + Object.keys(t[to]).sort().map(from => {
+      const x = t[to][from], o = { h: x.h }; if (x.via && x.via.length) o.via = x.via; if (typeof x.mx === 'number') o.mx = x.mx;
+      return '      ' + JSON.stringify(from) + ': ' + JSON.stringify(o);
+    }).join(',' + NL) + NL + '    }').join(',' + NL) + NL + '  }';
+  return '// Standard routes for the playbook moves (tools/planner/moves.js): routes[to][from] and park[at][from] =' + NL
+    + '// {h: heading deg, via: [[x, y]...], mx: speed cap in/s}.  Written by Stinger (Save as standard route); commit it.' + NL
+    + 'window.PLAN_ROUTES = {' + NL + '  "routes": ' + tab(r.routes) + ',' + NL + '  "park": ' + tab(r.park) + NL + '};' + NL;
+}
 const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
-const LEFT_STAGE_VIA = { tiltCheck: [[24, 48]], gardenLane: [[30, 48]], betterShot: [[23, 40], [26, 48]] };
 
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
 // params: [name, options or 'text' / 'ms', default]; lists: the branches a move has.
@@ -63,7 +60,10 @@ const KINDS = {
   shoot:          { label: 'shoot', params: [['minMs', 'ms', 0]] },
   // shoot at: drive there, shoot.  At Loading shot 1 it puts the flower down and waits for the partner's tip first (waitMs,
   // the waitHiveUp timeout); elsewhere flowerUp lifts the flower before the shot.  (Replaced the 'preload' move 2026-12-07.)
-  shootAt:        { label: 'shoot at', params: [['at', ['gardenClose', 'betterShot', 'loadingShot1', 'tiltCheck', 'topFlowerShot'], 'tiltCheck'], ['flowerUp', ['no', 'yes'], 'no'], ['waitMs', 'ms', 6000]] },
+  // At Top flower Shot, flowerDown = onTheWay lowers the flower while it drives there (after flowerDelayMs), so a top
+  // flower cycle can follow.
+  shootAt:        { label: 'shoot at', params: [['at', ['gardenClose', 'betterShot', 'loadingShot1', 'tiltCheck', 'topFlowerShot'], 'tiltCheck'], ['flowerUp', ['no', 'yes'], 'no'], ['waitMs', 'ms', 6000],
+                                                ['flowerDown', ['no', 'onTheWay'], 'no'], ['flowerDelayMs', 'ms', 0]] },
   harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
   tipCheck:       { label: 'tip check', params: [['at', ['here', 'afterShot', 'tiltCheck', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', '']], lists: ['up', 'tipped'] },
   retry:          { label: 'retry', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
@@ -77,7 +77,7 @@ const LIST_LABEL = { up: 'if up', tipped: 'if tipped', set: 'if set', notSet: 'i
 const OPT_LABEL = Object.assign({}, LOC_LABEL, {
   garden: 'garden', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
   afterShot: 'after the shot', loadingShot: 'loading shot (Flower lane)', left: 'Park left', right: 'Park right',
-  mid: 'Park Mid', wall: 'Alliance Wall', yes: 'flower up', no: '',
+  mid: 'Park Mid', wall: 'Alliance Wall', yes: 'flower up', no: '', onTheWay: 'down on the way',
 });
 
 function upgrade(moves) {   // older plans: a 'preload' move is a 'shoot at' (same blocks, same parts)
@@ -94,7 +94,9 @@ function describe(m) {   // one line, e.g. "harvest Left flower", "tip check at 
   switch (m.move) {
     case 'start': return 'start at the ' + o(m.at || 'garden') + (m.at === 'corner' || m.at === 'allianceWall' ? '' : ' end');
     case 'shoot': return 'shoot' + (m.minMs ? ` (min ${m.minMs} ms)` : '');
-    case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'loadingShot1' ? `, wait for the partner (${((m.waitMs ?? 6000) / 1000)} s)` : m.flowerUp === 'yes' ? ', flower up' : '');
+    case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'loadingShot1' ? `, wait for the partner (${((m.waitMs ?? 6000) / 1000)} s)`
+      : m.at === 'topFlowerShot' && m.flowerDown === 'onTheWay' ? ', flower down on the way' + (m.flowerDelayMs > 0 ? ` (after ${m.flowerDelayMs / 1000} s)` : '')
+      : m.flowerUp === 'yes' ? ', flower up' : '');
     case 'harvest': return 'harvest ' + o(m.source || 'gardenCorner');
     case 'tipCheck': {
       const at = m.at || 'here';
@@ -137,7 +139,7 @@ const LISTS_OF_BLOCK = { parallel: ['blocks'], sequence: ['blocks'], path: ['blo
 function build(plan, points) {
   const byId = {}; for (const p of points || []) byId[p.id] = p;
   const errors = [], warnings = [];
-  const solid = new WeakSet(), fixed = new WeakSet();
+  const solid = new WeakSet(), fixed = new WeakSet(), routed = new Map();   // routed: 'moveId|part' of a goto -> {table, to, from, found}
   const after = new Map(), listEnd = new Map(), before = new Map();   // move -> worlds after it; list -> worlds at its end; move -> worlds before it
   const moves = upgrade(plan.moves || []);
   const err = (m, text) => errors.push({ id: m && m.id, text: (m ? describe(m) + ': ' : '') + text });
@@ -171,6 +173,7 @@ function build(plan, points) {
     } else Object.assign(b, { x: loc.x, y: loc.y });
     Object.assign(b, { headingDeg: spec.h, maxSpeed: spec.mx || 0, via: (spec.via || []).map(([x, y]) => ({ x, y })), timeoutMs: 0 });
     if (isSolid) solid.add(b);
+    if (spec.key && spec.key.from) routed.set(m.id + '|' + part, spec.key);
     return tag(b, m, part);
   }
   function tag(b, m, part) { b.move = m.id; b.part = part; return b; }
@@ -183,7 +186,7 @@ function build(plan, points) {
   const pathB = (m, part, ...bs) => tag({ type: 'path', blocks: bs }, m, part);
 
   // ---- worlds: every way the run can have gone so far
-  const cloneW = w => ({ at: w.at, pos: w.pos && { ...w.pos }, flower: w.flower, used: w.used.slice(), flags: { ...w.flags } });
+  const cloneW = w => ({ at: w.at, pos: w.pos && { ...w.pos }, flower: w.flower, used: w.used.slice(), flags: { ...w.flags }, shot: !!w.shot });   // shot: the last thing done was a shot
   function here(m, ws, what) {   // the one place every world is at (null + an error if they differ)
     if (!ws.length) return null;
     const a = ws[0];
@@ -193,11 +196,12 @@ function build(plan, points) {
     }
     return a.at;
   }
-  function route(m, table, to, from, what) {
+  function route(m, table, to, from) {   // the spec carries where it came from (key), for "Save as standard route"
+    const key = { table: table === PARK ? 'park' : 'routes', to, from, found: false };
     const r = table[to] && table[to][from];
-    if (r) return r;
-    warn(m, `no standard route to ${LOC_LABEL[to]} from ${LOC_LABEL[from] || 'here'}: driven straight; tune it on the Blocks tab`);
-    return { h: 90, mx: 40 };
+    if (r) return Object.assign({}, r, { key: Object.assign(key, { found: true }) });
+    warn(m, `no standard route to ${LOC_LABEL[to]} from ${LOC_LABEL[from] || 'here'}: driven straight; tune it on the Blocks tab, then save it as a standard route`);
+    return { h: 90, mx: 40, key };
   }
   const moveTo = (ws, loc) => { for (const w of ws) { w.at = loc; w.pos = where(loc); } };
 
@@ -206,15 +210,15 @@ function build(plan, points) {
     for (const w of ws) if (w.used.includes(source)) { err(m, `${LOC_LABEL[source]} is already collected on this run (rule H2)`); break; }
     let out;
     if (source === 'gardenCorner') {
-      if (from !== 'gardenClose' && from !== 'tiltCheck') warn(m, `no standard route to Garden corner from ${LOC_LABEL[from] || 'here'}`);
-      const r = from === 'gardenClose' ? ROUTES.gardenCorner.gardenClose : ROUTES.gardenCorner.tiltCheck;
-      out = [G(m, pre + 'goto', 'gardenCorner', from === 'gardenClose' ? r : (ROUTES.gardenCorner[from] || r), true),
+      const r = route(m, ROUTES, 'gardenCorner', from);   // routes.js; none: straight in, facing the corner
+      out = [G(m, pre + 'goto', 'gardenCorner', r.key.found ? r : { h: -90, mx: 40, key: r.key }, true),
              collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
     } else {
-      const via = LEFT_STAGE_VIA[from];
-      if (!via) warn(m, `no standard approach to Left flower from ${LOC_LABEL[from] || 'here'}: straight to the staging point; tune it`);
+      // leg 1 (to the staging point) is a route in routes.js (routes.leftStage[from]); leg 2, the straight square run in
+      // to the flower (rule F2), is the same from everywhere and stays fixed here
+      const r = route(m, ROUTES, 'leftStage', from);
       out = [flowerB(m, pre + 'flower', 'down'),
-             pathB(m, pre + 'path', G(m, pre + 'stage', LEFT_STAGE, { h: 180, via: via || [], mx: 40 }),
+             pathB(m, pre + 'path', G(m, pre + 'stage', LEFT_STAGE, r.key.found ? r : { h: 180, mx: 40, key: r.key }),
                    G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30 }, true)),
              collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
       for (const w of ws) w.flower = 'down';
@@ -225,8 +229,15 @@ function build(plan, points) {
   }
   function shootAt(m, ws, at, flowerUp, pre) {
     const from = here(m, ws);
-    const out = [G(m, pre + 'goto', at, route(m, ROUTES, at, from))];
-    if (at === 'loadingShot1') {   // tool down, then wait for the partner's tip before shooting
+    const g = G(m, pre + 'goto', at, route(m, ROUTES, at, from));
+    const down = at === 'topFlowerShot' && m.flowerDown === 'onTheWay', out = [];
+    if (down) {   // lower the flower while driving there (after a delay, if set), ready for a top flower cycle
+      const d = m.flowerDelayMs > 0 ? m.flowerDelayMs : 0, fd = flowerB(m, pre + 'flower', 'down');
+      out.push(par(m, pre + 'par', g, d ? seq(m, pre + 'seq', waitB(m, pre + 'flowerWait', d), fd) : fd));
+      for (const w of ws) w.flower = 'down';
+    } else out.push(g);
+    if (down) { /* the flower is down: no flower up */ }
+    else if (at === 'loadingShot1') {   // tool down, then wait for the partner's tip before shooting
       const wt = m.waitMs ?? 6000;
       out.push(flowerB(m, pre + 'flower', 'down'), tag({ type: 'waitHiveUp', timeoutMs: wt }, m, pre + 'wait'));
       for (const w of ws) w.flower = 'down';
@@ -246,6 +257,8 @@ function build(plan, points) {
       const r = one(m, ws);
       for (const b of r.blocks) out.push(b);
       ws = r.worlds;
+      // a move with branches leaves "shot" as its branches did; any other move: did it end with a shot?
+      if (!(KINDS[m.move] || {}).lists) { const last = r.blocks[r.blocks.length - 1]; for (const w of ws) w.shot = !!last && last.type === 'shoot'; }
       applyTune(m, r.blocks);
       after.set(m, ws.map(cloneW));
     }
@@ -329,7 +342,9 @@ function build(plan, points) {
         if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', 2000, 1000)];
         else {
           if (f !== null && f !== 'topFlowerShot') warn(m, `starts at Top flower Shot or Loading shot 1 (the robot is at ${LOC_LABEL[f] || 'another place'})`);
-          blocks = [shootB(m, 'shoot1'), G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, 1000)];
+          // the first shot empties the robot before it collects; skipped when it has just shot (e.g. shoot at Top flower
+          // Shot, flower down on the way), on every way the branches can have gone
+          blocks = (ws.length && ws.every(w => w.shot) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, 1000));
         }
         blocks.push(G(m, 'out', 'topFlowerShot', { h: 90, mx: 50 }), shootB(m, 'shoot', 1500), flowerB(m, 'flower', 'up'));
         moveTo(ws, 'topFlowerShot'); for (const w of ws) { w.flower = 'up'; w.used.push('topFlower'); }
@@ -337,8 +352,8 @@ function build(plan, points) {
       }
       case 'park': {
         const at = PARK_AT[m.at || 'left'] || 'parkLeft', f = from();
-        const r = (PARK[at] || {})[f] || route(m, {}, at, f);
-        const blocks = [G(m, 'goto', at, { h: r.h, via: r.via, mx: 40 })];
+        const r = route(m, PARK, at, f);
+        const blocks = [G(m, 'goto', at, { h: r.h, via: r.via, mx: r.mx ?? 40, key: r.key })];
         moveTo(ws, at); for (const w of ws) w.parked = at;
         return { blocks, worlds: ws };
       }
@@ -366,7 +381,7 @@ function build(plan, points) {
   if (parks.size > 1) err(null, `runs end at different park points (${[...parks].map(p => p ? LOC_LABEL[p] : 'no park').join(', ')}): use one park point in every branch (rule K1)`);
 
   finish(blocks, { x: startPose.x, y: startPose.y });
-  return { startPose, blocks, errors, warnings, after, before, listEnd };
+  return { startPose, blocks, errors, warnings, after, before, listEnd, routed };
 
   // ---- timeouts (rules T1 / T2), as build.py
   function finish(bs, pose) {
@@ -406,20 +421,26 @@ function nextMoves(ws, points) {
   if (at === 'loadingStart') add('shoot at Loading shot 1 (waits for the partner)', { move: 'shootAt', at: 'loadingShot1', waitMs: 6000 });
   add('shoot here', { move: 'shoot' });
   if (at && at !== 'tiltCheck' && garden) add('shoot at Tilt check' + (down ? ', flower up' : ''), { move: 'shootAt', at: 'tiltCheck', flowerUp: down ? 'yes' : 'no' });
-  if (at && ROUTES.topFlowerShot[at]) add('shoot at Top flower Shot', { move: 'shootAt', at: 'topFlowerShot' });
-  if (at && (at === 'gardenClose' || at === 'tiltCheck') && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
-  if (at && LEFT_STAGE_VIA[at] && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
+  if (at && hasRoute(ROUTES, 'topFlowerShot', at)) {
+    add('shoot at Top flower Shot', { move: 'shootAt', at: 'topFlowerShot' });
+    if (!used('topFlower')) add('shoot at Top flower Shot, flower down on the way', { move: 'shootAt', at: 'topFlowerShot', flowerDown: 'onTheWay' });
+  }
+  for (const to of ['gardenClose', 'betterShot', 'loadingShot1'])   // other shooting spots that have a saved route from here
+    if (at && at !== to && hasRoute(ROUTES, to, at) && !out.some(o => o.move.move === 'shootAt' && o.move.at === to))
+      add('shoot at ' + LOC_LABEL[to] + (to === 'loadingShot1' ? ' (waits for the partner)' : ''), Object.assign({ move: 'shootAt', at: to }, to === 'loadingShot1' ? { waitMs: 6000 } : {}));
+  if (at && hasRoute(ROUTES, 'gardenCorner', at) && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
+  if (at && hasRoute(ROUTES, 'leftStage', at) && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
   if (at === 'tiltCheck') for (const s of ['gardenCorner', 'leftFlower']) if (!used(s)) add('retry with ' + LOC_LABEL[s] + ' pollen', { move: 'retry', source: s });
   add('tip check here', { move: 'tipCheck', at: 'here', up: [], tipped: [] });
   add('tip check after the shot', { move: 'tipCheck', at: 'afterShot', up: [], tipped: [] });
-  if (at && at !== 'tiltCheck' && ROUTES.tiltCheck[at]) add('tip check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });
-  if (at && ROUTES.flowerLane[at]) add('tip check at Flower lane', { move: 'tipCheck', at: 'flowerLane', up: [], tipped: [] });
-  if (at && ROUTES.parkRight[at]) add('tip check at Park right', { move: 'tipCheck', at: 'parkRight', up: [], tipped: [] });
+  if (at && at !== 'tiltCheck' && hasRoute(ROUTES, 'tiltCheck', at)) add('tip check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });
+  if (at && hasRoute(ROUTES, 'flowerLane', at)) add('tip check at Flower lane', { move: 'tipCheck', at: 'flowerLane', up: [], tipped: [] });
+  if (at && hasRoute(ROUTES, 'parkRight', at)) add('tip check at Park right', { move: 'tipCheck', at: 'parkRight', up: [], tipped: [] });
   if (at === 'leftFlower' || at === 'gardenCorner' || at === 'tiltCheck') add('cross to the loading end', { move: 'cross', to: 'loading' });
   if (at === 'leftFlower') add('to Flower lane, shoot', { move: 'cross', to: 'loadingShot' });
   if (at === 'topFlowerShot') add('cross to the garden end', { move: 'cross', to: 'garden' });
   if ((at === 'topFlowerShot' || at === 'loadingShot1') && down && !used('topFlower')) add('top flower cycle', { move: 'topFlowerCycle' });
-  for (const [k, loc] of [['left', 'parkLeft'], ['right', 'parkRight']]) if (at && PARK[loc][at]) add('park at ' + LOC_LABEL[loc], { move: 'park', at: k });
+  for (const [k, loc] of [['left', 'parkLeft'], ['right', 'parkRight']]) if (at && hasRoute(PARK, loc, at)) add('park at ' + LOC_LABEL[loc], { move: 'park', at: k });
   const flags = new Set(); for (const w of ws) for (const f of Object.keys(w.flags)) flags.add(f);
   for (const f of flags) add(`if flag “${f}”`, { move: 'ifFlag', flag: f, set: [], notSet: [] });
   add('wait', { move: 'wait', ms: 1000 });
@@ -479,6 +500,6 @@ function giveIds(moves) {   // every move gets an id (m1, m2 ...); returns moves
   return moves;
 }
 
-const PB = { KINDS, LIST_LABEL, OPT_LABEL, LOC, LOC_LABEL, build, nextMoves, capture, describe, flatten, findMove, nextMoveId, giveIds };
+const PB = { setRoutes, routesFileText, routes: () => ({ routes: ROUTES, park: PARK }), KINDS, LIST_LABEL, OPT_LABEL, LOC, LOC_LABEL, build, nextMoves, capture, describe, flatten, findMove, nextMoveId, giveIds };
 if (typeof module !== 'undefined' && module.exports) module.exports = PB; else root.PLAYBOOK = PB;
 })(typeof window !== 'undefined' ? window : this);

@@ -117,6 +117,10 @@ The flower is UP from init.
   because the next move is the Top flower.
 - `tiltCheck`, `topFlowerShot`: `flowerUp = yes` adds `flower up` before the shot (when the flower is down and isn't
   needed next).
+- `topFlowerShot` with `flowerDown = onTheWay` (2026-12-07): `parallel(goto, flower down)`, or with `flowerDelayMs`
+  `parallel(goto, sequence(wait flowerDelayMs, flower down))`, then `shoot`; the flower is then down, so a
+  `topFlowerCycle` can follow (e.g. a Mary plan arriving from Park right). The tool sticks out ~6 in while it is down,
+  so use the delay to keep it up until the robot is clear (the `cross` move bumps then lowers it after 1.6-1.8 s).
 - A shot at the garden end is a first-tip shot (H1).
 
 ### Raw blocks
@@ -207,9 +211,11 @@ Built-in flower rules (F1–F4):
   too short (rule T2).
 
 ### `topFlowerCycle(from)`: Top flower pollen, starting at Top flower Shot or Loading shot 1 with the flower down
-- `from = topFlowerShot` (shoot what's on board first, then go in):
+- `from = topFlowerShot` (shoot what's on board first, then go in; the first `shoot` is left out when the robot has
+  just shot, i.e. the move before it ended with a shot on every branch, such as `shootAt topFlowerShot` with the
+  flower down on the way; since 2026-12-07):
   ```
-  shoot
+  shoot                                                 ← left out straight after a shot
   goto [Top flower](48,129,h90) max40                   ← straight and square, 9 in (F2)
   collect 1000/1000
   goto [Top flower Shot](48,120,h90) max50              ← back out and stop (F4)
@@ -322,10 +328,20 @@ both).
 3. Tweak numbers on the **Blocks** tab or by dragging on the map. Each changed number is kept as that move's **tuned
    value** (shown under Selected move, with Reset) and survives rebuilding. Adding, removing or moving blocks by hand
    marks the plan "changed by hand"; the next move edit asks before rebuilding.
-4. Check the time and warnings, run `python tools/playbook/check.py tools/plans/<name>.json`, Save, commit, push with
+4. **Standard routes** (`tools/planner/routes.js`, `window.PLAN_ROUTES`: `routes[to][from]` for shoot at / tip check
+   gotos, `park[at][from]` for park; heading, via points, speed cap). Where a move has none, its goto is driven
+   straight (a warning). Tune that goto, then **Save as standard route** (on the goto under Selected block, or under
+   Selected move): it writes `routes.js` (project folder, else a download to move over it; commit it), the move drops
+   its tuned path, and from then on every plan that goes that way gets it (the Add buttons also offer a shoot at any
+   spot with a route from here). A tuned goto that already has a route offers **Update standard route** instead; plans
+   that already used the old route keep their path as a tuned value when next opened, until Reset tuned values.
+   Also routed: the Garden corner approach (`routes.gardenCorner`) and leg 1 of the Left flower approach, to its
+   staging point (`routes.leftStage`); leg 2, the straight square run in to the flower (F2), stays fixed. Not routed
+   (fixed in `moves.js`): cross (its flower-bump wait is timed to the path) and the top flower cycle.
+5. Check the time and warnings, run `python tools/playbook/check.py tools/plans/<name>.json`, Save, commit, push with
    `python tools/plan_push.py push`.
-5. A new kind of move, or a new standard route, goes into `moves.js` (`ROUTES`, `PARK`, the move's case in `build()`),
-   then `node tools/planner/moves_test.js` must still rebuild the 8 plans block for block.
+6. A new kind of move goes into `moves.js` (the move's case in `build()`), then `node tools/planner/moves_test.js` must
+   still rebuild the 8 plans block for block.
 
 The recipes in `recipes/` and `build.py` made the first 8 plans. `build.py` now skips any plan that has moves (unless
 `--force`), and the recipes are kept as the record of why each plan is as it is.
