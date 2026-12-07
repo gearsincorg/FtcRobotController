@@ -1,11 +1,17 @@
 window.PLAN_POINTS = {
-  "nextId": 23,
+  "nextId": 26,
   "points": [
     {
       "id": "p22",
       "name": "Alliance Wall",
       "x": 10,
       "y": 89
+    },
+    {
+      "id": "p23",
+      "name": "Corner",
+      "x": 11,
+      "y": 136.5
     },
     {
       "id": "p7",
@@ -74,6 +80,12 @@ window.PLAN_POINTS = {
       "y": 134.1
     },
     {
+      "id": "p24",
+      "name": "New Point 1",
+      "x": 34,
+      "y": 38.5
+    },
+    {
       "id": "p9",
       "name": "Park left",
       "x": 15,
@@ -120,6 +132,12 @@ window.PLAN_POINTS = {
       "name": "Under loading",
       "x": 60,
       "y": 108
+    },
+    {
+      "id": "p25",
+      "name": "better shot",
+      "x": 22,
+      "y": 16.5
     }
   ]
 };

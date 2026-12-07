@@ -142,7 +142,7 @@
                   "label": "",
                   "x": 32,
                   "y": 110,
-                  "maxSpeed": 60,
+                  "maxSpeed": 55,
                   "timeoutMs": 1000,
                   "pointId": "p7",
                   "point": "Flower lane",
@@ -271,7 +271,7 @@
           "blocks": [
             {
               "type": "wait",
-              "ms": 500
+              "ms": 1000
             },
             {
               "type": "goto",

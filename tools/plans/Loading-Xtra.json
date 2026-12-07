@@ -248,16 +248,22 @@
         {
           "type": "goto",
           "label": "",
-          "x": 15,
-          "y": 110,
+          "x": 13,
+          "y": 96.5,
           "headingDeg": -180,
           "maxSpeed": 50,
-          "via": [],
-          "pointId": "p21",
-          "point": "Park Mid",
+          "via": [
+            {
+              "x": 26.5,
+              "y": 94
+            }
+          ],
+          "pointId": "p13",
+          "point": "Park right",
           "timeoutMs": 2000
         }
       ]
     }
-  ]
+  ],
+  "locked": true
 }
