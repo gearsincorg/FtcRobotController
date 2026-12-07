@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>G-FORCE Path AI</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,5 55.5,18.5 55.5,45.5 32,59 8.5,45.5 8.5,18.5' fill='%23f7c600' stroke='%232e9e4f' stroke-width='6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Stinger</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CclipPath id='b'%3E%3Cellipse cx='32' cy='39' rx='18' ry='12.5'/%3E%3C/clipPath%3E%3C/defs%3E%3Cellipse cx='28' cy='19' rx='9' ry='13' transform='rotate(-25 28 19)' fill='%23dbeafe' stroke='%231d2129' stroke-width='2.5'/%3E%3Cellipse cx='40' cy='20' rx='7' ry='11' transform='rotate(20 40 20)' fill='%23dbeafe' stroke='%231d2129' stroke-width='2.5'/%3E%3Cpolygon points='48,34.5 63,39 48,43.5' fill='%231d2129'/%3E%3Cellipse cx='32' cy='39' rx='18' ry='12.5' fill='%23f7c600'/%3E%3Cg clip-path='url(%23b)' fill='%231d2129'%3E%3Crect x='28' y='20' width='5' height='40'/%3E%3Crect x='38' y='20' width='5' height='40'/%3E%3C/g%3E%3Cellipse cx='32' cy='39' rx='18' ry='12.5' fill='none' stroke='%231d2129' stroke-width='3'/%3E%3Ccircle cx='11' cy='37' r='8.5' fill='%231d2129'/%3E%3Ccircle cx='8.5' cy='34.5' r='2.2' fill='%23fff'/%3E%3Cpath d='M9 29 Q6 20 1 18 M13 29 Q13 20 9 15' fill='none' stroke='%231d2129' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2129; --muted: #667085; --line: #d5d9e0;
@@ -22,6 +22,8 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  header .brand { display: inline-flex; margin-right: 8px; align-items: center; gap: 6px; font-weight: 700; font-size: 16px; letter-spacing: .02em; color: var(--accent); }
+  header .brand .bee { width: 28px; height: 28px; flex: none; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   main { display: grid; grid-template-columns: var(--leftW, 400px) 10px minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
   #splitter { align-self: stretch; cursor: col-resize; border-radius: 4px; background: var(--line); opacity: .5; min-height: 120px; touch-action: none; }
@@ -85,6 +87,7 @@
 <body>
 <header>
   <span class="row">
+    <span class="brand" title="Stinger: the BIOBUZZ auto planner (RED side, Pedro inches, heading 0° = +x, CCW)"><svg class='bee' aria-hidden='true' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><clipPath id='beeClip'><ellipse cx='32' cy='39' rx='18' ry='12.5'/></clipPath></defs><ellipse cx='28' cy='19' rx='9' ry='13' transform='rotate(-25 28 19)' fill='#dbeafe' stroke='#1d2129' stroke-width='2.5'/><ellipse cx='40' cy='20' rx='7' ry='11' transform='rotate(20 40 20)' fill='#dbeafe' stroke='#1d2129' stroke-width='2.5'/><polygon points='48,34.5 63,39 48,43.5' fill='#1d2129'/><ellipse cx='32' cy='39' rx='18' ry='12.5' fill='#f7c600'/><g clip-path='url(#beeClip)' fill='#1d2129'><rect x='28' y='20' width='5' height='40'/><rect x='38' y='20' width='5' height='40'/></g><ellipse cx='32' cy='39' rx='18' ry='12.5' fill='none' stroke='#1d2129' stroke-width='3'/><circle cx='11' cy='37' r='8.5' fill='#1d2129'/><circle cx='8.5' cy='34.5' r='2.2' fill='#fff'/><path d='M9 29 Q6 20 1 18 M13 29 Q13 20 9 15' fill='none' stroke='#1d2129' stroke-width='2.2' stroke-linecap='round'/></svg>Stinger</span>
     <button id="btnProject" title="Pick the FtcRobotController folder once: plans save to tools/plans, points and settings to tools/planner">Set project folder</button>
     <select id="planList" hidden title="Plans in tools/plans"></select>
     <button id="btnDelete" hidden disabled title="Delete this plan's file from tools/plans">Delete…</button>
