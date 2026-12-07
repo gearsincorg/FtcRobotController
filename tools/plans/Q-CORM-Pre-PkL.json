@@ -1,0 +1,169 @@
+{
+  "name": "Q-CORM-Pre-PkL",
+  "version": 1,
+  "note": "Playbook recipe Q-CORM-Pre-PkL (built by tools/playbook/build.py)",
+  "startPose": {
+    "point": "Corner",
+    "pointId": "p23",
+    "x": 11,
+    "y": 136.5,
+    "headingDeg": 180
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Flower lane",
+      "pointId": "p7",
+      "x": 32,
+      "y": 103,
+      "headingDeg": -180,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 1500
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 15,
+          "y": 120,
+          "headingDeg": 180,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 30,
+              "y": 121
+            }
+          ],
+          "timeoutMs": 1200
+        }
+      ],
+      "ifTipped": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Tilt check",
+          "pointId": "p3",
+          "x": 24,
+          "y": 24,
+          "headingDeg": -90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 37,
+              "y": 90.5
+            },
+            {
+              "x": 39,
+              "y": 30
+            }
+          ],
+          "timeoutMs": 2600
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false
+        },
+        {
+          "type": "wait",
+          "ms": 750
+        },
+        {
+          "type": "checkHive",
+          "remember": "",
+          "ifUp": [
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Garden corner",
+              "pointId": "p4",
+              "x": 6.5,
+              "y": 9.5,
+              "headingDeg": -90,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 8.5,
+                  "y": 15
+                }
+              ],
+              "timeoutMs": 1250
+            },
+            {
+              "type": "collect",
+              "timeoutMs": 2000,
+              "jiggleMs": 0
+            },
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Tilt check",
+              "pointId": "p3",
+              "x": 24,
+              "y": 24,
+              "headingDeg": 100,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 19.5,
+                  "y": 14
+                }
+              ],
+              "timeoutMs": 1500
+            },
+            {
+              "type": "shoot",
+              "minShootTimeMs": 0,
+              "transferOnly": false
+            },
+            {
+              "type": "wait",
+              "ms": 750
+            },
+            {
+              "type": "checkHive",
+              "remember": "",
+              "ifUp": [],
+              "ifTipped": []
+            }
+          ],
+          "ifTipped": []
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 15,
+          "y": 120,
+          "headingDeg": -175,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 41.5,
+              "y": 48
+            },
+            {
+              "x": 39.5,
+              "y": 126.5
+            }
+          ],
+          "timeoutMs": 3400
+        }
+      ]
+    }
+  ]
+}

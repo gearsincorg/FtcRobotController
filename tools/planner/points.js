@@ -8,6 +8,12 @@ window.PLAN_POINTS = {
       "y": 89
     },
     {
+      "id": "p25",
+      "name": "better shot",
+      "x": 22,
+      "y": 16.5
+    },
+    {
       "id": "p23",
       "name": "Corner",
       "x": 11,
@@ -17,7 +23,7 @@ window.PLAN_POINTS = {
       "id": "p7",
       "name": "Flower lane",
       "x": 32,
-      "y": 110
+      "y": 103
     },
     {
       "id": "p17",
@@ -132,12 +138,6 @@ window.PLAN_POINTS = {
       "name": "Under loading",
       "x": 60,
       "y": 108
-    },
-    {
-      "id": "p25",
-      "name": "better shot",
-      "x": 22,
-      "y": 16.5
     }
   ]
 };

@@ -337,7 +337,7 @@
           ],
           "pointId": "p18",
           "point": "Garden lane",
-          "timeoutMs": 3000
+          "timeoutMs": 3500
         },
         {
           "type": "flower",

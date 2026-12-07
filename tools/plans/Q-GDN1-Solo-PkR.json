@@ -1,0 +1,691 @@
+{
+  "name": "Q-GDN1-Solo-PkR",
+  "version": 1,
+  "note": "Playbook recipe Q-GDN1-Solo-PkR (built by tools/playbook/build.py)",
+  "startPose": {
+    "point": "Garden start 1",
+    "pointId": "p1",
+    "x": 31,
+    "y": 10,
+    "headingDeg": -90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Garden close",
+      "pointId": "p17",
+      "x": 12.5,
+      "y": 14,
+      "headingDeg": 270,
+      "maxSpeed": 40,
+      "via": [
+        {
+          "x": 23.5,
+          "y": 14
+        },
+        {
+          "x": 19,
+          "y": 13.5
+        }
+      ],
+      "timeoutMs": 1300
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 0,
+      "transferOnly": false
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Garden corner",
+      "pointId": "p4",
+      "x": 6.5,
+      "y": 9.5,
+      "headingDeg": -90,
+      "maxSpeed": 40,
+      "via": [],
+      "timeoutMs": 700
+    },
+    {
+      "type": "collect",
+      "timeoutMs": 1500,
+      "jiggleMs": 0
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Tilt check",
+      "pointId": "p3",
+      "x": 24,
+      "y": 24,
+      "headingDeg": 100,
+      "maxSpeed": 40,
+      "via": [
+        {
+          "x": 19,
+          "y": 13.5
+        }
+      ],
+      "timeoutMs": 1500
+    },
+    {
+      "type": "checkHive",
+      "remember": "Flower Full",
+      "ifUp": [
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false
+        },
+        {
+          "type": "wait",
+          "ms": 750
+        },
+        {
+          "type": "checkHive",
+          "remember": "",
+          "ifUp": [
+            {
+              "type": "flower",
+              "position": "down"
+            },
+            {
+              "type": "path",
+              "blocks": [
+                {
+                  "type": "goto",
+                  "label": "",
+                  "x": 23,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 40,
+                  "via": [
+                    {
+                      "x": 24,
+                      "y": 48
+                    }
+                  ],
+                  "timeoutMs": 1050
+                },
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Left flower",
+                  "pointId": "p6",
+                  "x": 15.5,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 30,
+                  "via": [],
+                  "timeoutMs": 550
+                }
+              ]
+            },
+            {
+              "type": "collect",
+              "timeoutMs": 1000,
+              "jiggleMs": 1000
+            },
+            {
+              "type": "prune",
+              "power": 0.4,
+              "ms": 250
+            },
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Tilt check",
+              "pointId": "p3",
+              "x": 24,
+              "y": 24,
+              "headingDeg": -90,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 18.5,
+                  "y": 40.5
+                }
+              ],
+              "timeoutMs": 1600
+            },
+            {
+              "type": "shoot",
+              "minShootTimeMs": 0,
+              "transferOnly": false
+            },
+            {
+              "type": "wait",
+              "ms": 750
+            },
+            {
+              "type": "checkHive",
+              "remember": "",
+              "ifUp": [],
+              "ifTipped": []
+            },
+            {
+              "type": "parallel",
+              "blocks": [
+                {
+                  "type": "path",
+                  "blocks": [
+                    {
+                      "type": "goto",
+                      "label": "",
+                      "point": "Flower lane",
+                      "pointId": "p7",
+                      "x": 32,
+                      "y": 103,
+                      "headingDeg": 90,
+                      "maxSpeed": 55,
+                      "via": [
+                        {
+                          "x": 34,
+                          "y": 45
+                        }
+                      ],
+                      "timeoutMs": 3000
+                    },
+                    {
+                      "type": "goto",
+                      "label": "",
+                      "point": "Top flower Shot",
+                      "pointId": "p19",
+                      "x": 48,
+                      "y": 120,
+                      "headingDeg": 90,
+                      "maxSpeed": 40,
+                      "via": [
+                        {
+                          "x": 35.5,
+                          "y": 123.5
+                        },
+                        {
+                          "x": 49.5,
+                          "y": 110.5
+                        }
+                      ],
+                      "timeoutMs": 1600
+                    }
+                  ]
+                },
+                {
+                  "type": "sequence",
+                  "blocks": [
+                    {
+                      "type": "flower",
+                      "position": "bump"
+                    },
+                    {
+                      "type": "wait",
+                      "ms": 1800
+                    },
+                    {
+                      "type": "flower",
+                      "position": "down"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "ifTipped": [
+            {
+              "type": "flower",
+              "position": "down"
+            },
+            {
+              "type": "path",
+              "blocks": [
+                {
+                  "type": "goto",
+                  "label": "",
+                  "x": 23,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 40,
+                  "via": [
+                    {
+                      "x": 24,
+                      "y": 48
+                    }
+                  ],
+                  "timeoutMs": 1050
+                },
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Left flower",
+                  "pointId": "p6",
+                  "x": 15.5,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 30,
+                  "via": [],
+                  "timeoutMs": 550
+                }
+              ]
+            },
+            {
+              "type": "collect",
+              "timeoutMs": 1000,
+              "jiggleMs": 1000
+            },
+            {
+              "type": "prune",
+              "power": 0.4,
+              "ms": 250
+            },
+            {
+              "type": "parallel",
+              "blocks": [
+                {
+                  "type": "path",
+                  "blocks": [
+                    {
+                      "type": "goto",
+                      "label": "",
+                      "point": "Garden lane",
+                      "pointId": "p18",
+                      "x": 32,
+                      "y": 56,
+                      "headingDeg": 90,
+                      "maxSpeed": 30,
+                      "via": [
+                        {
+                          "x": 28,
+                          "y": 48.5
+                        },
+                        {
+                          "x": 31.0172,
+                          "y": 52
+                        }
+                      ],
+                      "timeoutMs": 1600
+                    },
+                    {
+                      "type": "goto",
+                      "label": "",
+                      "point": "Flower lane",
+                      "pointId": "p7",
+                      "x": 32,
+                      "y": 103,
+                      "headingDeg": 90,
+                      "maxSpeed": 55,
+                      "via": [],
+                      "timeoutMs": 1900
+                    },
+                    {
+                      "type": "goto",
+                      "label": "",
+                      "point": "Top flower Shot",
+                      "pointId": "p19",
+                      "x": 48,
+                      "y": 120,
+                      "headingDeg": 90,
+                      "maxSpeed": 40,
+                      "via": [
+                        {
+                          "x": 35.5,
+                          "y": 122.5
+                        },
+                        {
+                          "x": 49.5,
+                          "y": 111.5
+                        }
+                      ],
+                      "timeoutMs": 1600
+                    }
+                  ]
+                },
+                {
+                  "type": "sequence",
+                  "blocks": [
+                    {
+                      "type": "flower",
+                      "position": "bump"
+                    },
+                    {
+                      "type": "wait",
+                      "ms": 1600
+                    },
+                    {
+                      "type": "flower",
+                      "position": "down"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "ifTipped": [
+        {
+          "type": "parallel",
+          "blocks": [
+            {
+              "type": "path",
+              "blocks": [
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Flower lane",
+                  "pointId": "p7",
+                  "x": 32,
+                  "y": 103,
+                  "headingDeg": 90,
+                  "maxSpeed": 55,
+                  "via": [
+                    {
+                      "x": 34,
+                      "y": 45
+                    }
+                  ],
+                  "timeoutMs": 3000
+                },
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Top flower Shot",
+                  "pointId": "p19",
+                  "x": 48,
+                  "y": 120,
+                  "headingDeg": 90,
+                  "maxSpeed": 40,
+                  "via": [
+                    {
+                      "x": 35.5,
+                      "y": 123.5
+                    },
+                    {
+                      "x": 49.5,
+                      "y": 110.5
+                    }
+                  ],
+                  "timeoutMs": 1600
+                }
+              ]
+            },
+            {
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "flower",
+                  "position": "bump"
+                },
+                {
+                  "type": "wait",
+                  "ms": 1800
+                },
+                {
+                  "type": "flower",
+                  "position": "down"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 0,
+      "transferOnly": false
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Top flower",
+      "pointId": "p8",
+      "x": 48,
+      "y": 129,
+      "headingDeg": 90,
+      "maxSpeed": 40,
+      "via": [],
+      "timeoutMs": 750
+    },
+    {
+      "type": "collect",
+      "timeoutMs": 1000,
+      "jiggleMs": 1000
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Top flower Shot",
+      "pointId": "p19",
+      "x": 48,
+      "y": 120,
+      "headingDeg": 90,
+      "maxSpeed": 50,
+      "via": [],
+      "timeoutMs": 900
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 1500,
+      "transferOnly": false
+    },
+    {
+      "type": "flower",
+      "position": "up"
+    },
+    {
+      "type": "ifFlag",
+      "flag": "Flower Full",
+      "ifSet": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Garden lane",
+          "pointId": "p18",
+          "x": 32,
+          "y": 56,
+          "headingDeg": -180,
+          "maxSpeed": 50,
+          "via": [
+            {
+              "x": 33.5,
+              "y": 118
+            },
+            {
+              "x": 32.5,
+              "y": 101
+            }
+          ],
+          "timeoutMs": 2900
+        },
+        {
+          "type": "flower",
+          "position": "down"
+        },
+        {
+          "type": "path",
+          "blocks": [
+            {
+              "type": "goto",
+              "label": "",
+              "x": 23,
+              "y": 48,
+              "headingDeg": 180,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 30,
+                  "y": 48
+                }
+              ],
+              "timeoutMs": 650
+            },
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Left flower",
+              "pointId": "p6",
+              "x": 15.5,
+              "y": 48,
+              "headingDeg": 180,
+              "maxSpeed": 30,
+              "via": [],
+              "timeoutMs": 550
+            }
+          ]
+        },
+        {
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 1000
+        },
+        {
+          "type": "prune",
+          "power": 0.4,
+          "ms": 250
+        },
+        {
+          "type": "checkHive",
+          "remember": "",
+          "ifUp": [
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Tilt check",
+              "pointId": "p3",
+              "x": 24,
+              "y": 24,
+              "headingDeg": -90,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 18.5,
+                  "y": 40.5
+                }
+              ],
+              "timeoutMs": 1600
+            },
+            {
+              "type": "flower",
+              "position": "up"
+            },
+            {
+              "type": "shoot",
+              "minShootTimeMs": 0,
+              "transferOnly": false
+            },
+            {
+              "type": "wait",
+              "ms": 750
+            },
+            {
+              "type": "checkHive",
+              "remember": "",
+              "ifUp": [],
+              "ifTipped": []
+            },
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Park right",
+              "pointId": "p13",
+              "x": 13,
+              "y": 96.5,
+              "headingDeg": 90,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 30,
+                  "y": 60
+                },
+                {
+                  "x": 24,
+                  "y": 92
+                }
+              ],
+              "timeoutMs": 3900
+            }
+          ],
+          "ifTipped": [
+            {
+              "type": "parallel",
+              "blocks": [
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Flower lane",
+                  "pointId": "p7",
+                  "x": 32,
+                  "y": 103,
+                  "headingDeg": 90,
+                  "maxSpeed": 55,
+                  "via": [],
+                  "timeoutMs": 2100
+                },
+                {
+                  "type": "sequence",
+                  "blocks": [
+                    {
+                      "type": "wait",
+                      "ms": 500
+                    },
+                    {
+                      "type": "flower",
+                      "position": "up"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "shoot",
+              "minShootTimeMs": 0,
+              "transferOnly": false
+            },
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Park right",
+              "pointId": "p13",
+              "x": 13,
+              "y": 96.5,
+              "headingDeg": 90,
+              "maxSpeed": 40,
+              "via": [
+                {
+                  "x": 27.5,
+                  "y": 95
+                }
+              ],
+              "timeoutMs": 1400
+            }
+          ]
+        }
+      ],
+      "ifNotSet": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park right",
+          "pointId": "p13",
+          "x": 13,
+          "y": 96.5,
+          "headingDeg": 180,
+          "maxSpeed": 40,
+          "via": [
+            {
+              "x": 49,
+              "y": 118.5
+            },
+            {
+              "x": 32.5,
+              "y": 99.5
+            }
+          ],
+          "timeoutMs": 2200
+        }
+      ]
+    }
+  ]
+}

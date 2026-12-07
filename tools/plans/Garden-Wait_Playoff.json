@@ -20,7 +20,8 @@
       "y": 24,
       "headingDeg": -90,
       "maxSpeed": 55,
-      "timeoutMs": 3000
+      "timeoutMs": 3000,
+      "via": []
     },
     {
       "type": "wait",
@@ -55,30 +56,52 @@
           "type": "collect",
           "timeoutMs": 2000,
           "jiggleMs": 0
-        }
-      ],
-      "ifTipped": []
-    },
-    {
-      "type": "goto",
-      "label": "goto",
-      "x": 48,
-      "y": 120,
-      "headingDeg": 90,
-      "maxSpeed": 0,
-      "via": [
-        {
-          "x": 56,
-          "y": 43
         },
         {
-          "x": 15.5,
-          "y": 113
+          "type": "goto",
+          "label": "goto",
+          "x": 48,
+          "y": 120,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 55.5,
+              "y": 42
+            },
+            {
+              "x": 16,
+              "y": 114.5
+            }
+          ],
+          "pointId": "p19",
+          "point": "Top flower Shot",
+          "timeoutMs": 1500
         }
       ],
-      "pointId": "p19",
-      "point": "Top flower Shot",
-      "timeoutMs": 1500
+      "ifTipped": [
+        {
+          "type": "goto",
+          "label": "goto",
+          "x": 48,
+          "y": 120,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 46,
+              "y": 55.5
+            },
+            {
+              "x": 18.5,
+              "y": 109.5
+            }
+          ],
+          "pointId": "p19",
+          "point": "Top flower Shot",
+          "timeoutMs": 1500
+        }
+      ]
     },
     {
       "type": "flower",

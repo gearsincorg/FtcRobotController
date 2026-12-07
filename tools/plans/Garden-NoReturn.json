@@ -124,7 +124,7 @@
               "type": "goto",
               "label": "",
               "x": 32,
-              "y": 110,
+              "y": 103,
               "maxSpeed": 60,
               "timeoutMs": 2200,
               "pointId": "p7",
@@ -138,12 +138,12 @@
               "y": 120,
               "via": [
                 {
-                  "x": 35.5,
-                  "y": 122.5
+                  "x": 33.5,
+                  "y": 117
                 },
                 {
                   "x": 49.5,
-                  "y": 111.5
+                  "y": 111
                 }
               ],
               "maxSpeed": 40,
@@ -238,6 +238,5 @@
       "point": "Park left",
       "timeoutMs": 2000
     }
-  ],
-  "locked": true
+  ]
 }

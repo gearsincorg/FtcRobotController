@@ -1,0 +1,104 @@
+{
+  "name": "Q-LOD2-Half-PkL",
+  "version": 1,
+  "note": "Playbook recipe Q-LOD2-Half-PkL (built by tools/playbook/build.py)",
+  "startPose": {
+    "point": "Loading start 1",
+    "pointId": "p10",
+    "x": 58,
+    "y": 134.1,
+    "headingDeg": 90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Loading shot 1",
+      "pointId": "p11",
+      "x": 58,
+      "y": 120,
+      "headingDeg": 90,
+      "maxSpeed": 55,
+      "via": [],
+      "timeoutMs": 1000
+    },
+    {
+      "type": "flower",
+      "position": "down"
+    },
+    {
+      "type": "waitHiveUp",
+      "timeoutMs": 6000
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 0,
+      "transferOnly": false
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Top flower",
+      "pointId": "p8",
+      "x": 48,
+      "y": 129,
+      "headingDeg": 90,
+      "maxSpeed": 40,
+      "via": [
+        {
+          "x": 48,
+          "y": 119.5
+        }
+      ],
+      "timeoutMs": 1000
+    },
+    {
+      "type": "collect",
+      "timeoutMs": 2000,
+      "jiggleMs": 1000
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Top flower Shot",
+      "pointId": "p19",
+      "x": 48,
+      "y": 120,
+      "headingDeg": 90,
+      "maxSpeed": 50,
+      "via": [],
+      "timeoutMs": 900
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 1500,
+      "transferOnly": false
+    },
+    {
+      "type": "flower",
+      "position": "up"
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Park left",
+      "pointId": "p9",
+      "x": 15,
+      "y": 120,
+      "headingDeg": -180,
+      "maxSpeed": 50,
+      "via": [
+        {
+          "x": 32.5,
+          "y": 124
+        },
+        {
+          "x": 31.5,
+          "y": 119.5
+        }
+      ],
+      "timeoutMs": 1600
+    }
+  ]
+}
