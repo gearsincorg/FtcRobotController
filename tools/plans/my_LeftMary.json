@@ -1,0 +1,99 @@
+{
+  "name": "my_LeftMary",
+  "version": 1,
+  "startPose": {
+    "x": 11,
+    "y": 136.5,
+    "headingDeg": 180,
+    "pointId": "p23",
+    "point": "Corner"
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "x": 32,
+      "y": 110,
+      "headingDeg": -180,
+      "maxSpeed": 0,
+      "via": [],
+      "pointId": "p7",
+      "point": "Flower lane",
+      "timeoutMs": 1000
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false
+        },
+        {
+          "type": "goto",
+          "x": 15,
+          "y": 120,
+          "headingDeg": 180,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 30,
+              "y": 121
+            }
+          ],
+          "pointId": "p9",
+          "point": "Park left",
+          "timeoutMs": 2000
+        }
+      ],
+      "ifTipped": [
+        {
+          "type": "goto",
+          "x": 24,
+          "y": 24,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 37,
+              "y": 90.5
+            },
+            {
+              "x": 39,
+              "y": 30
+            }
+          ],
+          "timeoutMs": 3000,
+          "pointId": "p3",
+          "point": "Tilt check"
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false
+        },
+        {
+          "type": "goto",
+          "x": 15,
+          "y": 120,
+          "headingDeg": -175,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 41.5,
+              "y": 48
+            },
+            {
+              "x": 39.5,
+              "y": 126.5
+            }
+          ],
+          "pointId": "p9",
+          "point": "Park left",
+          "timeoutMs": 3000
+        }
+      ]
+    }
+  ]
+}
