@@ -45,7 +45,18 @@
     .mapcol { display: flex; flex-direction: column; }
     .mapcol > * { flex: none; }
     .mapcol > #mapPane { flex: 1 0 auto; height: calc(100vh - 270px); }   /* as tall as before; the rows under it scroll with the column */
+    /* right-hand column: the tab bar stays at the top, the Check card at the bottom, and only the open tab scrolls */
+    main > #side { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 16px; }
+    #side > .tabs, #side > #checkCard { flex: none; }
+    #side > .tabpane { flex: 1 1 auto; min-height: 0; overflow: auto; }
+    #side > #checkCard { max-height: 35vh; overflow: auto; margin: 12px 0 0; }
   }
+  .tabpane[hidden] { display: none !important; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  .tabs button { border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px; padding: 6px 16px; background: transparent; color: var(--muted); font-weight: 600; }
+  .tabs button:hover { color: var(--ink); border-color: transparent; }
+  .tabs button.on { background: var(--panel); color: var(--ink); border-color: var(--line); border-bottom: 1px solid var(--panel); }
+  .tabs .count { font-weight: 400; color: var(--muted); margin-left: 4px; font-size: 12px; }
   #mapPane.panning, #mapPane.panning * { cursor: grabbing !important; }
   #zoomPct { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
   button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
@@ -133,8 +144,12 @@
     <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
   <div id="splitter" title="Drag to make the map wider or narrower (double-click: reset)"></div>
-  <section>
-    <div class="card"><h2>Check</h2><div id="checks"></div></div>
+  <section id="side">
+    <div class="tabs" id="tabBar" role="tablist">
+      <button data-tab="blocks" class="on" role="tab" title="The plan: start pose, the block list and the selected block">Blocks</button>
+      <button data-tab="field" role="tab" title="Partner keep-out zones, the robot's size and the named points">Field</button>
+    </div>
+    <div class="tabpane" id="tab-blocks" role="tabpanel">
     <div class="card"><h2>Start pose</h2>
       <div class="row lockable" id="startRow">
         <label>x <input type="number" step="0.5" id="spx"></label>
@@ -155,7 +170,10 @@
       <div class="tree" id="tree"></div>
     </div>
     <div class="card" id="propsCard"><h2>Selected block</h2><div id="props" class="lockable"><span class="hint">Select a block in the list or on the field.</span></div></div>
-    <div class="card"><h2>Partner keep-out zones</h2><div id="keeps" class="lockable"></div>
+    </div>
+    <div class="tabpane" id="tab-field" role="tabpanel" hidden>
+    <div class="card"><h2>Partner keep-out zones</h2><div id="keeps" class="lockable"></div></div>
+    <div class="card"><h2>Robot</h2>
       <div class="row"><span class="hint">Robot (used for every keep-out and obstacle check; shown on the field at the start and each goto end):</span></div>
       <div class="row">
         <label>length <input type="number" id="robotL" value="15" step="0.5" min="1"></label>
@@ -177,6 +195,8 @@
       </div>
       <div class="msg" id="ptStatus"></div>
     </div>
+    </div>
+    <div class="card" id="checkCard"><h2>Check</h2><div id="checks"></div></div>
   </section>
 </main>
 
@@ -1005,7 +1025,7 @@ function renderChecks(sim) {
 document.getElementById('checks').addEventListener('click', e => {   // a warning: select its block (map line + block list highlight)
   const row = e.target.closest && e.target.closest('[data-warn]'); if (!row) return;
   const w = lastWarns[+row.dataset.warn]; if (!w || !w.b) return;
-  selected = w.b; renderAll();
+  selected = w.b; showTab('blocks'); renderAll();
   const r = document.querySelector('#tree .blk.sel'); if (r) r.scrollIntoView({ block: 'nearest' });
 });
 document.getElementById('checks').addEventListener('click', e => {   // Restore point
@@ -1052,10 +1072,10 @@ cv.addEventListener('pointerdown', e => {
   }
   let best = null, bd = 1e9; const tol = 9 / S * 1.6;
   for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
-  if (best) { drag = best; if (best.b) selected = best.b; cv.setPointerCapture(e.pointerId); renderAll(); }
+  if (best) { drag = best; if (best.b) { selected = best.b; showTab('blocks'); } cv.setPointerCapture(e.pointerId); renderAll(); }
   else {
     const s = pathAt(p);   // clicked on a path itself: select its goto and show it in the Blocks list
-    selected = s ? s.b : null; renderAll();
+    selected = s ? s.b : null; if (s) showTab('blocks'); renderAll();
     const row = document.querySelector('#tree .blk.sel'); if (row) row.scrollIntoView({ block: 'nearest' });
   }
 });
@@ -1149,12 +1169,23 @@ function lastPos() { // where the plan's main path ends now (for the heading of 
 }
 function countType(t) { let n = 0; (function w(l) { for (const b of l) { if (b.type === t) n++; for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks); return n; }
 
+// ---------- right-hand tabs (Blocks / Field; the Check card is under both) ----------
+function showTab(t) {
+  if (!document.getElementById('tab-' + t)) t = 'blocks';
+  for (const btn of document.querySelectorAll('#tabBar button')) btn.classList.toggle('on', btn.dataset.tab === t);
+  for (const pane of document.querySelectorAll('#side > .tabpane')) pane.hidden = pane.id !== 'tab-' + t;
+  try { localStorage.setItem('plannerTab', t); } catch (e) {}
+}
+document.getElementById('tabBar').addEventListener('click', e => { const btn = e.target.closest('button[data-tab]'); if (btn) showTab(btn.dataset.tab); });
+try { showTab(localStorage.getItem('plannerTab') || 'blocks'); } catch (e) { showTab('blocks'); }
+
 // ---------- tools ----------
 function setTool(t) {
   if (plan && plan.locked && t !== 'sel') { flash('This plan is locked: unlock it to add or draw.'); t = 'sel'; }
   tool = t;
+  if (t === 'goto') showTab('blocks'); else if (t === 'point' || t === 'keep') showTab('field');   // show the list the new item goes into
   for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolPoint', 'point'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
-  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', point: 'Click the field to add a named point there (rename it in the Named points card).', keep: 'Drag a rectangle over where a partner will drive.' }[t];
+  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', point: 'Click the field to add a named point there (rename it in the Named points card, Field tab).', keep: 'Drag a rectangle over where a partner will drive.' }[t];
 }
 document.getElementById('toolSel').onclick = () => setTool('sel');
 document.getElementById('toolGoto').onclick = () => setTool('goto');
