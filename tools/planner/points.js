@@ -11,7 +11,7 @@ window.PLAN_POINTS = {
       "id": "p25",
       "name": "better shot",
       "x": 22,
-      "y": 16.5
+      "y": 17
     },
     {
       "id": "p23",

@@ -7,6 +7,7 @@ const PB = require('./moves.js');
 const TOOLS = path.join(__dirname, '..');
 const window = {}; eval(fs.readFileSync(path.join(__dirname, 'points.js'), 'utf8'));   // window.PLAN_POINTS
 const POINTS = window.PLAN_POINTS.points;
+eval(fs.readFileSync(path.join(__dirname, 'routes.js'), 'utf8')); PB.setRoutes(window.PLAN_ROUTES);   // the standard routes
 
 const V = (...xy) => { const out = []; for (let i = 0; i < xy.length; i += 2) out.push({ x: xy[i], y: xy[i + 1] }); return out; };
 const park = (at, h, via, extra) => ({ move: 'park', at, tune: { goto: Object.assign({ headingDeg: h, via }, extra || {}) } });

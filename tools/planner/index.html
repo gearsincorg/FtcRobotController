@@ -213,6 +213,7 @@
 
 <div id="saveMsg" role="status"></div>
 <script src="points.js"></script>
+<script src="routes.js"></script>
 <script src="moves.js"></script>
 <script>
 "use strict";
@@ -522,12 +523,49 @@ document.getElementById('ptFile').onchange = e => {
 const pointsFileText = () => 'window.PLAN_POINTS = ' + JSON.stringify({ nextId: NEXT_ID, points: POINTS }, null, 2) + ';\n';
 // Write the named points: into tools/planner/points.js with the project folder, else as a download.  Returns the
 // note to show when it was a download (null when written in place), so Save can show one message for everything.
+// A plan file keeps a copy of each linked pose's numbers (x, y) and point name: the robot and the editor look the
+// point up instead, but check.py reads the numbers, and a stale copy makes a plan show as unsaved when opened.  So
+// saving the points rewrites those copies in every plan file in tools/plans that is out of step, and nothing else in
+// it.  The open plan: its FILE gets the same treatment (unsaved edits stay unsaved and unwritten), and its saved
+// snapshot is refreshed the same way, so it only shows as unsaved if it really was edited.  Returns the names written.
+function refreshLinks(data) {   // copy x, y and name from the named points into every linked pose; true if anything changed
+  let changed = false;
+  (function w(n) {
+    if (Array.isArray(n)) n.forEach(w);
+    else if (n && typeof n === 'object') {
+      if ('x' in n && typeof n.pointId === 'string') {
+        const p = pointById(n.pointId);
+        if (p && (n.x !== p.x || n.y !== p.y || n.point !== p.name)) { n.x = p.x; n.y = p.y; n.point = p.name; changed = true; }
+      }
+      Object.values(n).forEach(w);
+    }
+  })(data);
+  return changed;
+}
+let lastRefreshed = [];   // the plan files the last points save updated
+async function refreshPlanCaches() {
+  if (!projectDir) return [];
+  const written = [];
+  try {
+    for await (const [n, h] of (await dirAt(PLANS_DIR)).entries()) {
+      if (h.kind !== 'file' || !n.endsWith('.json')) continue;
+      try {
+        const data = JSON.parse(await (await h.getFile()).text());
+        if (refreshLinks(data)) { await writeText(PLANS_DIR + '/' + n, JSON.stringify(data, null, 2) + '\n'); written.push(n.slice(0, -5)); }
+      } catch (e) { alert('Could not update the point positions in ' + n + ': ' + e.message); }
+    }
+  } catch (e) {}
+  if (savedSnapshot) { const snap = JSON.parse(savedSnapshot); if (refreshLinks(snap)) savedSnapshot = canon(snap); }
+  updateDirty(); refreshUsage();
+  return written.sort();
+}
 async function savePointsFile() {
   if (projectDir) {   // straight into tools/planner/points.js
     try {
       await writeText(POINTS_PATH, pointsFileText());
       FILE_POINTS.splice(0, FILE_POINTS.length, ...JSON.parse(JSON.stringify(POINTS))); FILE_NEXT = NEXT_ID; savePoints(); renderPointStatus(); updateDirty();
-      flash('Saved tools/planner/points.js (commit it to share the points)');
+      const n = await refreshPlanCaches(); lastRefreshed = n;
+      flash('Saved tools/planner/points.js' + (n.length ? ' and updated the point positions in ' + n.length + ' plan file' + (n.length > 1 ? 's' : '') + ' (' + n.join(', ') + ')' : '') + ' (commit them)');
     } catch (e) { alert('Could not save points: ' + e.message); }
     return null;
   }
@@ -1472,6 +1510,7 @@ function renderProps() {
     lab.appendChild(inp); row.appendChild(lab);
   }
   if (selected.type === 'goto') {
+    const rb = routeButton(selected); if (rb) { const r = document.createElement('div'); r.className = 'row'; r.appendChild(rb); el.appendChild(r); }
     const lab = document.createElement('label'); lab.textContent = 'via (x,y; x,y — max 2) ';
     const inp = document.createElement('input'); inp.type = 'text'; inp.style.width = '200px';
     inp.value = (selected.via || []).map(v => `${v.x},${v.y}`).join('; ');
@@ -1699,7 +1738,7 @@ document.getElementById('btnSave').onclick = async () => {
   const doPoints = pointsDirty(), doPlan = isDirty() || !doPoints, notes = [];
   if (doPlan) { const n = await savePlanFile(); if (n) notes.push(n); }
   if (doPoints) { const n = await savePointsFile(); if (n) notes.push(n); }
-  if (projectDir && doPlan && doPoints) flash('Saved the plan and the named points');
+  if (projectDir && doPlan && doPoints) flash('Saved the plan and the named points' + (lastRefreshed.length ? ', and updated the point positions in ' + lastRefreshed.join(', ') : ''));
   if (notes.length) alert(notes.join('\n\n') + '\n(Set the project folder to skip this step.)');
 };
 
@@ -1801,6 +1840,56 @@ function parentListOf(id, list) {   // the list holding move id
 }
 function blocksOfMove(id) { const out = []; (function w(l) { for (const b of l) { if (b.move === id) out.push(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks); return out; }
 
+// ---------- standard routes (tools/planner/routes.js) ----------
+// A goto that a move made from a standard route (or drove straight because there was none) can be saved as THE route
+// from that place to that place: every plan that goes that way then gets it.  Plans that already went that way keep
+// the path they had (opening them stores it as a tuned value; Reset tuned values on the move takes the new one).
+const ROUTES_PATH = 'tools/planner/routes.js';
+function routeKeyOf(b) { return b && b.type === 'goto' && b.move && pbResult && pbResult.routed ? pbResult.routed.get(b.move + '|' + b.part) : null; }
+function routeSpecOf(b, table) {   // the goto's numbers as a route entry
+  const o = { h: num(b.headingDeg, 0) };
+  if (b.via && b.via.length) o.via = b.via.map(v => [v.x, v.y]);
+  const mx = num(b.maxSpeed, 0);
+  if (table === 'park' ? mx !== 40 : mx > 0) o.mx = mx;   // park: 40 unless set; routes: 0 = no cap
+  return o;
+}
+function routeButton(b) {
+  const k = routeKeyOf(b); if (!k) return null;
+  const tables = PLAYBOOK.routes(), cur = k.found ? (k.table === 'park' ? tables.park : tables.routes)[k.to][k.from] : null;
+  const spec = routeSpecOf(b, k.table);
+  const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? (k.table === 'park' ? 40 : 0) }, k.table));
+  if (same) return null;   // already the standard route
+  const name = `${PLAYBOOK.LOC_LABEL[k.from] || k.from} → ${PLAYBOOK.LOC_LABEL[k.to] || k.to}${k.table === 'park' ? ' (park)' : ''}`;
+  const btn = document.createElement('button'); btn.className = 'lockable';
+  btn.textContent = (k.found ? 'Update standard route ' : 'Save as standard route ') + name;
+  btn.title = (k.found ? 'Make this path the standard route ' : 'There is no standard route ') + name + (k.found ? '' : ' yet: save this path as it')
+    + '. Writes tools/planner/routes.js (commit it). Every plan that drives this way then gets it; plans that already did keep their own path as a tuned value until you reset it.';
+  btn.onclick = () => saveRoute(b, k, spec, name);
+  return btn;
+}
+async function saveRoute(b, k, spec, name) {
+  if (plan.locked) return;
+  if (k.found && !confirm(`Change the standard route ${name}?\n\nPlans that already use it keep their current path (as a tuned value on that move) until you press Reset tuned values there.`)) return;
+  const tables = PLAYBOOK.routes(), t = k.table === 'park' ? tables.park : tables.routes;
+  (t[k.to] = t[k.to] || {})[k.from] = spec;
+  const m = PLAYBOOK.findMove(plan.moves, b.move);   // this move now takes the route as it is: drop its tuned path
+  if (m && m.tune && m.tune[b.part]) {
+    for (const f of ['headingDeg', 'via', 'maxSpeed']) delete m.tune[b.part][f];
+    if (!Object.keys(m.tune[b.part]).length) delete m.tune[b.part];
+    if (!Object.keys(m.tune).length) delete m.tune;
+  }
+  const text = PLAYBOOK.routesFileText(tables);
+  window.PLAN_ROUTES = JSON.parse(JSON.stringify(tables));
+  if (projectDir) {
+    try { await writeText(ROUTES_PATH, text); flash('Saved the route ' + name + ' in tools/planner/routes.js (commit it)'); }
+    catch (e) { alert('Could not save routes.js: ' + e.message); }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    a.download = 'routes.js'; a.click(); URL.revokeObjectURL(a.href);
+    alert('Saved routes.js in your Downloads folder.\nMove it over tools/planner/routes.js and commit it so everyone gets the route.\n(Set the project folder to skip this step.)');
+  }
+  if (pbHand) { save(); renderAll(); } else pbApply();
+}
 function renderMoves() {
   const tree = document.getElementById('mvTree'), banner = document.getElementById('pbBanner'), add = document.getElementById('mvAdd'), props = document.getElementById('mvProps');
   tree.innerHTML = ''; add.innerHTML = ''; props.innerHTML = '';
@@ -1820,7 +1909,7 @@ function renderMoves() {
   }
   pbResult = PLAYBOOK.build(plan, POINTS);
   if (selMoveId && !PLAYBOOK.findMove(plan.moves, selMoveId)) selMoveId = null;
-  banner.innerHTML = '';
+  banner.innerHTML = window.PLAN_ROUTES ? '' : '<div class="msg warn">⚠ routes.js was not found next to this page, so every goto is driven straight. Open index.html from tools/planner/.</div>';
   if (pbHand) {
     banner.innerHTML = '<div class="msg warn">⚠ The blocks were changed by hand (added, removed or moved), so they no longer match these moves. Number changes are fine: they are kept with their move.</div>';
     const b = document.createElement('button'); b.textContent = 'Rebuild the blocks from the moves'; b.className = 'lockable';
@@ -1859,7 +1948,9 @@ function renderMoves() {
   const row = document.createElement('div'); row.className = 'row';
   for (const [name, type, def] of kind.params) {
     if (sel.move === 'shootAt' && name === 'waitMs' && sel.at !== 'loadingShot1') continue;   // the partner wait: only at Loading shot 1
-    if (sel.move === 'shootAt' && name === 'flowerUp' && sel.at === 'loadingShot1') continue;   // there the flower goes down
+    if (sel.move === 'shootAt' && name === 'flowerUp' && (sel.at === 'loadingShot1' || (sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay'))) continue;   // there the flower goes down
+    if (sel.move === 'shootAt' && name === 'flowerDown' && sel.at !== 'topFlowerShot') continue;   // only at Top flower Shot
+    if (sel.move === 'shootAt' && name === 'flowerDelayMs' && !(sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay')) continue;
     const label = document.createElement('label'); label.textContent = name + ' ';
     let inp;
     if (Array.isArray(type)) {
@@ -1875,6 +1966,7 @@ function renderMoves() {
   }
   props.appendChild(row);
   for (const p of probs.get(sel.id) || []) { const d = document.createElement('div'); d.className = 'msg ' + (p.bad ? 'bad' : 'warn'); d.textContent = (p.bad ? '⛔ ' : '⚠ ') + p.text; props.appendChild(d); }
+  for (const b of blocksOfMove(sel.id)) { const rb = routeButton(b); if (rb) { const r = document.createElement('div'); r.className = 'row'; r.appendChild(rb); props.appendChild(r); } }
   const tune = sel.tune && Object.keys(sel.tune).length ? sel.tune : null;
   if (tune) {
     const t = document.createElement('div'); t.className = 'hint'; t.textContent = 'Tuned values (numbers changed on the Blocks tab or on the map; kept when the blocks are rebuilt):'; props.appendChild(t);
