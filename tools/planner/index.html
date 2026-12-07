@@ -23,18 +23,27 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 16px; margin: 0; }
   main { display: grid; grid-template-columns: var(--leftW, 400px) 10px minmax(320px, 1fr); gap: 16px; padding: 16px; align-items: start; }
   #splitter { align-self: stretch; cursor: col-resize; border-radius: 4px; background: var(--line); opacity: .5; min-height: 120px; touch-action: none; }
   #splitter:hover, #splitter.drag { opacity: 1; background: var(--accent); }
-  @media (max-width: 860px) { #splitter { display: none; } main { grid-template-columns: 1fr; } .mapcol { position: static; } #mapPane { height: 70vh; } }
+  @media (max-width: 860px) { #splitter { display: none; } main { grid-template-columns: 1fr; } #mapPane { height: 70vh; } }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   canvas { background: var(--field); touch-action: none; display: block; }
-  /* the map is its own pane: it stays in view while the right-hand column scrolls, and zooms / scrolls on its own */
+  /* the map is its own pane: it zooms and scrolls on its own */
   main > section { min-width: 0; }   /* a wide zoomed canvas must scroll inside its pane, not stretch the grid column */
-  .mapcol { position: sticky; top: 8px; }
-  #mapPane { overflow: auto; scrollbar-gutter: stable; height: calc(100vh - 270px); min-height: 320px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); overscroll-behavior: contain; }
+  #mapPane { overflow: auto; scrollbar-gutter: stable; min-height: 320px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); overscroll-behavior: contain; }
+  /* Wide screens: the page itself never scrolls. The header (Open plan, Save ...) stays at the top, the map column fills
+     the height below it and scrolls on its own (the map pane over it scrolls the map instead), and so does the right-hand column. */
+  @media (min-width: 861px) {
+    body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    header { flex: none; }
+    main { flex: 1; min-height: 0; align-items: stretch; padding-bottom: 0; }
+    main > section { overflow: auto; padding-bottom: 16px; }
+    .mapcol { display: flex; flex-direction: column; }
+    .mapcol > * { flex: none; }
+    .mapcol > #mapPane { flex: 1 0 auto; height: calc(100vh - 270px); }   /* as tall as before; the rows under it scroll with the column */
+  }
   #mapPane.panning, #mapPane.panning * { cursor: grabbing !important; }
   #zoomPct { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
   button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
@@ -75,8 +84,7 @@
 </head>
 <body>
 <header>
-  <h1>Auto Planner <span class="hint">RED side · Pedro coordinates (inches, origin bottom-left, heading 0° = +x, CCW)</span></h1>
-  <span class="row" style="margin-left:auto">
+  <span class="row">
     <button id="btnProject" title="Pick the FtcRobotController folder once: plans save to tools/plans, points and settings to tools/planner">Set project folder</button>
     <select id="planList" hidden title="Plans in tools/plans"></select>
     <button id="btnDelete" hidden disabled title="Delete this plan's file from tools/plans">Delete…</button>
@@ -93,13 +101,13 @@
 <main>
   <section class="mapcol">
     <div class="row">
-      <button id="zoomOut" title="Zoom out (or scroll the mouse wheel down over the map)">−</button>
+      <button id="zoomOut" title="Zoom out (or Ctrl + mouse wheel down over the map)">−</button>
       <span id="zoomPct">100%</span>
-      <button id="zoomIn" title="Zoom in (or scroll the mouse wheel up over the map)">+</button>
+      <button id="zoomIn" title="Zoom in (or Ctrl + mouse wheel up over the map)">+</button>
       <button id="zoomFit" title="Show the whole field">Fit</button>
       <label class="hint" title="Draw the field with the red wall at the bottom (x runs up the screen)"><input type="checkbox" id="rotView"> red wall at bottom</label>
       <button id="zoom100" title="Fill the pane's width (the field is twice as tall, so scroll down)">Width</button>
-      <span class="hint">wheel = zoom at the cursor · middle-button drag or scrollbars = move around</span>
+      <span class="hint">Ctrl + wheel = zoom at the cursor · middle-button drag or scrollbars = move around</span>
     </div>
     <div id="mapPane"><canvas id="cv" width="360" height="720"></canvas></div>
     <div class="row" id="animBar">
@@ -118,7 +126,7 @@
       <span class="hint" id="toolHint"></span>
     </div>
     <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label></div>
-    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>hive up</span><span><i style="background:var(--alt2)"></i>hive tipped / branch not expected</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
+    <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>branch that will run</span><span><i style="background:var(--alt2)"></i>won't run with the Sim choices (dashed)</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
     <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
   <div id="splitter" title="Drag to make the map wider or narrower (double-click: reset)"></div>
@@ -577,24 +585,43 @@ function simulate() {
   for (const n of ever) if (!tested.has(n)) out.warn.push({ text: `flag '${n}' is set but never tested by an If flag block` });
   return out;
 
-  function run(list, pos, alt, out, at) {   // `at`: seconds from the start of the plan when this list begins
+  // `gh` (ghosts): where the robot would be if an earlier Check hive / If flag had gone the other way. The next goto
+  // after such a branch starts from wherever the branch left the robot, so it also gets a dashed line (alt 2, ghost)
+  // from each ghost; after that goto every way through the plan is at the same place again.
+  function run(list, pos, alt, out, at, gh = []) {   // `at`: seconds from the start of the plan when this list begins
     let t = 0, w = 0;
     for (const b of list) {
-      const r = one(b, pos, alt, out, at + t);
-      t += r.time; w += r.worst ?? r.time; pos = r.pos;   // only a goto has a worst case above its expected time
+      const r = one(b, pos, alt, out, at + t, gh);
+      t += r.time; w += r.worst ?? r.time; pos = r.pos; gh = r.ghosts ?? gh;   // only a goto has a worst case above its expected time
     }
-    return { pos, time: t, worst: w };
+    return { pos, time: t, worst: w, ghosts: gh };
   }
-  function one(b, pos, alt, out, at) {   // runs the block and records when it is active (leaf blocks only; the hive-up branch)
-    const r = one0(b, pos, alt, out, at);
+  function one(b, pos, alt, out, at, gh = []) {   // runs the block and records when it is active (leaf blocks only; the hive-up branch)
+    const r = one0(b, pos, alt, out, at, gh);
     if (alt !== 2 && !['parallel', 'sequence', 'checkHive', 'ifFlag', 'path'].includes(b.type)) out.spans.push({ b, t0: at, t1: at + r.time });
     return r;
   }
-  function one0(b, pos, alt, out, at) {
+  // the end of the branch that won't run (and any ghosts still open in either branch) become ghosts, minus the spot the robot is really at
+  function ghostsAfter(taken, other) {
+    const o = [];
+    for (const g of [...taken.ghosts, other.pos, ...other.ghosts])
+      if (!(g.x === taken.pos.x && g.y === taken.pos.y) && !o.some(q => q.x === g.x && q.y === g.y)) o.push(g);
+    return o;
+  }
+  function one0(b, pos, alt, out, at, gh) {
     switch (b.type) {
       case 'goto': {
         const bx = num(b.x, pos.x), by = num(b.y, pos.y);
         const pts = pathPts(pos, { x: bx, y: by, via: b.via });
+        // Via points shape the path from wherever the robot is when the goto starts, so after a branch that ends in different
+        // places they bend it differently from each (the playbook puts a goto in each branch instead).
+        if ((b.via || []).length && gh.some(g => Math.hypot(g.x - pos.x, g.y - pos.y) > 3))
+          out.warn.push({ text: `goto has via points but starts from ${1 + gh.filter(g => Math.hypot(g.x - pos.x, g.y - pos.y) > 3).length} places (the branches before it end in different places): the vias bend the path differently from each (dashed line); put a goto at the end of each branch instead`, b });
+        for (const g of gh) if (g.x !== pos.x || g.y !== pos.y) {
+          const gp = pathPts(g, { x: bx, y: by, via: b.via });
+          out.segs.push({ b, pts: gp, alt: 2, ghost: true });
+          for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(gp, g.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `goto (after the other branch) hits the ${k.label}` : `goto (after the other branch) crosses keep-out "${k.label || 'zone'}"`, b });
+        }
         out.segs.push({ b, pts, alt });
         const len = plen(pts), spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
         let time = len < 0.5 ? 0 : len / spd;
@@ -605,7 +632,7 @@ function simulate() {
         if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
         for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push({ text: `${nm}: a point is off the red half of the field`, b }); break; }
         for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
-        return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time };
+        return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time, ghosts: [] };
       }
       case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
       case 'collect': return { pos, time: (b.timeoutMs || 0) / 1000 };
@@ -620,12 +647,12 @@ function simulate() {
         const tipped = simTip.has(b), takenAlt = alt === 2 ? 2 : 1;
         if (fl) ever.add(fl);
         const fTip = new Set(f0); if (fl) fTip.add(fl);
-        const a = run(b.ifUp, pos, tipped ? 2 : takenAlt, out, at), fUp = flags;
+        const a = run(b.ifUp, pos, tipped ? 2 : takenAlt, out, at, tipped ? [] : gh), fUp = flags;
         flags = fTip;
-        const c = run(b.ifTipped, pos, tipped ? takenAlt : 2, out, at), fTp = flags;
+        const c = run(b.ifTipped, pos, tipped ? takenAlt : 2, out, at, tipped ? gh : []), fTp = flags;
         flags = tipped ? fTp : fUp;
         const t = tipped ? c : a;
-        return { pos: t.pos, time: t.time, worst: Math.max(a.worst, c.worst) };
+        return { pos: t.pos, time: t.time, worst: Math.max(a.worst, c.worst), ghosts: ghostsAfter(t, tipped ? a : c) };
       }
       case 'setFlag': {
         const fl = String(b.flag || '').trim();
@@ -640,29 +667,30 @@ function simulate() {
         const isSet = flags.has(fl), f0 = flags;
         // the branch the flag is expected to take follows the current drawing/animation; the other is drawn as "not taken" (alt 2)
         const other = 2;
-        const a = run(isSet ? b.ifSet : b.ifNotSet, pos, alt, out, at), fExp = flags;
+        const a = run(isSet ? b.ifSet : b.ifNotSet, pos, alt, out, at, gh), fExp = flags;
         flags = new Set(f0);
         const c = run(isSet ? b.ifNotSet : b.ifSet, pos, other, out, at);
         flags = fExp;
-        return { pos: a.pos, time: a.time, worst: Math.max(a.worst, c.worst) };
+        return { pos: a.pos, time: a.time, worst: Math.max(a.worst, c.worst), ghosts: ghostsAfter(a, c) };
       }
       case 'parallel': {
         const setsOf = k => { const o = new Set(); (function w(x) { if (x.type === 'setFlag' && x.flag) o.add(String(x.flag).trim()); if (x.type === 'checkHive' && x.remember) o.add(String(x.remember).trim()); for (const l of SCHEMA[x.type].lists || []) x[l].forEach(w); })(k); return o; };
         const testsOf = k => { const o = new Set(); (function w(x) { if (x.type === 'ifFlag' && x.flag) o.add(String(x.flag).trim()); for (const l of SCHEMA[x.type].lists || []) x[l].forEach(w); })(k); return o; };
         b.blocks.forEach((k, i) => { for (const n of testsOf(k)) if (!flags.has(n) && b.blocks.some((o, j) => j !== i && setsOf(o).has(n))) out.warn.push({ text: `flag '${n}' is set and tested in different branches of the same parallel: which happens first is not defined`, b }); });
-        let time = 0, worst = 0, np = pos, moved = false;
+        let time = 0, worst = 0, np = pos, moved = false, ng = gh;
         for (const k of b.blocks) {
-          const r = one(k, pos, alt, out, at);
+          const r = one(k, pos, alt, out, at, gh);
           time = Math.max(time, r.time); worst = Math.max(worst, r.worst ?? r.time);
           if (!moved && (r.pos.x !== pos.x || r.pos.y !== pos.y)) { np = r.pos; moved = true; }
+          if (r.ghosts && r.ghosts !== gh) ng = r.ghosts;   // the branch that moved (or branched) decides
         }
-        return { pos: np, time, worst };
+        return { pos: np, time, worst, ghosts: ng };
       }
-      case 'sequence': return run(b.blocks, pos, alt, out, at);
+      case 'sequence': return run(b.blocks, pos, alt, out, at, gh);
       case 'path': {
         if (!b.blocks.length) out.warn.push({ text: 'a path has no gotos', b });
         if (b.blocks.some(k => k.type !== 'goto')) out.warn.push({ text: 'a path can only hold gotos', b });
-        return run(b.blocks, pos, alt, out, at);
+        return run(b.blocks, pos, alt, out, at, gh);
       }
     }
     return { pos, time: 0 };
@@ -684,15 +712,32 @@ let zoom = 0;
 const paneW = () => Math.max(120, pane.clientWidth);
 let rotated = false;   // view option: red wall at the bottom (the drawing is rotated 90 degrees; geometry is drawn in the usual space)
 try { rotated = localStorage.getItem('plannerRot') === '1'; } catch (e) {}
-const fitZoom = () => Math.min(1, Math.max(0.05, rotated ? 1.5 * (pane.clientHeight - 2) / paneW() : (pane.clientHeight - 2) / (2 * paneW())));
+// The pane's full height (from the CSS), whatever it was shrunk to below: Fit and the shrink both work from it.
+function paneFull() {
+  const st = pane.style, keep = [st.height, st.minHeight, st.flexGrow];
+  st.height = st.minHeight = st.flexGrow = '';
+  const r = { inner: pane.clientHeight, frame: pane.offsetHeight - pane.clientHeight };   // frame: borders + a horizontal scrollbar
+  [st.height, st.minHeight, st.flexGrow] = keep;
+  return r;
+}
+const fitZoom = () => { const h = paneFull().inner; return Math.min(1, Math.max(0.05, rotated ? 1.5 * (h - 2) / paneW() : (h - 2) / (2 * paneW()))); };
 function applyZoom(anchor) {   // anchor {fx, fy, ox, oy}: the field fraction that must stay at pane offset (ox, oy)
   zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom || fitZoom()));
-  const w = Math.round(paneW() * zoom / (rotated ? 2 : 1));   // field width in px (S = w / FIELD_W)
+  const w = Math.floor(paneW() * zoom / (rotated ? 2 : 1));   // field width in px (S = w / FIELD_W); rounded down, so Width never overflows the pane by a pixel
   // the canvas runs MARGIN_W inches past the centre line, so a via dragged over there stays visible
   const cw = Math.round(w * (FIELD_W + MARGIN_W) / FIELD_W);
   const sw = rotated ? 2 * w : cw, sh = rotated ? cw : 2 * w;   // on-screen canvas size
   cv.style.width = sw + 'px'; cv.style.height = sh + 'px';
   cv.width = sw; cv.height = sh; S = w / FIELD_W;
+  // A map shorter than the pane (e.g. red wall at bottom, or a narrow map column): shrink the pane to it, so the
+  // Play bar and the tools sit right under the map instead of below empty space.
+  const full = paneFull(), st = pane.style;
+  if (sh + 2 < full.inner) {
+    st.height = (sh + full.frame) + 'px'; st.minHeight = '0'; st.flexGrow = '0';
+    const over = pane.scrollHeight - pane.clientHeight;   // a horizontal scrollbar that only shows at the shorter height
+    if (over > 0) st.height = (sh + full.frame + over) + 'px';
+  }
+  else st.height = st.minHeight = st.flexGrow = '';
   if (anchor) { pane.scrollLeft = anchor.fx * sw - anchor.ox; pane.scrollTop = anchor.fy * sh - anchor.oy; }
   document.getElementById('zoomPct').textContent = Math.round(zoom / fitZoom() * 100) + '%';
   if (typeof plan !== 'undefined' && plan) draw();
@@ -705,8 +750,9 @@ function zoomBy(factor, clientX, clientY) {   // zoom around a screen point (def
   applyZoom(anchor);
 }
 let zoomPending = null;
-pane.addEventListener('wheel', e => {   // wheel = zoom at the cursor (the pane scrolls with its scrollbars or a middle-button drag)
-  e.preventDefault();
+pane.addEventListener('wheel', e => {   // Ctrl + wheel = zoom at the cursor; a plain wheel scrolls as usual (the pane, then the page)
+  if (!e.ctrlKey) return;
+  e.preventDefault();   // also stops the browser's own Ctrl + wheel page zoom over the map
   const f = Math.exp(-Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 120) / 120 * 0.18);
   if (zoomPending) cancelAnimationFrame(zoomPending.raf);
   zoomPending = { f: (zoomPending ? zoomPending.f : 1) * f, x: e.clientX, y: e.clientY };
@@ -837,9 +883,14 @@ function draw() {
   hits = []; labelHits = [];
   const sim = anim.playing && lastSim ? lastSim : simulate();   // while playing, the plan can't change: don't redo the checks every frame
   lastSim = sim;
-  for (const s of sim.segs) {
+  // A branch that won't run with the current Sim choices (each check hive's Up / Tipped, and the flags those set) is
+  // alt 2: drawn dashed, and first, so the paths that will run sit on top of it.
+  const segs = [...sim.segs.filter(s => s.alt === 2), ...sim.segs.filter(s => s.alt !== 2)];
+  for (const s of segs) {
+    cx.setLineDash(s.alt === 2 ? [7, 5] : []);
     cx.strokeStyle = css(ALT_COLORS[s.alt]); cx.lineWidth = s.b === selected ? 4 : 2.5;
     cx.beginPath(); s.pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke();
+    if (s.ghost) continue;   // the same goto from where the other branch ends: just the line (its end is drawn with the goto)
     const b = s.b, col = css(ALT_COLORS[s.alt]);
     drawRobot(b.x, b.y, num(b.headingDeg, 0), col, b === selected ? 2 : 1);   // where the robot ends up
     (b.via || []).forEach((v, i) => { square(v.x, v.y, col, b === selected); hits.push({ kind: 'via', b, i, x: v.x, y: v.y }); });
@@ -848,6 +899,7 @@ function draw() {
     cx.strokeStyle = col; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(b.x), py(b.y)); cx.lineTo(px(hx), py(hy)); cx.stroke();
     cx.fillStyle = col; cx.beginPath(); cx.arc(px(hx), py(hy), 4, 0, 7); cx.fill(); hits.push({ kind: 'head', b, x: hx, y: hy });
   }
+  cx.setLineDash([]);
   const sp = plan.startPose, sr = num(sp.headingDeg, 0) * Math.PI / 180;
   drawRobot(sp.x, sp.y, num(sp.headingDeg, 0), css('--ink'), 1.5);
   cx.fillStyle = css('--ink'); cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 7, 0, 7); cx.fill();
@@ -1048,7 +1100,7 @@ cv.addEventListener('pointerup', () => {
 });
 // ---------- via points (curve control points: 0, 1 or 2 per goto) ----------
 function segStart(b) {   // where the goto starts (the end of the previous move)
-  const s = simulate().segs.find(x => x.b === b);
+  const s = simulate().segs.find(x => x.b === b && !x.ghost);   // not a dashed line from the other branch
   return s ? s.pts[0] : { x: plan.startPose.x, y: plan.startPose.y };
 }
 // Add a via point, keeping the two in order along the way from the goto's start to its target.

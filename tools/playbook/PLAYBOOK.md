@@ -1,0 +1,320 @@
+# Auto playbook
+
+How BIOBUZZ autos are described at a high level, and the rules they follow. An auto is written as a **recipe**
+(`recipes/<name>.md`) made of the **moves** below. Claude turns a recipe into the plan file `tools/plans/<name>.json`
+that the planner edits and the robot runs.
+
+**The recipe is the source.** Change the strategy in the recipe and regenerate. Tweak only numbers in the planner
+(timeouts, speeds, via points), and copy them back into the recipe's "Tuned values" so the next regenerate keeps them.
+Recipes are kept, so a new auto for a similar situation starts as a copy of one.
+
+**Tools**
+- **`python tools/playbook/build.py`** builds the plans from the moves. There is one function per recipe, written in
+  the same moves (`RECIPES` at the bottom).
+  - Every goto timeout is computed, not hand-set: rules T1 / T2.
+  - `--out DIR` writes the plans somewhere else; plan names as arguments build only those.
+- **`python tools/playbook/check.py`** checks every plan against the rules below, walking every branch. It reports a
+  break together with the branches it happens on, plus each run's expected time.
+  - `--times` lists every run; `--brief` shows one line per break.
+  - It never changes a plan.
+
+**Recipes**
+- `recipes/<name>.md` holds the recipes for the rule-clean plans (2026-12-06).
+- `recipes/original/` describes the hand-made plans they replace, with those plans' rule breaks.
+
+## Field terms (RED side, Pedro inches)
+
+The ends are named **garden end** and **loading end**, never audience / scoring. On RED the garden end is the audience
+wall; on BLUE the two swap relative to the audience. Garden and loading are the same for both alliances, so plan names
+and moves use them.
+
+- **Field layout**
+  - **Garden end:** y ≈ 0. This end has the garden (red tape, x 0–23) and the garden-end goal (59.4, 55.5;
+    `RED_GOAL_AUDIENCE` in the code, named for RED).
+  - **Loading end:** y ≈ 144. This end has the loading zone (x 0–11, y 96–120) and the loading-end goal (59.4,
+    88.5; `RED_GOAL_FAR`).
+  - **Alliance wall:** x = 0.
+  - **Hive legs:** a strip along x ≈ 47.3, y 52.5–91.5. The crossbar is at y = 72.
+  - The turret always aims at the nearer goal. A shot from a pose with y < 72 goes into the garden-end goal.
+- **Hive tips**
+  - **First tip:** shots into the **garden** side (the side with the three nectars) tip the hive.
+  - **Second tip:** shots into the **loading** side.
+- **Hive up** (`checkHive`, `waitHiveUp`): the side of the hive at the end the robot is on is up (not tipped).
+  - At the garden end, "up" means the first tip has not happened (or failed).
+  - At the loading end, "up" means the first tip has happened, so the loading side is ready.
+- **Flowers:** the housing sits on the wall at (3, 48) for Left flower and (48, 141) for Top flower.
+  - The flower tool sticks out about 6 in ahead of the frame.
+  - The tool tip is about 15 in ahead of the pose: 1.5 in from the spin center to the frame middle, 7.5 in to the
+    front, and 6 in of tool.
+  - So the contact poses are 15 in off the wall: Left flower (15.5, 48) at heading 180, and Top flower (48, 129) at
+    heading 90.
+- **Loading zone halves:** the **left** half is y 108–120 (Park left) and the **right** half is y 96–108 (Park right).
+  Park Mid (15, 110) straddles both.
+
+### Named points (`tools/planner/points.js`)
+**Solid** points end against a wall or flower, so their gotos get a tight timeout (rule T1). **Open** points are clear.
+
+| Point | id | x, y | Role | Ends |
+|---|---|---|---|---|
+| Garden start 1 | p1 | 31, 10 | garden start (h −90, back to the wall) | solid |
+| Garden start 2 | p14 | 55, 10 | alternate garden start (unused) | solid |
+| Loading start 1 | p10 | 58, 134.1 | loading start (h 90) | solid |
+| Corner | p23 | 11, 136.5 | corner start (h 180) | solid |
+| Alliance Wall | p22 | 10, 89 | alliance-wall start / park (h 180) | solid |
+| Garden close | p17 | 12.5, 14 | garden-end preload shot | open |
+| better shot | p25 | 22, 16.5 | garden-end preload shot (NoReturn) | open |
+| Tilt check | p3 | 24, 24 | garden-end shot **and** tip-check spot | open |
+| Garden corner | p4 | 6.5, 9.5 | garden pollen pickup (h −90, into the corner) | solid |
+| Left flower | p6 | 15.5, 48 | Left flower contact (h 180) | solid |
+| Garden lane | p18 | 32, 56 | south end of the x 32 lane | open |
+| Flower lane | p7 | 32, 110 | north end of the x 32 lane; loading-end shot | open |
+| Top flower Shot | p19 | 48, 120 | loading-end shot; back-out spot for Top flower | open |
+| Top flower | p8 | 48, 129 | Top flower contact (h 90) | solid |
+| Loading shot 1 | p11 | 58, 120 | loading-end shot after the loading start | open |
+| Loading shot 2 | p20 | 24, 120 | (unused) | open |
+| Park left | p9 | 15, 120 | park, left half | open |
+| Park Mid | p21 | 15, 110 | park, straddles the halves | open |
+| Park right | p13 | 13, 96.5 | park, right half | open |
+| Under garden / Under loading | p15 / p16 | 60, 36 / 60, 108 | (unused) | open |
+| New Point 1 | p24 | 34, 38.5 | (unused) | open |
+
+## Notation
+
+The block outlines below are written as the review tools print them:
+`goto [Point](x,y,h°) via x,y;x,y maxN tMS`. Here `maxN` is the speed cap in in/s and `tMS` is `timeoutMs`.
+
+- `collect t/j`: timeout / jiggle ms
+- `prune P ms`
+- `wait ms`
+- `flower up|down|bump`
+- `shoot [min]`: `minShootTimeMs`
+- `parallel {…}`, `sequence {…}`, `path {…}`, `checkHive remember=… {up: … | tipped: …}`
+
+Every goto links its named point (`pointId`). Via points are plain numbers.
+
+## Moves
+
+Each move gives its settings (the default comes first) and the blocks it expands to. A setting that only one plan uses
+is noted with that plan's name.
+
+### `start(garden | loading | corner | allianceWall)`
+The start pose:
+- garden: Garden start 1, h −90
+- loading: Loading start 1, h 90
+- corner: Corner, h 180
+- allianceWall: Alliance Wall, h 180
+
+The flower is UP from init.
+
+### `preload(at)`: shoot what the robot starts with
+- `gardenClose`: `goto [Garden close](12.5,14,h270) via 23.5,14;19,13.5 max40 t2000`, then `shoot`.
+- `betterShot` (NoReturn): `goto [better shot](22,16.5,h180) via 28.5,14 max40 t2000`, then `shoot`.
+- `loadingShot1`: `goto [Loading shot 1](58,120,h90) max55 t3000`, then `flower down`, then `waitForPartner` (below),
+  then `shoot`. The flower goes down here because the next move is the Top flower.
+- A preload shot at the garden end is a first-tip shot, so rule H1 applies.
+
+### `shootAt(at, from)`: drive to a shooting spot and shoot
+- `goto [at]`, then (if the flower is down and the next move doesn't need it) `flower up`, then `shoot`.
+- `preload` is a `shootAt` from the start. The goto's via points, heading and timeout come from the recipe's Tuned
+  values.
+- A shot at the garden end is a first-tip shot (H1).
+
+### Raw blocks
+A recipe may use any plan block directly (`flower up`, `wait 500`, `shoot`) where no move fits. Each raw block that
+keeps coming back is a sign that a move is missing.
+
+### `harvest(source, …)`: collect pollen
+- **`gardenCorner`**:
+  - from Garden close: `goto [Garden corner](6.5,9.5,h-90) max40 t1500`, then `collect 1500/0`
+  - from Tilt check: `goto [Garden corner](6.5,9.5,h-90) via 8.5,15 max40 t1500`, then `collect 2000/0`
+  - Setting `jiggle` (default 0): the garden needs no jiggle today, but may later.
+- **`leftFlower(from)`**: `flower down`, then one `path` with two legs, then `collect 1000/1000` and `prune 0.4 250`.
+  - **Leg 1** goes to the staging point (23, 48) at h180, curving in so that it already arrives heading west:
+    - from `tiltCheck`: via 24,48
+    - from `gardenLane`: via 30,48
+    - from `betterShot`: via 23,40; 26,48
+  - **Leg 2** runs straight and square 7.5 in into Left flower (15.5, 48), h180, max30 (F2).
+  - The staging point is far enough out that the tool tip is still clear of the flower.
+  - Older plans curved straight into the flower; that is in `recipes/original/`.
+- **`topFlower`**: always part of `topFlowerCycle` (below).
+
+Built-in flower rules (F1–F4):
+- The flower is down before the approach starts.
+- The approach ends square to the wall.
+- The collect has a jiggle.
+- The robot backs out and stops (a prune, or the back-out goto) before driving anywhere else.
+
+### `tipCheck(at, remember) { up: … | tipped: … }`
+- `at = tiltCheck`:
+  - from Garden corner: `goto [Tilt check](24,24,h100) via 19,13.5 max40 t2000`
+  - from Garden start: `goto [Tilt check](24,24,h-90) max55 t3000`
+  - from Left flower: `goto [Tilt check](24,24,h-90) t3000`
+  - Then `checkHive`.
+- `at = here`: `checkHive` wherever the robot is, e.g. at Left flower after a harvest, or at Flower lane / Park right
+  for the Mary plans.
+- `remember = "<flag>"` sets the flag when the hive is **tipped**, so a later `ifFlag` can act on it. Today
+  "Flower Full" means "the Left flower was skipped".
+- **Heading doesn't matter for the check.** The camera is on the turret, which always points at the goal. So choose
+  the heading at a check spot for the next move and the turret range (R1). Tilt check faces −90° when the next move
+  is Garden corner, so no turn is needed.
+- **`tipCheck afterShot { up: … | tipped: … }`** is a tip check right after a first-tip shot: `wait 750`, then
+  `checkHive` here. The 750 ms covers the last ball still in flight (about 0.7 s). This is an estimate; shorten it
+  if the logs show the tilt settles sooner.
+- **`afterGardenShot(check, retry)`** is what follows a first-tip (garden-side) shot. **Both settings are the
+  recipe's choice** (rule H1 is optional):
+  - `check`: yes (the default) adds a `tipCheck afterShot`; no adds nothing.
+  - `retry`: where the "still up" branch gets replacement pollen: `gardenCorner` (default), `leftFlower`, or
+    `none`.
+  - **Each location is retried once at most:** a run never collects at the same place twice (rule H2). So choose
+    a source the run hasn't used yet; NoRet, for example, already took the Left flower, so it retries from the
+    garden.
+- **`retry(source)`** is the retry itself: harvest from `source`, `shootAt tiltCheck`, then `tipCheck afterShot {}`.
+  That last check's result is only logged; there is no second retry from the same place.
+  - `gardenCorner`: `harvest gardenCorner from tiltCheck`, then the shot at h100 via 19.5,14.
+  - `leftFlower`: `harvest leftFlower from tiltCheck`, then the shot at h−90 via 18.5,40.5.
+
+### `waitForPartner(timeoutMs, fallback)`
+- `waitHiveUp t<timeoutMs>`. This is for the second tipper, waiting for the partner's first tip.
+- **Rule W1:** the timeout is never 0. The fallback says what to do when the timeout runs out. A typical fallback:
+  shoot anyway, or go and do the first tip yourself.
+
+### `cross(direction, from)`: change ends on the x ≈ 32 lane (between the alliance wall and the hive legs)
+- **`toLoading` from `leftFlower`** (flower bump on the way):
+  ```
+  parallel {
+    path { goto [Garden lane](32,56,h90) via 28,48.5;31.0172,52 max30 t1500
+           goto [Flower lane](32,110,h90) max55 t1000
+           goto [Top flower Shot](48,120,h90) via 35.5,122.5;49.5,111.5 max40 t2500 }
+    sequence { flower bump ; wait 1600 ; flower down } }
+  ```
+- **`toLoading` from `gardenCorner`**: as from `tiltCheck`, but the first leg's via is 34,20 (swing out east of the
+  corner into the lane); bump 1800.
+- **`toLoading` from `tiltCheck`** (hive already tipped, so the Left flower is skipped):
+  ```
+  parallel {
+    path { goto [Flower lane](32,110,h90) via 34,45 max55 t3000
+           goto [Top flower Shot](48,120,h90) via 35.5,123.5;49.5,110.5 max40 t3000 }
+    sequence { flower bump ; wait 1800 ; flower down } }
+  ```
+- **`toGarden` from `topFlowerShot`**: `goto [Garden lane](32,56,h-180) via 33.5,118;32.5,101 max50 t3000`. It is
+  normally followed by `harvest(leftFlower, from gardenLane)`.
+- **`toLoadingShot` from `leftFlower`**: drive to Flower lane and shoot there:
+  ```
+  parallel { goto [Flower lane](32,110,h±180) max55 t3000 ; sequence { wait 500 ; flower up } }
+  shoot
+  ```
+- Wait_Playoff uses its own sweep instead (Garden corner → Top flower Shot via 56,43;15.5,113 t1500). That timeout is
+  too short (rule T2).
+
+### `topFlowerCycle(from)`: Top flower pollen, starting at Top flower Shot or Loading shot 1 with the flower down
+- `from = topFlowerShot` (shoot what's on board first, then go in):
+  ```
+  shoot
+  goto [Top flower](48,129,h90) max40                   ← straight and square, 9 in (F2)
+  collect 1000/1000
+  goto [Top flower Shot](48,120,h90) max50              ← back out and stop (F4)
+  shoot 1500                                            ← min 1.5 s so released pollen reaches the transfer
+  flower up
+  ```
+  The old plans shot while creeping in (`parallel { shoot ; sequence { wait 500 ; goto Top flower } }`). That breaks
+  S1, because the shoot's aim hold may pin the robot; it is the open idea in CLAUDE.md. Once that is fixed, the creep
+  can come back, saving about 0.5 s.
+- `from = loadingShot1` (already shot):
+  ```
+  goto [Top flower](48,129,h90) via 48,119.5 max40 t3000
+  collect 2000/1000
+  goto [Top flower Shot](48,120,h90) t1500
+  shoot 1500
+  flower up
+  ```
+
+### `park(at, from)`
+- `left`: Park left (15, 120)
+- `mid`: Park Mid (15, 110). It straddles the loading-zone halves, so avoid it (rule K2).
+- `right`: Park right (13, 96.5)
+- `wall`: Alliance Wall (10, 89)
+- `none`: no park
+- If the flower is down, put it up during the drive: `parallel { goto … ; sequence { wait 500–1000 ; flower up } }`.
+- The via points depend on where the robot comes from; they are recorded in each recipe's Tuned values.
+
+### `mary(checkAt)`: preload-only, decided by the hive
+1. Start, then `goto checkAt`, then `checkHive`.
+   - **up** (the partner did the first tip): shoot at the loading end, then park.
+   - **tipped:** drive to Tilt check, shoot (first tip), then park.
+2. After that Tilt check shot comes `afterGardenShot(check, retry)`. The current Mary plans check, and retry from
+   the garden corner. `check = no` makes them preload-only again (`mary(..., check_it=False)` in `build.py`).
+
+## Roles
+
+| Code | Role | Shape |
+|---|---|---|
+| `1` | **First tipper** | Starts at the garden end, preloads into the garden side, then tip-checks. If the hive is still up, it shoots again with more pollen (Garden corner, Left flower). |
+| `2` | **Second tipper** | Starts at the loading end and waits for the partner's first tip (`waitForPartner`), then shoots the loading side. |
+| `M` | **Mary** | Preload only. Tip-checks first and shoots wherever the hive needs it. |
+| | **Both sides / solo** | A first or second tipper that also crosses to do the other end. |
+
+## Rules
+
+Q = qualifier, P = playoff. Rule ids match `check.py`.
+
+| Id | Rule | Applies |
+|---|---|---|
+| F1 | **Flower down before the approach.** The `flower down` block (200 ms) finishes before the goto into a flower starts, or while the tool is still well clear of it. | both |
+| F2 | **Square approach.** The goto into a flower ends at heading 180 (Left) / 90 (Top), and its last ~2 in (`SQUARE_STRETCH_IN`; "the last inch or so") is straight and within 5° of square. | both |
+| F3 | **Jiggle at a flower.** The collect at a flower has `jiggleMs` > 0 (default 1000). The garden needs none today. | both |
+| F4 | **Back out and stop** after a flower collect, so the pollen rolls into the collector: a `prune`, or a short (≤ 15 in), straight goto away from the flower, before driving anywhere else. | both |
+| K1 | **One park point.** Every branch of a plan that parks ends at the same point. **Q:** every branch parks (the park counts toward the Swarm ranking point). **P:** a park is optional, and a tip comes first. | Q (all branches park), both (same point) |
+| K2 | **Loading-zone halves.** A plan that parks on one half of the loading zone assumes a robot may be on the other half at some point: no goto's footprint crosses the other half. Avoid Park Mid, which straddles both. | both |
+| T1 | **Tight timeout into something solid.** A goto that ends against a wall or a flower (frame, or the tool when down, within 1 in) has timeout ≤ expected + 0.5 s, because it ends by stalling. | both |
+| T2 | **Generous timeout when open.** An open goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. | both |
+| H1 | **Optional: tip check after a first-tip shot.** Checking after a garden-side shot, and where the retry pollen comes from, are the recipe's choices (`afterGardenShot`). `check.py` lists each unchecked garden-side shot as a **note**, never a break, so the choice stays visible. | note only |
+| H2 | **Each pollen location once a run.** No run collects from the same location (Garden corner, Left flower, Top flower) twice, so each location is retried at most once. | both |
+| W1 | **Partner waits time out.** Every `waitHiveUp` has a timeout and a stated fallback. | both |
+| B1 | **Shoot every ball collected.** **P:** ending with pollen on board is a bug. **Q:** allowed only when there is no time left to shoot (parking matters more). | P strict, Q soft |
+| S2 | **Minimum shoot time only after Top flower.** A `shoot` with `minShootTimeMs` (1500) is used only straight after collecting at Top flower (`topFlowerCycle`): pollen released from the flower reaches the intake with gaps, and a gap would otherwise end the volley early. Everywhere else, a plain `shoot`. | both |
+| S1 | **No shoot in a parallel with a goto** until the aim-hold issue (CLAUDE.md open idea) is fixed; use a `sequence`. | both |
+| N1 | **Names follow the naming code** (below), so the Driver Station menu tells autos apart. | both |
+| R1 | **No turret flip during a goto.** The goto must not turn the robot so far that the turret flips: past ±210° from its center while not shooting (`ShooterSubsystem`: 180° plus `TURRET_FLIP_MARGIN` 30°), or past the ±260° soft limit while a shoot runs alongside. Pedro turns the **short way** (`linear` heading). To turn the long way, split the goto into `path` legs with an in-between heading, or pick a heading at the previous stop that needs no big turn. | both |
+| V1 | **A goto with via points has one start.** The robot builds a goto's path from wherever it is when the goto starts, through the same via points, so vias fitted to one start bend the path differently from another. A goto straight after a `tipCheck` (or `ifFlag`) whose branches leave the robot in different places therefore goes **inside each branch**, each with its own vias (the moves do this; `cross` has a `from` for each start). The planner warns when a goto with vias starts from more than one place and draws the other start's path dashed. | both |
+| O1 | **Clear of the hive legs.** No goto's footprint touches the hive legs (the planner's obstacle check). | both |
+| T3 | **Fits in 30 s.** Every run's expected time is under 30 s. `check.py` prints it per run, along with the worst case (every goto using its full timeout). | both |
+
+`check.py` estimates expected times the way the planner does (path length ÷ (speed cap, at most 65 in/s, × 0.7)). This
+is a rough figure, so treat T1 / T2 as prompts to look, not exact limits. The thresholds are constants at the top of
+`check.py`.
+
+## Naming code
+
+`<Q|P>-<start><role>-<what>-<park>`, at most about 16 characters so the Path menu shows it whole.
+
+- **`Q` / `P`:** qualifier / playoff (which rules are strict).
+- **start:** `GDN` garden end, `LOD` loading end, `COR` corner (loading end), `WAL` alliance wall.
+- **role:** `1` first tipper, `2` second tipper, `M` Mary.
+- **what:** a short word for what it does: `Solo` (both ends, no partner needed), `Half` (one end only),
+  `NoRet` (no return trip), `Wait5`, `Pre` (preload only).
+- **park:** `PkL`, `PkM`, `PkR`, `PkW`, or `NoPk`.
+
+Examples: `Q-GDN1-Solo-PkL`, `P-LOD2-Half-NoPk`, `Q-CORM-Pre-PkL`.
+
+## Partner timeline
+
+Keep-out zones only help if they carry **times**, because both robots move. A recipe describes the partner as time
+windows, for example:
+
+```
+partner: start garden; 0–8 s Garden corner area (x 0–24, y 0–30); 8–12 s crossing on the x≈20 lane; parks right
+```
+
+For now, check by hand: compare these windows with the planner's time estimate and its ▶ Play animation. Planned:
+`t0`/`t1` on a planner keep-out zone, checked against when each goto is active.
+
+## Workflow
+
+1. Write or change the recipe (`recipes/<name>.md`): match type, role, partner timeline, moves, tuned values.
+2. Ask Claude to mirror it in `build.py` (a new move goes into the move section, so other recipes can use it).
+   Then run `python tools/playbook/build.py <name>`, which writes `tools/plans/<name>.json` with `pointId`s linked
+   and the recipe name in `note`.
+3. Run `python tools/playbook/check.py tools/plans/<name>.json` and fix any breaks in the recipe and `build.py`.
+4. Open the plan in the planner. Check the time against 30 s and the warnings, and tweak numbers only.
+5. Copy every changed number into the recipe's **Tuned values**.
+6. Commit the recipe and plan. Push with `python tools/plan_push.py push`.
