@@ -172,7 +172,7 @@ function build(plan, points) {
       else Object.assign(b, { point: p.name, pointId: p.id, x: p.x, y: p.y });
     } else Object.assign(b, { x: loc.x, y: loc.y });
     Object.assign(b, { headingDeg: spec.h, maxSpeed: spec.mx || 0, via: (spec.via || []).map(([x, y]) => ({ x, y })), timeoutMs: 0 });
-    if (isSolid) solid.add(b);
+    if (isSolid) { solid.add(b); b.untilStopped = true; }   // into a wall / flower: also ends once stopped there (GoToCommand)
     if (spec.key && spec.key.from) routed.set(m.id + '|' + part, spec.key);
     return tag(b, m, part);
   }

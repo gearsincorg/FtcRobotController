@@ -60,6 +60,7 @@
         }
       ],
       "timeoutMs": 1000,
+      "untilStopped": true,
       "move": "m3",
       "part": "in"
     },

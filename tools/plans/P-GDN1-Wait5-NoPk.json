@@ -58,6 +58,7 @@
             }
           ],
           "timeoutMs": 1250,
+          "untilStopped": true,
           "move": "m4",
           "part": "goto"
         },
@@ -254,6 +255,7 @@
       "maxSpeed": 40,
       "via": [],
       "timeoutMs": 750,
+      "untilStopped": true,
       "move": "m7",
       "part": "in"
     },
@@ -351,6 +353,7 @@
           "maxSpeed": 30,
           "via": [],
           "timeoutMs": 550,
+          "untilStopped": true,
           "move": "m9",
           "part": "contact"
         }

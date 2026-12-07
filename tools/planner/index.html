@@ -223,7 +223,7 @@ const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AU
 
 // Block types: [field, kind, default, options]
 const SCHEMA = {
-  goto:       { label: 'goto',       fields: [['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num']] },   // timeoutMs: no default, the user must enter one
+  goto:       { label: 'goto',       fields: [['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num'],['untilStopped','bool',false]] },   // timeoutMs: no default, the user must enter one
   shoot:      { label: 'shoot',      fields: [['minShootTimeMs','num',0],['transferOnly','bool',false]] },
   collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0]] },
   jiggle:     { label: 'jiggle',     fields: [['ms','num',1000]] },
@@ -239,7 +239,7 @@ const SCHEMA = {
   path:       { label: 'path',       lists: ['blocks'], fields: [] },   // gotos only, followed as one continuous path
 };
 const HELP = {
-  goto: 'Drive to x,y,heading, curving through up to 2 via points (+ via, or double-click the path on the field; right-click a ■ to remove it). maxSpeed in/s, 0 = none. timeoutMs is REQUIRED (above 0): the longest this move may take; the robot refuses a plan with a goto that has none.',
+  goto: 'Drive to x,y,heading, curving through up to 2 via points (+ via, or double-click the path on the field; right-click a ■ to remove it). maxSpeed in/s, 0 = none. timeoutMs is REQUIRED (above 0): the longest this move may take; the robot refuses a plan with a goto that has none. untilStopped: for a goto into a wall or flower: it also ends once the robot has stopped within 4 in of its end (under 2 in/s for 150 ms), so the point can be a little past the wall and the timeout is only a backstop; in a path only the last goto counts.',
   shoot: 'Turn to the goal and fire everything. transferOnly = only what is already in the transfer.',
   collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting.',
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
@@ -1271,7 +1271,7 @@ function findParent(list, b) {
 const pathTimeoutMs = b => b.blocks.reduce((t, k) => t + (k.type === 'goto' && k.timeoutMs > 0 ? k.timeoutMs : 0), 0);   // a path's limit is the sum of its gotos' timeouts
 function summary(b) {
   switch (b.type) {
-    case 'goto': return `→ ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ' max ips'}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ' ⚠ no timeout'}`;
+    case 'goto': return `→ ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ' max ips'}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ' ⚠ no timeout'}${b.untilStopped ? ' or stopped' : ''}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
     case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;
