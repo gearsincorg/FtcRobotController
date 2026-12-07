@@ -60,6 +60,7 @@
         }
       ],
       "timeoutMs": 1000,
+      "untilStopped": true,
       "move": "m3",
       "part": "in"
     },
@@ -157,6 +158,7 @@
           "maxSpeed": 30,
           "via": [],
           "timeoutMs": 550,
+          "untilStopped": true,
           "move": "m5",
           "part": "contact"
         }
@@ -240,6 +242,7 @@
                 }
               ],
               "timeoutMs": 1250,
+              "untilStopped": true,
               "move": "m9",
               "part": "harvest.goto"
             },

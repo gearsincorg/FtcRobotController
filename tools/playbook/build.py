@@ -32,7 +32,7 @@ CHECK_WAIT_MS = 750          # a tip check right after a shot waits this long: t
 # ---------------------------------------------------------------- blocks
 def G(pt, h, via=(), mx=0, solid=False, t=None):
     """goto a named point (or an (x, y) tuple), heading h, optional via points, speed cap mx.  solid = it ends
-    against a wall or flower (tight timeout).  t = a fixed timeout in ms instead of the computed one."""
+    against a wall or flower (tight timeout, and untilStopped).  t = a fixed timeout in ms instead of the computed one."""
     b = {'type': 'goto', 'label': ''}
     if isinstance(pt, str):
         pid = BY_NAME[pt]
@@ -40,6 +40,8 @@ def G(pt, h, via=(), mx=0, solid=False, t=None):
     else:
         b.update(x=pt[0], y=pt[1])
     b.update(headingDeg=h, maxSpeed=mx, via=[{'x': a, 'y': c} for a, c in via], timeoutMs=t or 0)
+    if solid:
+        b['untilStopped'] = True   # also ends once stopped against the wall / flower (GoToCommand), as moves.js
     b['_solid'] = solid
     b['_fixed'] = t is not None
     return b

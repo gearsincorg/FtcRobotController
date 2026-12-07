@@ -21,7 +21,9 @@ import org.json.JSONObject;
  *
  * Block types and their numbers (all optional unless marked; times in ms, distances in inches):
  *   goto       x, y, headingDeg, timeoutMs > 0 (required, no default); via [{x,y}] up to 2 (curve
- *              control points); maxSpeed in/s (0 = none); label
+ *              control points); maxSpeed in/s (0 = none); label (empty: the linked point's name);
+ *              untilStopped (false): also end once the robot has stopped near the end point, for gotos
+ *              into a wall or flower (GoToCommand; in a path only the LAST goto's counts)
  *   path       blocks [goto, ...] (required, gotos only): the gotos followed as ONE continuous Pedro
  *              path (the way the generated Path_*.java run a multi-line path); its time limit is the
  *              SUM of the gotos' timeoutMs
@@ -66,8 +68,10 @@ public class PlanBuilder {
             via[i][0] = v.getJSONObject(i).getDouble("x");
             via[i][1] = v.getJSONObject(i).getDouble("y");
         }
-        return new GoToCommand.Leg(b.optString("label", "goto"), b.getDouble("x"), b.getDouble("y"),
-                b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0));
+        String label = b.optString("label", "");
+        if (label.isEmpty()) label = b.optString("point", "goto");   // the planner leaves labels empty: use the point name
+        return new GoToCommand.Leg(label, b.getDouble("x"), b.getDouble("y"),
+                b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0), b.optBoolean("untilStopped", false));
     }
 
     private static Command sequence(BiobuzzRobot robot, java.util.Set<String> flags, JSONArray list) throws Exception {

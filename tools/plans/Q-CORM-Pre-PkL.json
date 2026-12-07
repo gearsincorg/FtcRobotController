@@ -113,6 +113,7 @@
                 }
               ],
               "timeoutMs": 1250,
+              "untilStopped": true,
               "move": "m7",
               "part": "harvest.goto"
             },

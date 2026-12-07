@@ -223,10 +223,18 @@ public class BiobuzzRobot {
      * e.g. "plan > Left flower (1/1)".  "none" before the first path.
      */
     public String pathStatus() {
-        if (pathName == null) return "none";
+        String end = lastGotoEnd == null ? "" : "  [" + lastGotoEnd + "]";
+        if (pathName == null) return "none" + end;
         int i = drive.pathIndex();
-        if (i < 0 || i >= lineNames.length) return pathName;
-        return String.format("%s > %s (%d/%d)", pathName, lineNames[i], i + 1, lineNames.length);
+        if (i < 0 || i >= lineNames.length) return pathName + end;
+        return String.format("%s > %s (%d/%d)%s", pathName, lineNames[i], i + 1, lineNames.length, end);
+    }
+
+    private String lastGotoEnd = null;
+
+    /** Called by GoToCommand when a goto ends: how it ended, e.g. "Left flower stopped 840 ms".  Shown by pathStatus(). */
+    public void setLastGotoEnd(String text) {
+        lastGotoEnd = text;
     }
 
     /** Throw away the bulk-read cache so the next hardware read is fresh (for reads outside the scheduler). */

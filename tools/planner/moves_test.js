@@ -3,6 +3,9 @@
 //   --recipes  check the original 8 recipes below instead (the plans build.py made; Q-GDN1-Solo-PkL has been
 //              edited in Stinger since, so it no longer matches its recipe)
 //   --write    also store each recipe's moves (and the move / part tags on its blocks) in its plan file
+//   --regen    after a moves.js change that is MEANT to change the blocks (e.g. untilStopped, 2026-12-07): write each
+//              plan's blocks rebuilt from its own moves, but only for plans that build without errors and whose blocks
+//              still have the generated shape (not changed by hand); the plans' tuned values are kept (they are in the moves)
 "use strict";
 const fs = require('fs'), path = require('path');
 const PB = require('./moves.js');
@@ -100,6 +103,7 @@ function firstDiff(a, b, at = '') {
 // this checks that moves.js still makes the blocks each plan was saved with.  --recipes: the original 8 recipes above
 // instead (how the moves were first written into the plans, with --write).
 const write = process.argv.includes('--write'), useRecipes = write || process.argv.includes('--recipes');
+const regen = !useRecipes && process.argv.includes('--regen');
 const CASES = useRecipes ? Object.entries(RECIPES)
   : fs.readdirSync(path.join(TOOLS, 'plans')).filter(f => f.endsWith('.json')).sort()
       .map(f => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(TOOLS, 'plans', f), 'utf8')).moves])
@@ -110,8 +114,13 @@ for (const [name, moves] of CASES) {
   const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
   const mine = { moves: PB.giveIds(JSON.parse(JSON.stringify(moves))) };
   const r = PB.build(mine, POINTS);
-  const d = firstDiff(strip(r.blocks), strip(plan.blocks)) || firstDiff(r.startPose, plan.startPose);
+  let d = firstDiff(strip(r.blocks), strip(plan.blocks)) || firstDiff(r.startPose, plan.startPose);
   const msgs = r.errors.map(e => 'ERROR ' + e.text).concat(r.warnings.map(w => 'warn ' + w.text));
+  if (regen && d && !r.errors.length && !PB.capture(JSON.parse(JSON.stringify(plan)), POINTS).handEdited) {
+    fs.writeFileSync(file, JSON.stringify(Object.assign({}, plan, { startPose: r.startPose, blocks: r.blocks }), null, 2) + '\n');
+    console.log(`       regenerated ${path.relative(process.cwd(), file)} (was: ${d})`);
+    d = null;
+  }
   if (d || r.errors.length) bad++;
   console.log(`${d || r.errors.length ? 'FAIL' : 'ok  '} ${name}${d ? '  first difference ' + d : ''}`);
   for (const m of msgs) console.log('       ' + m);
