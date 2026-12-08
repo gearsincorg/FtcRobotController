@@ -45,7 +45,7 @@ import java.util.Locale;
  *   ramping, boosting spin-up ramp / full-power recovery (boost) active this loop
  *   at_speed, ready   isAtSpeed(), isReady()
  *   blocked           why not ready (blockedReason(), commas made ';'), empty when ready
- *   intake_mode       INTAKING / FULL / EJECTING / PASS / SPINUP / SHOOTING
+ *   intake_mode       INTAKING / FULL / EJECTING / PASS / SPINUP / SHOOTING / CLEARING
  *   gate_pos          gate servo position commanded;  gate_open: it is the open position
  *   balls             ball count;  shoot_held: fire held
  *   dist_in, hood_deg, aim_err_deg   distance to the aim point, hood target, chassis aim error

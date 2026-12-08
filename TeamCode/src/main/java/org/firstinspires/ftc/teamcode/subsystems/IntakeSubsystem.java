@@ -101,6 +101,17 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
     private static final double TRANSFER_HOLD_POWER   = 0.2;   // hold           (EJECTING), keeps the column in place
     private static final double TRANSFER_EJECT_POWER  =-1.0;   // down           (PASS)
+    // Clearing after the last ball (2026-12-07, because the last ball sometimes stayed in the transfer, unseen,
+    // without reaching the shooter): once the count reads empty after shooting, the transfer pushes on for
+    // TRANSFER_LAST_HOLD_MS, then runs BACKWARDS with the gate still open, so a ball left behind comes back to
+    // where the sensors see it (and is fed again if shoot is still held), then the gate closes.  It finishes
+    // even if shoot has been released.  TRANSFER_BACKOFF_MS 0 = no backing up.
+    private static final double TRANSFER_BACKOFF_POWER =-0.4;  // down           (CLEARING)
+    private static final double TRANSFER_BACKOFF_MS    = 250;
+    private static final double CLEAR_SETTLE_MS        = 150;  // auto volley: after backing up, time to see a ball
+    // Shoot released with balls still seen this long afterwards: no clearing for them, so a ball shifting
+    // between sensors while collecting can't open the gate and get shot.
+    private static final double CLEAR_DISARM_MS        = 300;
 
     // TODO tune on the robot.
     public static final double GATE_CLOSED         = 0.33;
@@ -128,7 +139,7 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double VOLLEY_TIMEOUT_MS  = 2000;  // auto volley: stop this long after feeding first starts
     private static final double SHOT_CLEAR_MS      =  300;   // auto volley: last ball leaves the flywheel
 
-    public enum Mode { INTAKING, FULL, EJECTING, PASS, SPINUP, SHOOTING }
+    public enum Mode { INTAKING, FULL, EJECTING, PASS, SPINUP, SHOOTING, CLEARING }
 
     private final OpMode          opMode;
     private final BooleanSupplier shooterReady;
@@ -152,6 +163,11 @@ public class IntakeSubsystem extends SubsystemBase {
     private boolean  ejectHeld       = false;
     private boolean  shootIntakeOff  = false;  // SHOOTING runs the transfer only: no intake (auto transfer-only volley)
     private boolean  fedThisPress    = false;  // SHOOTING has been reached since shoot was pressed
+    private long     minShootMs      = 0;      // this auto volley's minimum: no clearing before it
+    // Clearing after the last ball
+    private boolean  clearArmed      = false;  // a ball has been fed and the column hasn't been cleared since
+    private boolean  clearing        = false;
+    private boolean  cleared         = false;  // cleared while shoot is held: gate stays closed until a ball shows
 
     // State
     private Mode     mode          = Mode.INTAKING;
@@ -165,6 +181,9 @@ public class IntakeSubsystem extends SubsystemBase {
     private final ElapsedTime volleyTimer = new ElapsedTime();  // time since this press first reached SHOOTING
     private final ElapsedTime emptyTimer = new ElapsedTime();   // time the count has read empty
     private final ElapsedTime gateOpenTimer = new ElapsedTime(); // time since the gate was last commanded open
+    private final ElapsedTime clearTimer = new ElapsedTime();    // time into CLEARING
+    private final ElapsedTime clearedTimer = new ElapsedTime();  // time since CLEARING ended
+    private final ElapsedTime releaseTimer = new ElapsedTime();  // time since shoot was released
 
     // == standard Methods ===================================
     /** shooterReady: true when the shooter can take a ball (normally ShooterSubsystem::isReady). */
@@ -276,9 +295,12 @@ public class IntakeSubsystem extends SubsystemBase {
     public void startShoot() { shootHeld = true; }
 
     public void stopShoot() {
+        if (shootHeld) releaseTimer.reset();
         shootHeld = false;
         shootIntakeOff = false;
         fedThisPress = false;
+        minShootMs = 0;
+        cleared = false;
     }
 
     public void startPass() { passHeld = true; }
@@ -324,7 +346,8 @@ public class IntakeSubsystem extends SubsystemBase {
         if (!fedThisPress || volleyTimer.milliseconds() < minShootTimeMs) {
             return false;
         }
-        return (isEmpty() && emptyTimer.milliseconds() > SHOT_CLEAR_MS)
+        return (isEmpty() && emptyTimer.milliseconds() > SHOT_CLEAR_MS
+                        && !clearing && clearedTimer.milliseconds() > CLEAR_SETTLE_MS)
                 || volleyTimer.milliseconds() > VOLLEY_TIMEOUT_MS;
     }
 
@@ -401,6 +424,36 @@ public class IntakeSubsystem extends SubsystemBase {
             fedThisPress = true;
             volleyTimer.reset();
         }
+
+        // Clearing after the last ball (see TRANSFER_BACKOFF_MS).  Pass and eject cancel it.
+        if (newMode == Mode.PASS || newMode == Mode.EJECTING) {
+            clearArmed = false;
+            clearing = false;
+        } else {
+            if (!isEmpty()) cleared = false;
+            if (!shootHeld && !isEmpty() && releaseTimer.milliseconds() > CLEAR_DISARM_MS) clearArmed = false;
+            if (clearing && !isEmpty() && clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS) {
+                clearing = false;   // a ball showed while still pushing up: carry on feeding it
+                clearArmed = true;
+            }
+            if (!clearing && clearArmed && isEmpty()
+                    && (!shootHeld || volleyTimer.milliseconds() >= minShootMs)) {
+                clearing = true;
+                clearArmed = false;
+                clearTimer.reset();
+            }
+            if (clearing && clearTimer.milliseconds() >= TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS) {
+                clearing = false;
+                cleared = shootHeld;
+                clearedTimer.reset();
+            }
+            if (clearing) {
+                newMode = Mode.CLEARING;
+            } else if (shootHeld && cleared && isEmpty()) {
+                newMode = Mode.SPINUP;   // nothing to feed: gate closed, keep collecting
+            }
+            if (newMode == Mode.SHOOTING && !isEmpty()) clearArmed = true;
+        }
         mode = newMode;
     }
 
@@ -422,6 +475,18 @@ public class IntakeSubsystem extends SubsystemBase {
                         || (isEmpty() && emptyTimer.milliseconds() < TRANSFER_LAST_HOLD_MS);
                 set(shootIntakeOff ? 0 : INTAKE_POWER,
                         lastBall ? TRANSFER_LAST_POWER : TRANSFER_POWER, GATE_OPEN);
+                break;
+            case CLEARING:
+                // If a dip had closed the gate, let it open before the push is timed
+                if (!isGateOpen()) gateOpenTimer.reset();
+                if (gateOpenTimer.milliseconds() < GATE_OPEN_LEAD_MS) {
+                    clearTimer.reset();
+                    set(0, 0, GATE_OPEN);
+                } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS) {
+                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, GATE_OPEN);
+                } else {
+                    set(0, TRANSFER_BACKOFF_POWER, GATE_OPEN);
+                }
                 break;
             case SPINUP:
                 // Keep collecting while we wait for the shooter, as INTAKING does (gate closed),
@@ -512,6 +577,7 @@ public class IntakeSubsystem extends SubsystemBase {
                 () -> {
                     startShoot();
                     shootIntakeOff = intakeOff;
+                    minShootMs = minShootTimeMs;
                 },
                 () -> {},
                 interrupted -> stopShoot(),
