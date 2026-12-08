@@ -96,18 +96,20 @@ public class IntakeSubsystem extends SubsystemBase {
     // Not yet checked on a low battery.
     private static final double TRANSFER_POWER        = 0.4;   // up             (SHOOTING; INTAKING while not packed)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with one ball left, and TRANSFER_LAST_HOLD_MS after it's gone)
-    private static final double TRANSFER_LAST_HOLD_MS = 250;   // keep TRANSFER_LAST_POWER this long after the count reads empty
-    private static final double TRANSFER_EMPTY_POWER  = 0.2;   // up, slow       (INTAKING with no balls)
+    private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
+    private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
     private static final double TRANSFER_HOLD_POWER   = 0.2;   // hold           (EJECTING), keeps the column in place
     private static final double TRANSFER_EJECT_POWER  =-1.0;   // down           (PASS)
     // Clearing after the last ball (2026-12-07, because the last ball sometimes stayed in the transfer, unseen,
     // without reaching the shooter): once the count reads empty after shooting, the transfer pushes on for
     // TRANSFER_LAST_HOLD_MS, then runs BACKWARDS with the gate still open, so a ball left behind comes back to
-    // where the sensors see it (and is fed again if shoot is still held), then the gate closes.  It finishes
-    // even if shoot has been released.  TRANSFER_BACKOFF_MS 0 = no backing up.
+    // where the sensors see it, then forward again at TRANSFER_LAST_POWER for TRANSFER_REPUSH_MS to send it
+    // out, then the gate closes.  It finishes even if shoot has been released.  TRANSFER_BACKOFF_MS 0 = no
+    // backing up, TRANSFER_REPUSH_MS 0 = no second push.
     private static final double TRANSFER_BACKOFF_POWER =-0.4;  // down           (CLEARING)
-    private static final double TRANSFER_BACKOFF_MS    = 250;
+    private static final double TRANSFER_BACKOFF_MS    = 200;
+    private static final double TRANSFER_REPUSH_MS     = 300;  // after backing up, forward at TRANSFER_LAST_POWER
     private static final double CLEAR_SETTLE_MS        = 150;  // auto volley: after backing up, time to see a ball
     // Shoot released with balls still seen this long afterwards: no clearing for them, so a ball shifting
     // between sensors while collecting can't open the gate and get shot.
@@ -118,7 +120,7 @@ public class IntakeSubsystem extends SubsystemBase {
     public static final double GATE_OPEN           = 0.44;
     // SHOOTING: each time the gate opens, intake and transfer wait this long so the servo is
     // out of the way before the first ball is pushed into it.
-    private static final double GATE_OPEN_LEAD_MS  = 150;
+    private static final double GATE_OPEN_LEAD_MS  = 75;
 
     // Flower Intake servo ("flower"): UP from init, each teleop L1 press toggles UP / DOWN.
     // BUMPER: the flower arm used as a deflector so nectars don't catch on the front while
@@ -442,7 +444,8 @@ public class IntakeSubsystem extends SubsystemBase {
                 clearArmed = false;
                 clearTimer.reset();
             }
-            if (clearing && clearTimer.milliseconds() >= TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS) {
+            if (clearing && clearTimer.milliseconds()
+                    >= TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS + TRANSFER_REPUSH_MS) {
                 clearing = false;
                 cleared = shootHeld;
                 clearedTimer.reset();
@@ -484,8 +487,10 @@ public class IntakeSubsystem extends SubsystemBase {
                     set(0, 0, GATE_OPEN);
                 } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS) {
                     set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, GATE_OPEN);
-                } else {
+                } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS) {
                     set(0, TRANSFER_BACKOFF_POWER, GATE_OPEN);
+                } else {
+                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, GATE_OPEN);
                 }
                 break;
             case SPINUP:
