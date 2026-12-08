@@ -1,0 +1,100 @@
+// Test for hive_sim.js (The Hive's simulator).  Run:  node tools/planner/hive_sim_test.js
+//   Checks the hive model on small made-up plans (tip after N good volleys, the tip timing each side reads, misses,
+//   the see-saw, collisions), then runs every pair of plans in tools/plans once (all volleys good) to make sure
+//   none of them throws.  --pairs prints each pair's end times, tips and warnings.
+"use strict";
+const fs = require('fs'), path = require('path');
+const HS = require('./hive_sim.js');
+const window = {}; eval(fs.readFileSync(path.join(__dirname, 'points.js'), 'utf8'));   // window.PLAN_POINTS
+const POINTS = window.PLAN_POINTS.points;
+
+let fails = 0;
+const ok = (cond, what) => { if (!cond) { fails++; console.log('FAIL  ' + what); } else console.log('ok    ' + what); };
+const near = (a, b) => a !== undefined && Math.abs(a - b) < 0.011;
+const ev = (res, kind, robot) => res.events.filter(e => e.kind === kind && (robot === undefined || e.robot === robot));
+
+const START_G = { x: 24, y: 24, headingDeg: 90 }, START_L = { x: 24, y: 120, headingDeg: -90 };
+const plan = (startPose, blocks) => ({ name: 't', startPose, blocks });
+const shoot = () => ({ type: 'shoot' });
+const wait = ms => ({ type: 'wait', ms });
+const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: a }, { name: 'B', plan: b }], points: POINTS }, extra || {}));
+
+// 1. Two good volleys at the garden end tip the hive; the loading robot's wait ends tipTime - seenInterval after.
+{
+  const res = run(plan(START_G, [shoot(), shoot()]), plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 10000 }]));
+  const v = ev(res, 'volley', 0);
+  ok(v.length === 2 && v[0].result === 'good' && v[1].result === 'tip' && near(v[1].t, 3.0), 'two good garden volleys: the first tip starts at 3.0 s');
+  ok(near((ev(res, 'waitDone', 1)[0] || {}).t, 4.8), 'loading robot sees up at T0 + 2.0 - 0.2 = 4.8 s');
+  ok(near((ev(res, 'tipDone')[0] || {}).t, 5.0), 'hive fully tipped at T0 + 2.0 = 5.0 s');
+}
+// 2. The shooter's side still reads up for seenInterval after T0, then down.
+{
+  const chk = { type: 'checkHive', ifUp: [], ifTipped: [] };
+  const a1 = run(plan(START_G, [shoot(), shoot(), wait(100), chk]), plan(START_L, []));
+  const a2 = run(plan(START_G, [shoot(), shoot(), wait(300), chk]), plan(START_L, []));
+  ok((ev(a1, 'check', 0)[0] || {}).up === true, 'garden check 0.1 s after the tip starts: still UP');
+  ok((ev(a2, 'check', 0)[0] || {}).up === false, 'garden check 0.3 s after the tip starts: TIPPED');
+  // the waiting side reads down in the middle of the tip
+  const b1 = run(plan(START_G, [shoot(), shoot()]), plan(START_L, [wait(4000), chk]));
+  ok((ev(b1, 'check', 1)[0] || {}).up === false, 'loading check at 4.0 s (mid-tip): not up yet');
+}
+// 3. A miss doesn't count: one good volley, no tip, the wait times out.
+{
+  const a = plan(START_G, [shoot(), shoot()]);
+  const res = HS.run({ robots: [{ name: 'A', plan: a, shots: { 'blocks[0]': 'miss' } }, { name: 'B', plan: plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 6000 }]) }], points: POINTS });
+  ok(ev(res, 'volley', 0).map(e => e.result).join() === 'miss,good', 'a Miss then a Good: miss, 1/2');
+  ok(!ev(res, 'tipDone').length && near((ev(res, 'waitTimeout', 1)[0] || {}).t, 6.0), 'no tip; the loading wait times out at 6.0 s');
+}
+// 4. checkHive remember sets its flag only when tipped, and ifFlag follows it.
+{
+  const b = plan(START_L, [{ type: 'checkHive', remember: 'early', ifUp: [], ifTipped: [] },
+    { type: 'ifFlag', flag: 'early', ifSet: [shoot()], ifNotSet: [] }]);
+  const res = run(plan(START_G, []), b);
+  ok((ev(res, 'check', 1)[0] || {}).up === false && ev(res, 'flag', 1).length === 0 && ev(res, 'volley', 1).length === 1, 'loading check before any tip: tipped, remember set, ifFlag takes if set');
+}
+// 5. Two volleys from different robots add up; volleys while the hive moves are wasted; the second tip see-saws back.
+{
+  const a = plan(START_G, [shoot(), wait(500), shoot()]);   // ends 1.5 and 3.5
+  const b = plan({ x: 30, y: 30, headingDeg: 0 }, [wait(1000), shoot(),   // 2.5: garden 2/2 with A's first -> tip at 2.5
+    { type: 'goto', x: 30, y: 110, headingDeg: 0, timeoutMs: 5000 }, { type: 'waitHiveUp', timeoutMs: 0 }, shoot(), shoot()]);
+  const res = run(a, b);
+  const all = ev(res, 'volley').map(e => e.result);
+  ok(all.slice(0, 3).join() === 'good,tip,wasted', 'volleys from both robots count together; one during the tip is wasted');
+  ok(ev(res, 'tipDone').length === 2, 'the loading side tips too (second tip)');
+  const last = res.frames[res.frames.length - 1].hive;
+  ok(last.gardenUp === true && last.count === 0, 'after the second tip the garden side is up again (see-saw)');
+}
+// 6. Robots driving at each other collide.
+{
+  const a = plan({ x: 20, y: 60, headingDeg: 0 }, [{ type: 'goto', x: 50, y: 60, headingDeg: 0, timeoutMs: 5000 }]);
+  const b = plan({ x: 50, y: 30, headingDeg: 90 }, [{ type: 'goto', x: 50, y: 90, headingDeg: 90, timeoutMs: 5000 }]);
+  const res = run(a, b);
+  ok(ev(res, 'collision').length >= 1 && res.warnings.some(w => /collide/.test(w.text)), 'crossing paths: collision found');
+  const c = run(plan(START_G, []), plan(START_L, []));
+  ok(!ev(c, 'collision').length, 'robots far apart: no collision');
+}
+// 7. Shoot keys from listShoots match the keys the simulator uses.
+{
+  const p = plan(START_G, [{ type: 'checkHive', ifUp: [shoot()], ifTipped: [{ type: 'parallel', blocks: [shoot(), wait(10)] }] }]);
+  const keys = HS.listShoots(p).map(s => s.key);
+  ok(keys.join() === 'blocks[0].ifUp[0],blocks[0].ifTipped[0].blocks[0]', 'listShoots keys: ' + keys.join(' '));
+  const res = HS.run({ robots: [{ name: 'A', plan: p, shots: { 'blocks[0].ifUp[0]': 'miss' } }], points: POINTS });
+  ok((ev(res, 'volley', 0)[0] || {}).result === 'miss', 'a Miss on a shoot inside a branch is used');
+}
+// 8. Every pair of real plans runs.
+{
+  const dir = path.join(__dirname, '..', 'plans');
+  const plans = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => ({ name: f.slice(0, -5), plan: JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) }));
+  let runs = 0, errs = 0;
+  for (const a of plans) for (const b of plans) {
+    if (a === b) continue;
+    try {
+      const res = HS.run({ robots: [{ name: a.name, plan: a.plan }, { name: b.name, plan: b.plan }], points: POINTS }); runs++;
+      if (process.argv.includes('--pairs')) console.log(`      ${a.name} + ${b.name}: ends ${res.robots.map(r => r.endT == null ? 'never' : r.endT.toFixed(1)).join(' / ')} s, tips ${ev(res, 'tipDone').length}${res.warnings.length ? ', ' + res.warnings.map(w => w.text).join('; ') : ''}`);
+    } catch (e) { errs++; console.log(`FAIL  ${a.name} + ${b.name}: ${e.stack}`); }
+  }
+  ok(errs === 0, `${runs} plan pairs from tools/plans run without errors`);
+  fails += errs ? 0 : 0;
+}
+console.log(fails ? `${fails} FAILED` : 'all passed');
+process.exit(fails ? 1 : 0);

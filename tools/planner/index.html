@@ -118,6 +118,7 @@
     <button id="btnUndo" disabled>↶ Undo</button><button id="btnRedo" disabled>↷ Redo</button>
     <button id="btnLoad" title="Open a plan file from anywhere">Load…</button>
     <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
+    <a href="hive.html" target="_blank" class="hint" title="The Hive: run two saved plans together against a simulated hive (display only)">Open The Hive</a>
     <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </span>
@@ -212,14 +213,15 @@
 </main>
 
 <div id="saveMsg" role="status"></div>
+<script src="field.js"></script>
 <script src="points.js"></script>
 <script src="routes.js"></script>
 <script src="moves.js"></script>
 <script>
 "use strict";
+// Field constants, path shapes, the drive-time estimate and the field drawing are in field.js (shared with The Hive).
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
-const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 1.5;
-const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AUDIENCE / FAR in ShooterSubsystem
+const { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SPEED_FACTOR, SHOOT_S, GOALS, ART, OBSTACLES, pathPts, plen, robotHits } = FIELDKIT;
 
 // Block types: [field, kind, default, options]
 const SCHEMA = {
@@ -582,38 +584,12 @@ document.getElementById('ptReset').onclick = () => {
 };
 
 // ---------- geometry / simulation ----------
-function pathPts(p0, b) {
-  const via = (b.via || []).slice(0, 2);
-  const P = [p0, ...via, { x: b.x, y: b.y }];
-  const pts = [], N = 30;
-  for (let i = 0; i <= N; i++) {
-    const t = i / N, u = 1 - t;
-    if (P.length === 2) pts.push({ x: u*P[0].x + t*P[1].x, y: u*P[0].y + t*P[1].y });
-    else if (P.length === 3) pts.push({ x: u*u*P[0].x + 2*u*t*P[1].x + t*t*P[2].x, y: u*u*P[0].y + 2*u*t*P[1].y + t*t*P[2].y });
-    else pts.push({ x: u*u*u*P[0].x + 3*u*u*t*P[1].x + 3*u*t*t*P[2].x + t*t*t*P[3].x, y: u*u*u*P[0].y + 3*u*u*t*P[1].y + 3*u*t*t*P[2].y + t*t*t*P[3].y });
-  }
-  return pts;
-}
-const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i-1].x, p.y - pts[i-1].y) : 0, 0);
 // Robot footprint: LENGTH along the heading (front to back) x WIDTH across it, plus a clearance gap all round.
 function robotSize() {
   const v = id => num(parseFloat(document.getElementById(id).value), 0);
   // O: how far the frame's middle is AHEAD of the pose point (the spin center, which odometry tracks); negative = behind
   const o = parseFloat(document.getElementById('robotO').value);
   return { L: v('robotL') || 15, W: v('robotW') || 12, C: v('robotC'), O: isNaN(o) ? 0 : o };
-}
-// Does the robot, with its spin center at (x, y) and facing hRad, overlap the axis-aligned rectangle k?  (separating axes)
-function robotHits(x, y, hRad, k, r) {
-  if (![x, y, hRad].every(isFinite)) return false;   // a bad number must never read as a hit (every test below would fall through to true); the missing-heading warning reports it
-  const a = r.L / 2 + r.C, b = r.W / 2 + r.C, c = Math.cos(hRad), s = Math.sin(hRad);
-  x += r.O * c; y += r.O * s;   // move to the middle of the frame
-  const x1 = Math.min(k.x1, k.x2), x2 = Math.max(k.x1, k.x2), y1 = Math.min(k.y1, k.y2), y2 = Math.max(k.y1, k.y2);
-  const hx = (x2 - x1) / 2, hy = (y2 - y1) / 2, dx = x - (x1 + x2) / 2, dy = y - (y1 + y2) / 2;
-  if (Math.abs(dx) >= hx + a * Math.abs(c) + b * Math.abs(s)) return false;       // world x axis
-  if (Math.abs(dy) >= hy + a * Math.abs(s) + b * Math.abs(c)) return false;       // world y axis
-  if (Math.abs(dx * c + dy * s) >= a + hx * Math.abs(c) + hy * Math.abs(s)) return false;     // robot's forward axis
-  if (Math.abs(-dx * s + dy * c) >= b + hx * Math.abs(s) + hy * Math.abs(c)) return false;    // robot's side axis
-  return true;
 }
 // Does a goto's path hit k?  Walks the path about every inch with the heading turning linearly from h0 to h1
 // degrees (the shortest way round), as the generated paths' linear heading does.
@@ -628,20 +604,7 @@ function hitsRobot(pts, h0, h1, k) {
   }
   return false;
 }
-function drawRobot(x, y, hDeg, col, w) {
-  const r = robotSize(), h = hDeg * Math.PI / 180, c = Math.cos(h), s = Math.sin(h);
-  const pt = (f, sd) => [px(x + f * c - sd * s), py(y + f * s + sd * c)];
-  cx.strokeStyle = col; cx.lineWidth = w; cx.globalAlpha = 0.55;
-  cx.beginPath();
-  const f1 = r.O + r.L / 2, f0 = r.O - r.L / 2;   // front and back edges, measured from the spin center
-  [[f1, r.W / 2], [f1, -r.W / 2], [f0, -r.W / 2], [f0, r.W / 2]].forEach(([f, sd], i) => { const p = pt(f, sd); i ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1]); });
-  cx.closePath(); cx.stroke(); cx.globalAlpha = 1;
-  const nose = pt(f1, 0), mid = pt(0, 0);   // line from the spin center (the pose) to the front edge
-  cx.beginPath(); cx.moveTo(mid[0], mid[1]); cx.lineTo(nose[0], nose[1]); cx.stroke();
-  // line across the robot 3 in behind the front edge
-  const l1 = pt(f1 - 3, r.W / 2), l2 = pt(f1 - 3, -r.W / 2);
-  cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
-}
+function drawRobot(x, y, hDeg, col, w) { FIELDKIT.drawRobot({ cx, px, py }, robotSize(), x, y, hDeg, col, w); }
 
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
 const simTip = new WeakSet();   // check hive blocks previewed as TIPPED (view only: never saved, never sent to the robot; reset by reload / undo that rebuilds blocks)
@@ -695,9 +658,7 @@ function simulate() {
           for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(gp, g.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `goto (after the other branch) hits the ${k.label}` : `goto (after the other branch) crosses keep-out "${k.label || 'zone'}"`, b });
         }
         out.segs.push({ b, pts, alt });
-        const len = plen(pts), spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
-        let time = len < 0.5 ? 0 : len / spd;
-        if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
+        const time = FIELDKIT.gotoTime(b, plen(pts));   // field.js: the same estimate The Hive uses
         const nm = 'goto';
         if (alt !== 2) out.moves.push({ t0: at, dur: time, pts, h0: pos.h, h1: num(b.headingDeg, 0) });   // the animation follows the hive-up branch
         if (typeof b.headingDeg !== 'number') out.warn.push({ text: `${nm}: has no heading (the robot refuses the plan)`, b });
@@ -868,57 +829,8 @@ pane.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault()
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ALT_COLORS = ['--main', '--alt1', '--alt2'];
 
-// Red-side field elements, Pedro inches (origin bottom-left, y up, red wall on the left), from the
-// BIOBUZZ game manual section 9 (TU06): field 144 x 144, tiles 24 in, positions read from Figures 9-2 and
-// 9-3 and measured to about +-1 in (the manual's own tolerance).  Drawing only: the robot doesn't use these.
-const ART = {
-  loadingZone: { x1: 0, y1: 96, x2: 11, y2: 120 },                 // 23 x 11 in, set by tile seams
-  garden:      { x1: 0, y1: 0,  x2: 23, y2: 2 },                   // red tape in the bottom-left corner
-  flowers:     [{ x: 3, y: 48, wall: 'left' }, { x: 48, y: 141, wall: 'top' }],   // 4.3 in housing on the wall
-  // Hive frame: 49.46 wide (x 47.3..96.7, centred on the field) x 38.95 deep (y 52.5..91.5).  The red-side
-  // triangle's legs stand on a strip along x = 47.3; the crossbar runs from its apex to the centre line.
-  hiveX: 47.27, hiveY1: 52.5, hiveY2: 91.5, hiveCentreY: 72,
-};
-// Field elements a path must not run into (checked like keep-out zones, with the robot's footprint).  The hive
-// legs: the whole leg strip is treated as solid.  That is cautious: the sloped legs only block low
-// down, so a robot may fit through the middle of the gap, but the planner doesn't assume it.
-const OBSTACLES = [{ label: 'hive legs', fixed: true, x1: ART.hiveX, y1: ART.hiveY1, x2: ART.hiveX + 2.4, y2: ART.hiveY2 }];
 const DW = () => rotated ? cv.height : cv.width, DH = () => rotated ? cv.width : cv.height;   // size of the drawing space
-function drawArtifacts() {
-  const rect = (x1, y1, x2, y2) => cx.rect(px(x1), py(y2), px(x2) - px(x1), py(y1) - py(y2));
-  const red = css('--keepline'), mute = css('--muted');
-  cx.save(); cx.font = '11px system-ui';
-  // centre line: the blue half is not shown
-  cx.strokeStyle = mute; cx.setLineDash([6, 4]); cx.lineWidth = 1.5;
-  cx.beginPath(); cx.moveTo(px(FIELD_W) - 1, 0); cx.lineTo(px(FIELD_W) - 1, DH()); cx.stroke();
-  cx.setLineDash([]); cx.fillStyle = mute; cx.fillText('centre line', px(FIELD_W) - 66, 14);
-  // garden + loading zone (red tape)
-  cx.fillStyle = 'rgba(220,38,38,.35)'; cx.strokeStyle = red; cx.lineWidth = 2;
-  for (const z of [ART.garden, ART.loadingZone]) { cx.beginPath(); rect(z.x1, z.y1, z.x2, z.y2); cx.fill(); cx.stroke(); }
-  cx.fillStyle = red;
-  cx.fillText('garden', px(ART.garden.x2) + 4, py(0) - 4);
-  cx.fillText('loading zone', px(ART.loadingZone.x2) + 4, py(108) + 4);
-  // flowers
-  for (const f of ART.flowers) {
-    cx.fillStyle = '#e8b923'; cx.strokeStyle = '#8a6d00'; cx.lineWidth = 1.5;
-    cx.beginPath(); rect(f.x - 2.15, f.y - 2.15, f.x + 2.15, f.y + 2.15); cx.fill(); cx.stroke();
-    cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(px(f.x), py(f.y), px(1.4), 0, 7); cx.fill(); cx.stroke();
-    cx.fillStyle = mute;
-    if (f.wall === 'left') cx.fillText('flower', px(f.x) + 14, py(f.y) + 4);
-    else cx.fillText('flower', px(f.x) + 14, py(f.y) + 4);
-  }
-  // hive frame: footprint (dashed), crossbar overhead (dashed), leg strip and feet
-  cx.strokeStyle = mute; cx.lineWidth = 1; cx.setLineDash([3, 3]);
-  cx.beginPath(); rect(ART.hiveX, ART.hiveY1, FIELD_W, ART.hiveY2); cx.stroke();
-  cx.setLineDash([]); cx.lineWidth = 2;
-  cx.beginPath(); cx.moveTo(px(ART.hiveX + 1.2), py(ART.hiveCentreY)); cx.lineTo(px(FIELD_W), py(ART.hiveCentreY)); cx.stroke();
-  cx.fillStyle = '#6b7280'; cx.beginPath(); rect(ART.hiveX, ART.hiveY1, ART.hiveX + 2.4, ART.hiveY2); cx.fill();
-  cx.fillStyle = '#374151';
-  for (const y of [ART.hiveY1, ART.hiveY2]) { cx.beginPath(); rect(ART.hiveX - 0.5, y - 1.8, ART.hiveX + 3, y + 1.8); cx.fill(); }
-  cx.fillStyle = mute; cx.fillText('hive legs', px(ART.hiveX) - 52, py(ART.hiveCentreY) - 6);
-  cx.fillText('crossbar', px(60) - 14, py(ART.hiveCentreY) - 5);
-  cx.restore();
-}
+function drawArtifacts() { FIELDKIT.drawArtifacts({ cx, px, py, DH: DH(), red: css('--keepline'), mute: css('--muted') }); }   // field.js
 
 let labelHits = [];   // named-point name boxes (canvas px), drawn last so they're on top
 const textProto = CanvasRenderingContext2D.prototype.fillText;
