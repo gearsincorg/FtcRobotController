@@ -23,7 +23,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check import bezier, plen, POINTS, MAX_PATH_SPEED, SPEED_FACTOR, TOOLS  # noqa: E402
+from check import bezier, plen, POINTS, drive_time, top_speed, TOOLS  # noqa: E402
 
 BY_NAME = {p['name']: pid for pid, p in POINTS.items()}
 CHECK_WAIT_MS = 750          # a tip check right after a shot waits this long: the last ball is still in flight
@@ -157,14 +157,10 @@ def top_flower_cycle(frm):
 
 
 # ---------------------------------------------------------------- timeouts
-def exp_time(p0, b):
-    pts = bezier(p0, (b['x'], b['y']), b.get('via'))
-    L = plen(pts)
-    spd = min(b['maxSpeed'] if b.get('maxSpeed', 0) > 0 else MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR
-    return 0 if L < 0.5 else L / spd
+TIMEOUT_MARGIN_S = 1.5   # as tools/planner/moves.js: a timeout is the drive estimate plus this, only a backstop
 
 
-def open_ms(exp_s): return max(500, int(math.ceil(max(exp_s * 1.4, exp_s + 0.6) * 10)) * 100)
+def timeout_ms(s): return int(math.ceil(s * 10)) * 100
 
 
 def finish(blocks, pose):
@@ -172,19 +168,23 @@ def finish(blocks, pose):
     for b in blocks:
         t = b['type']
         if t == 'goto':
-            e = exp_time(pose, b)
+            e = drive_time(plen(bezier(pose, (b['x'], b['y']), b.get('via'))), top_speed(b))
             if not b.pop('_fixed'):
-                b['timeoutMs'] = open_ms(e)
+                b['timeoutMs'] = timeout_ms(e + TIMEOUT_MARGIN_S)
             b.pop('_solid')
             pose = (b['x'], b['y'])
         elif t == 'path':
             legs = b['blocks']
+            lens = []
             for leg in legs:
-                e = exp_time(pose, leg)
-                if not leg.pop('_fixed'):
-                    leg['timeoutMs'] = open_ms(e)
-                leg.pop('_solid')
+                lens.append(plen(bezier(pose, (leg['x'], leg['y']), leg.get('via'))))
                 pose = (leg['x'], leg['y'])
+            total = sum(lens)
+            whole = drive_time(total, total / sum(n / top_speed(g) for n, g in zip(lens, legs))) if total >= 0.5 else 0
+            for n, leg in zip(lens, legs):   # one move: its time and one margin shared between the legs
+                if not leg.pop('_fixed'):
+                    leg['timeoutMs'] = timeout_ms((whole * n / total if total else 0) + TIMEOUT_MARGIN_S / len(legs))
+                leg.pop('_solid')
         elif t in ('parallel', 'sequence'):
             p = pose
             for k in b['blocks']:

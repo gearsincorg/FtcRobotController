@@ -221,7 +221,8 @@
 "use strict";
 // Field constants, path shapes, the drive-time estimate and the field drawing are in field.js (shared with The Hive).
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
-const { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SPEED_FACTOR, SHOOT_S, GOALS, ART, OBSTACLES, pathPts, plen, robotHits } = FIELDKIT;
+const { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, GOALS, ART, OBSTACLES, pathPts, plen, robotHits } = FIELDKIT;
+const legTime = new Map();   // goto -> its share of its path block's time (set just before the leg is estimated)
 
 // Block types: [field, kind, default, options]
 const SCHEMA = {
@@ -658,7 +659,8 @@ function simulate() {
           for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(gp, g.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `goto (after the other branch) hits the ${k.label}` : `goto (after the other branch) crosses keep-out "${k.label || 'zone'}"`, b });
         }
         out.segs.push({ b, pts, alt });
-        const time = FIELDKIT.gotoTime(b, plen(pts));   // field.js: the same estimate The Hive uses
+        const time = legTime.get(b) ?? FIELDKIT.gotoTime(b, plen(pts));   // field.js: the same estimate The Hive uses
+        legTime.delete(b);
         const nm = 'goto';
         if (alt !== 2) out.moves.push({ t0: at, dur: time, pts, h0: pos.h, h1: num(b.headingDeg, 0) });   // the animation follows the hive-up branch
         if (typeof b.headingDeg !== 'number') out.warn.push({ text: `${nm}: has no heading (the robot refuses the plan)`, b });
@@ -723,6 +725,12 @@ function simulate() {
       case 'path': {
         if (!b.blocks.length) out.warn.push({ text: 'a path has no gotos', b });
         if (b.blocks.some(k => k.type !== 'goto')) out.warn.push({ text: 'a path can only hold gotos', b });
+        let from = pos;
+        const legs = b.blocks.filter(k => k.type === 'goto'), lens = legs.map(k => {
+          const to = { x: num(k.x, from.x), y: num(k.y, from.y) }, len = plen(pathPts(from, { ...to, via: k.via }));
+          from = to; return len;
+        });
+        FIELDKIT.pathTimes(legs, lens).forEach((t, i) => legTime.set(legs[i], t));
         return run(b.blocks, pos, alt, out, at, gh);
       }
     }

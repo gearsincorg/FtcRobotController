@@ -21,7 +21,7 @@
       "headingDeg": -180,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 900,
+      "timeoutMs": 2400,
       "move": "m2",
       "part": "goto"
     },
@@ -48,7 +48,7 @@
               "y": 120
             }
           ],
-          "timeoutMs": 2300,
+          "timeoutMs": 3500,
           "move": "m3",
           "part": "goto"
         },
@@ -78,7 +78,7 @@
               "y": 96
             }
           ],
-          "timeoutMs": 2300,
+          "timeoutMs": 3400,
           "move": "m4",
           "part": "goto"
         }
@@ -99,7 +99,7 @@
               "y": 76.5
             }
           ],
-          "timeoutMs": 3700,
+          "timeoutMs": 4000,
           "move": "m5",
           "part": "goto"
         },
@@ -135,7 +135,7 @@
                   "y": 15
                 }
               ],
-              "timeoutMs": 1500,
+              "timeoutMs": 2900,
               "untilStopped": true,
               "move": "m7",
               "part": "harvest.goto"
@@ -162,7 +162,7 @@
                   "y": 14
                 }
               ],
-              "timeoutMs": 1500,
+              "timeoutMs": 2900,
               "move": "m7",
               "part": "shoot.goto"
             },
@@ -211,7 +211,7 @@
               "y": 92
             }
           ],
-          "timeoutMs": 3900,
+          "timeoutMs": 4000,
           "move": "m8",
           "part": "goto"
         }
