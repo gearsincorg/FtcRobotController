@@ -116,9 +116,9 @@ public class VisionSubsystem extends SubsystemBase {
     // angle, adjust this.
     public static double CAMERA_PITCH_DEG = 45;
     // The hive tag's angle against gravity with the hive up (hiveAngleDeg()).  The tag is on the
-    // underside of the hive, facing down; square-on it read pitch 10 with the hive up, so 45 + 10.
-    // Calibrate: the init Hive line's "ang" with the hive up.
-    public static double HIVE_UP_ANGLE_DEG = 55;
+    // underside of the hive, facing down; measured on the field 2026-12-08 (flat reads about 30 deg
+    // of tilt).  Calibrate: the init Hive line's "ang" with the hive up.
+    public static double HIVE_UP_ANGLE_DEG = 57;
     // Tilt reported when the cluster isn't seen: counts as above the threshold (tipped down).
     public static final double NO_CLUSTER_TILT_DEG = 90;
 
@@ -336,12 +336,17 @@ public class VisionSubsystem extends SubsystemBase {
      * product is the sine of the angle.  Roll is a spin about the tag's own normal, so it drops out;
      * yaw (viewing off square) is what made raw pitch change with the viewing angle.  Square-on it is
      * CAMERA_PITCH_DEG + pitch.  Camera roll is assumed 0.
+     * Past flat the z axis leans back toward the robot (its dot product with horizontal forward,
+     * (0, sin phi, cos phi), goes negative) and the angle carries on past 90; the sine alone would
+     * fold back, making a tipped hive read as up.
      */
     private static double hiveAngleDeg(AprilTagPoseFtc p) {
         double phi = Math.toRadians(CAMERA_PITCH_DEG);
         double pitch = Math.toRadians(p.pitch), yaw = Math.toRadians(p.yaw);
-        double s = Math.sin(phi) * Math.cos(pitch) * Math.cos(yaw) + Math.cos(phi) * Math.sin(pitch);
-        return Math.toDegrees(Math.asin(Math.max(-1.0, Math.min(1.0, s))));
+        double up = Math.sin(phi) * Math.cos(pitch) * Math.cos(yaw) + Math.cos(phi) * Math.sin(pitch);
+        double ahead = Math.cos(phi) * Math.cos(pitch) * Math.cos(yaw) - Math.sin(phi) * Math.sin(pitch);
+        double angle = Math.toDegrees(Math.asin(Math.max(-1.0, Math.min(1.0, up))));
+        return (ahead >= 0) ? angle : 180 - angle;
     }
 
     /**
