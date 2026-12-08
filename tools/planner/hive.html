@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Hive</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg fill='%23f7c600' stroke='%231d2129' stroke-width='3'%3E%3Cpolygon points='32,6 46,14 46,30 32,38 18,30 18,14'/%3E%3Cpolygon points='18,30 32,38 32,54 18,62 4,54 4,38'/%3E%3Cpolygon points='46,30 60,38 60,54 46,62 32,54 32,38'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2129; --muted: #667085; --line: #d5d9e0;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+    --field: #e9ecf1; --grid: #c9ced8; --keepline: #dc2626;
+    --ra: #2563eb; --rb: #c026d3; --up: #15803d; --down: #9ca3af;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a; --panel: #1e2127; --ink: #e8eaee; --muted: #9aa3b2; --line: #343944;
+      --accent: #60a5fa; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171;
+      --field: #23272f; --grid: #3a404c; --keepline: #f87171;
+      --ra: #60a5fa; --rb: #e879f9; --up: #4ade80; --down: #6b7280;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 16px; color: var(--accent); }
+  header .brand svg { width: 26px; height: 26px; }
+  main { display: grid; grid-template-columns: minmax(300px, 46%) minmax(340px, 1fr); gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  @media (min-width: 861px) {
+    body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    main { flex: 1; min-height: 0; align-items: stretch; padding-bottom: 0; }
+    main > section { overflow: auto; min-width: 0; padding-bottom: 16px; }
+    .mapcol { display: flex; flex-direction: column; }
+    #mapPane { flex: 1 1 auto; min-height: 300px; }
+  }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .card h2 i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+  #mapPane { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+  canvas { display: block; background: var(--field); }
+  button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  input[type=number] { width: 70px; }
+  select { max-width: 260px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+  label { color: var(--muted); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .msg { font-size: 13px; margin: 2px 0; } .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
+  .shots { margin-top: 6px; }
+  .shot { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; font-size: 13px; }
+  .shot .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shot .res { font-size: 12px; color: var(--muted); min-width: 64px; text-align: right; }
+  .shot.ran { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .shot.now { box-shadow: inset 3px 0 0 var(--accent); }
+  .gm { min-width: 58px; font-weight: 600; font-size: 12px; padding: 2px 6px; }
+  .gm.good { background: var(--ok); color: #fff; border-color: var(--ok); }
+  .gm.miss { background: var(--bad); color: #fff; border-color: var(--bad); }
+  .now { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 1.4em; }
+  .now b { color: var(--ink); font-weight: 600; }
+  #events { font-size: 13px; max-height: 40vh; overflow: auto; }
+  .ev { display: flex; gap: 8px; padding: 1px 4px; border-radius: 4px; cursor: pointer; }
+  .ev:hover { background: var(--bg); }
+  .ev .tm { min-width: 44px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ev .who { min-width: 18px; font-weight: 700; }
+  .ev.future { opacity: .4; }
+  .ev.tip { font-weight: 600; }
+  .ev.bad { color: var(--bad); }
+  .legend span { margin-right: 12px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand" title="The Hive: two BIOBUZZ autos run together against a simulated hive (display only)"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#f7c600" stroke="#1d2129" stroke-width="3"><polygon points="32,6 46,14 46,30 32,38 18,30 18,14"/><polygon points="18,30 32,38 32,54 18,62 4,54 4,38"/><polygon points="46,30 60,38 60,54 46,62 32,54 32,38"/></g></svg>The Hive</span>
+  <button id="btnProject" title="Pick the FtcRobotController folder (read only) to list tools/plans">Set project folder</button>
+  <button id="btnReconnect" hidden title="Chrome asks again each session before reading the project folder">Reconnect</button>
+  <button id="btnReload" title="Read the plan list and the two chosen plans again">Reload plans</button>
+  <a href="index.html" class="hint" title="Open the planner (editing)">Open Stinger</a>
+  <span id="status" class="msg"></span>
+</header>
+<main>
+  <section class="mapcol">
+    <div class="row">
+      <button id="zoomOut">−</button><button id="zoomFit">Fit</button><button id="zoomIn">+</button>
+      <span class="legend"><span style="color:var(--ra)">■ Robot A</span><span style="color:var(--rb)">■ Robot B</span><span>faint dashed = branches not taken</span><span>● good ★ tip ✕ miss ○ wasted</span></span>
+    </div>
+    <div id="mapPane"><canvas id="cv" width="300" height="600"></canvas></div>
+    <div class="row">
+      <button id="play">▶ Play</button>
+      <button id="restart" title="Back to 0 s">⏮</button>
+      <input type="range" id="slider" min="0" max="1000" value="0" style="flex:1;min-width:80px">
+      <span id="time" class="hint" style="min-width:96px;text-align:right">0.0 / 0.0 s</span>
+      <select id="speed" title="Playback speed"><option value="0.5">×0.5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="4">×4</option></select>
+    </div>
+    <div class="hint">Display only: nothing here changes a plan. Timing is the planner's rough estimate (as in Stinger). Both robots are RED-side plans; the opponents are not simulated. A volley is one result (no ball counts). The hive model is not yet checked against the real field.</div>
+  </section>
+  <section>
+    <div class="card"><h2>Hive</h2>
+      <div class="row">
+        <label title="Good volleys into the up side that start a tip (from either robot)">volleys to tip <input type="number" id="hvN" min="1" step="1"></label>
+        <label title="From the volley that starts the tip to the hive fully tipped">tip time <input type="number" id="hvT" min="0" step="0.1"> s</label>
+        <label title="The shot side still reads up this long after the tip starts; the waiting side reads up this long before it ends">seen interval <input type="number" id="hvS" min="0" step="0.05"> s</label>
+      </div>
+      <div class="msg" id="hiveNow"></div>
+    </div>
+    <div class="card" id="cardA"></div>
+    <div class="card" id="cardB"></div>
+    <div class="card"><h2>Summary</h2><div id="summary"></div></div>
+    <div class="card"><h2>Events</h2><div class="hint">Click an event to jump to it.</div><div id="events"></div></div>
+  </section>
+</main>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<script src="field.js"></script>
+<script src="points.js"></script>
+<script src="hive_sim.js"></script>
+<script>
+"use strict";
+const FK = FIELDKIT, HS = HIVESIM;
+const { FIELD, FIELD_W, MARGIN_W, GOALS, ART, HIVE_MID_Y } = FK;
+const POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const COLORS = ['--ra', '--rb'], NAMES = ['A', 'B'];
+
+// ---------- state (kept in the browser: the chosen plans, delays, Good / Miss choices per plan, hive settings) ----------
+let state = { hive: { ...HS.DEFAULTS }, robots: [{ plan: '', delayS: 0 }, { plan: '', delayS: 0 }], shots: {} };   // shots[planName][key] = 'miss'
+try { const s = JSON.parse(localStorage.getItem('hiveState')); if (s && s.robots) state = Object.assign(state, s); } catch (e) {}
+const keep = () => { try { localStorage.setItem('hiveState', JSON.stringify(state)); } catch (e) {} };
+const loaded = [null, null];   // { name, plan }
+let res = null, staticCache = [[], []];
+const anim = { t: 0, playing: false, last: 0, raf: 0 };
+
+// ---------- where plans come from: the project folder (read only), the page's own server, or Load… ----------
+const sources = new Map();   // name -> async () => plan JSON
+let projectDir = null;
+const idbOpen = () => new Promise((res, rej) => { const r = indexedDB.open('ftcPlanner', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idbGet(k) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function idbSet(k, v) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); q.onsuccess = () => res(); q.onerror = () => rej(q.error); }); }
+const status = (t, cls) => { const e = $('status'); e.textContent = t; e.className = 'msg ' + (cls || ''); };
+async function plansDir(h) { const t = await h.getDirectoryHandle('tools'); return t.getDirectoryHandle('plans'); }
+async function listFolder() {
+  if (!projectDir) return 0;
+  let n = 0;
+  for await (const [name, h] of (await plansDir(projectDir)).entries())
+    if (h.kind === 'file' && name.endsWith('.json')) { sources.set(name.slice(0, -5), async () => JSON.parse(await (await h.getFile()).text())); n++; }
+  return n;
+}
+async function listHttp() {   // served over HTTP (e.g. python -m http.server at the repo root): read the directory listing
+  if (!location.protocol.startsWith('http')) return 0;
+  try {
+    const html = await (await fetch('../plans/', { cache: 'no-store' })).text();
+    let n = 0;
+    for (const m of html.matchAll(/href="([^"?#]+\.json)"/g)) {
+      const f = decodeURIComponent(m[1].split('/').pop()), name = f.slice(0, -5);
+      if (!sources.has(name)) { sources.set(name, async () => (await fetch('../plans/' + encodeURIComponent(f), { cache: 'no-store' })).json()); n++; }
+    }
+    return n;
+  } catch (e) { return 0; }
+}
+async function connect(h, ask) {
+  let p = await h.queryPermission({ mode: 'read' });
+  if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'read' });
+  if (p !== 'granted') { projectDir = null; $('btnReconnect').hidden = false; return false; }
+  try { await plansDir(h); } catch (e) { status('That folder has no tools/plans: pick the FtcRobotController folder.', 'bad'); return false; }
+  projectDir = h; $('btnReconnect').hidden = true; return true;
+}
+async function refreshList() {
+  sources.clear();
+  let n = 0;
+  try { n += await listFolder(); } catch (e) { status('Could not read tools/plans: ' + e.message, 'bad'); }
+  n += await listHttp();
+  for (const r of [0, 1]) if (loaded[r] && loaded[r].file) sources.set(loaded[r].name, async () => loaded[r].plan);
+  status(sources.size ? `${sources.size} plans` + (projectDir ? ' (project folder)' : location.protocol.startsWith('http') ? ' (served)' : '') : 'No plans listed: Set project folder, or Load… a plan file.', sources.size ? '' : 'warn');
+  for (const r of [0, 1]) await choose(r, state.robots[r].plan, true);
+  renderCards();
+}
+$('btnProject').onclick = async () => {
+  if (!('showDirectoryPicker' in window)) { status('Picking a folder needs Chrome: use Load… instead.', 'warn'); return; }
+  let h; try { h = await showDirectoryPicker({ id: 'ftc-project', mode: 'read' }); } catch (e) { return; }
+  if (await connect(h, true)) { try { await idbSet('hiveDir', h); } catch (e) {} await refreshList(); }
+};
+$('btnReconnect').onclick = async () => {
+  let h = null; try { h = (await idbGet('projectDir')) || (await idbGet('hiveDir')); } catch (e) {}
+  if (h && await connect(h, true)) await refreshList();
+};
+$('btnReload').onclick = () => refreshList();
+let loadFor = 0;
+$('fileIn').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const plan = JSON.parse(await f.text()), name = f.name.replace(/\.json$/i, '');
+    loaded[loadFor] = { name, plan, file: true }; sources.set(name, async () => plan);
+    state.robots[loadFor].plan = name; keep(); renderCards(); rerun();
+  } catch (err) { alert('Not a plan file: ' + err.message); }
+};
+async function choose(r, name, quiet) {
+  state.robots[r].plan = name || ''; keep();
+  if (!name) { loaded[r] = null; }
+  else if (!(loaded[r] && loaded[r].file && loaded[r].name === name)) {
+    const get = sources.get(name);
+    if (!get) { loaded[r] = null; if (!quiet) status(`Plan ${name} is not listed`, 'warn'); }
+    else { try { loaded[r] = { name, plan: await get() }; } catch (e) { loaded[r] = null; status(`Could not read ${name}: ${e.message}`, 'bad'); } }
+  }
+  staticCache[r] = loaded[r] ? HS.staticSegs(HS.applyPoints(loaded[r].plan, POINTS).plan) : [];
+  if (!quiet) { renderCards(); rerun(); }
+}
+
+// ---------- the robot cards: plan, delay, Good / Miss per shoot ----------
+function blockLabels(plan) {   // key -> short text for the "now" line
+  const out = {};
+  (function w(list, key) {
+    (list || []).forEach((b, i) => {
+      const k = `${key}[${i}]`;
+      out[k] = b.type === 'goto' ? 'goto ' + (b.label || b.point || `(${Math.round(b.x)}, ${Math.round(b.y)})`)
+        : b.type === 'wait' ? `wait ${b.ms} ms` : b.type === 'collect' ? 'collect' : b.type === 'waitHiveUp' ? 'wait hive up' : b.type === 'flower' ? 'flower ' + b.position : b.type;
+      for (const l of ({ checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] })[b.type] || []) w(b[l], `${k}.${l}`);
+    });
+  })(plan.blocks, 'blocks');
+  return out;
+}
+let labelCache = [{}, {}];
+function renderCards() {
+  [0, 1].forEach(r => {
+    const card = $(r ? 'cardB' : 'cardA'), st = state.robots[r], L = loaded[r];
+    const opts = ['<option value="">(no plan)</option>', ...[...sources.keys()].sort().map(n => `<option${n === st.plan ? ' selected' : ''}>${esc(n)}</option>`)];
+    if (st.plan && !sources.has(st.plan)) opts.push(`<option selected>${esc(st.plan)} (not found)</option>`);
+    const shots = L ? HS.listShoots(L.plan) : [];
+    labelCache[r] = L ? blockLabels(L.plan) : {};
+    const mine = state.shots[st.plan] || {};
+    card.innerHTML = `<h2><i style="background:var(${COLORS[r]})"></i>Robot ${NAMES[r]}</h2>
+      <div class="row"><select data-r="${r}" class="pick">${opts.join('')}</select>
+        <button class="small load" data-r="${r}" title="Open a plan file from anywhere">Load…</button>
+        <label title="The start delay from the auto menu">start delay <input type="number" class="dly" data-r="${r}" min="0" max="15" step="1" value="${st.delayS || 0}"> s</label></div>
+      ${!L ? '<div class="hint">Pick a plan.</div>' : `<div class="hint">${shots.length} shoot block${shots.length === 1 ? '' : 's'}: click to switch Good / Miss.${shots.length > 1 ? ' <button class="small allgood" data-r="' + r + '">all Good</button>' : ''}</div>
+      <div class="shots">${shots.map(s => `<div class="shot" data-r="${r}" data-k="${esc(s.key)}"><button class="gm ${mine[s.key] === 'miss' ? 'miss' : 'good'}" data-r="${r}" data-k="${esc(s.key)}">${mine[s.key] === 'miss' ? 'Miss' : 'Good'}</button><span class="t" title="${esc(s.key)}">${esc(s.label)}</span><span class="res"></span></div>`).join('')}</div>
+      <div class="now" id="now${r}"></div>`}`;
+  });
+  document.querySelectorAll('.pick').forEach(e => e.onchange = () => choose(+e.dataset.r, e.value));
+  document.querySelectorAll('.load').forEach(e => e.onclick = () => { loadFor = +e.dataset.r; $('fileIn').click(); });
+  document.querySelectorAll('.dly').forEach(e => e.onchange = () => { state.robots[+e.dataset.r].delayS = Math.max(0, Math.min(15, +e.value || 0)); keep(); rerun(); });
+  document.querySelectorAll('.gm').forEach(e => e.onclick = () => {
+    const name = state.robots[+e.dataset.r].plan, m = state.shots[name] = state.shots[name] || {};
+    if (m[e.dataset.k] === 'miss') delete m[e.dataset.k]; else m[e.dataset.k] = 'miss';
+    keep(); renderCards(); rerun();
+  });
+  document.querySelectorAll('.allgood').forEach(e => e.onclick = () => { delete state.shots[state.robots[+e.dataset.r].plan]; keep(); renderCards(); rerun(); });
+}
+
+// ---------- hive settings ----------
+const hv = [['hvN', 'volleysToTip'], ['hvT', 'tipTime'], ['hvS', 'seenInterval']];
+for (const [id, k] of hv) { $(id).value = state.hive[k]; $(id).onchange = () => { const v = parseFloat($(id).value); if (isFinite(v) && v >= 0) state.hive[k] = k === 'volleysToTip' ? Math.max(1, Math.round(v)) : v; $(id).value = state.hive[k]; keep(); rerun(); }; }
+
+// ---------- run and show ----------
+function rerun() {
+  const robots = [0, 1].map(r => loaded[r] ? { name: NAMES[r] + ': ' + loaded[r].name, plan: loaded[r].plan, delayS: state.robots[r].delayS, shots: state.shots[loaded[r].name] || {} } : null);
+  // keep the robot index = A / B even when only B has a plan
+  res = HS.run({ robots: robots.map(r => r || { name: '', plan: { startPose: { x: -100, y: -100, headingDeg: 0 }, blocks: [] } }), points: POINTS, hive: state.hive });
+  res.present = robots.map(Boolean);
+  anim.t = Math.min(anim.t, res.end);
+  renderEvents(); renderSummary(); draw(); ui();
+}
+function renderSummary() {
+  const out = [];
+  res.robots.forEach((R, i) => {
+    if (!res.present[i]) return;
+    out.push(`<div class="msg ${R.endT == null ? 'bad' : R.endT > FK.BUDGET_S ? 'warn' : 'ok'}"><b style="color:var(${COLORS[i]})">${NAMES[i]}</b> ${R.endT == null ? 'never finishes' : 'done at ' + R.endT.toFixed(1) + ' s'} · volleys ${res.events.filter(e => e.robot === i && e.kind === 'volley').map(e => ({ good: '●', tip: '★', miss: '✕', wasted: '○' })[e.result]).join(' ') || 'none'}${R.flags.length ? ' · flags ' + R.flags.map(esc).join(', ') : ''}</div>`);
+  });
+  const tips = res.events.filter(e => e.kind === 'volley' && e.result === 'tip').map(e => e.t.toFixed(1) + ' s');
+  out.push(`<div class="msg">Tips started at ${tips.length ? tips.join(', ') : '— (no tip)'}</div>`);
+  for (const w of res.warnings) if (w.robot < 0 || res.present[w.robot]) out.push(`<div class="msg bad">${esc(w.text)}</div>`);
+  $('summary').innerHTML = out.join('');
+}
+function renderEvents() {
+  $('events').innerHTML = res.events.filter(e => e.robot < 0 || res.present[e.robot]).map((e, i) =>
+    `<div class="ev ${e.kind === 'volley' && e.result === 'tip' || e.kind === 'tipDone' ? 'tip' : ''} ${/collision/.test(e.kind) || e.result === 'miss' || e.kind === 'waitTimeout' ? 'bad' : ''}" data-t="${e.t}"><span class="tm">${e.t.toFixed(2)}</span><span class="who" style="color:${e.robot < 0 ? 'var(--muted)' : `var(${COLORS[e.robot]})`}">${e.robot < 0 ? '⬢' : NAMES[e.robot]}</span><span>${esc(e.text)}</span></div>`).join('');
+  document.querySelectorAll('.ev').forEach(el => el.onclick = () => { stop(); anim.t = +el.dataset.t; draw(); ui(); });
+}
+function ui() {
+  const end = res ? res.end : 0;
+  if (document.activeElement !== $('slider')) $('slider').value = end > 0 ? Math.round(anim.t / end * 1000) : 0;
+  $('time').textContent = anim.t.toFixed(1) + ' / ' + end.toFixed(1) + ' s';
+  $('play').textContent = anim.playing ? '❚❚ Pause' : '▶ Play';
+  if (!res) return;
+  const f = HS.frameAt(res, anim.t), h = f.hive;
+  const side = g => `<b style="color:var(${h.seen[g] ? '--up' : '--down'})">${g} side ${h.seen[g] ? 'reads UP' : 'reads down'}</b>`;
+  $('hiveNow').innerHTML = `${side('garden')} · ${side('loading')} · ${h.tip ? `TIPPING ${Math.round(h.tip.f * 100)}% (shot into ${h.tip.garden ? 'garden' : 'loading'})` : `${h.gardenUp ? 'garden' : 'loading'} side up, ${h.count}/${state.hive.volleysToTip}`}`;
+  document.querySelectorAll('.ev').forEach(el => el.classList.toggle('future', +el.dataset.t > anim.t + 1e-9));
+  [0, 1].forEach(r => {
+    const now = $('now' + r); if (!now) return;
+    const act = f.active[r] || [];
+    now.innerHTML = f.done[r] ? '<b>done</b>' : act.length ? 'now: ' + act.map(k => '<b>' + esc(labelCache[r][k] || k) + '</b>').join(' + ') : (anim.t < (state.robots[r].delayS || 0) ? 'waiting (start delay)' : '');
+    document.querySelectorAll(`.shot[data-r="${r}"]`).forEach(el => {
+      const k = el.dataset.k, e = res.events.find(x => x.robot === r && x.kind === 'volley' && x.key === k);
+      el.classList.toggle('now', act.includes(k));
+      el.classList.toggle('ran', !!e && e.t <= anim.t + 1e-9);
+      el.querySelector('.res').textContent = !e ? 'not run' : e.t > anim.t + 1e-9 ? 'at ' + e.t.toFixed(1) + ' s' : ({ good: 'counted', tip: 'TIP', miss: 'missed', wasted: 'wasted' })[e.result];
+    });
+  });
+}
+
+// ---------- drawing ----------
+const cv = $('cv'), cx = cv.getContext('2d'), pane = $('mapPane');
+let S = 4, zoom = 1;
+const px = x => x * S, py = y => (FIELD - y) * S;
+function fit() {
+  const h = Math.max(300, pane.clientHeight - 4), w = Math.max(200, pane.clientWidth - 4);
+  const base = Math.min(h / FIELD, w / (FIELD_W + MARGIN_W));
+  S = base * zoom;
+  cv.width = Math.round(px(FIELD_W + MARGIN_W)); cv.height = Math.round(FIELD * S);
+  cv.style.width = cv.width + 'px'; cv.style.height = cv.height + 'px';
+  draw();
+}
+$('zoomIn').onclick = () => { zoom = Math.min(6, zoom * 1.25); fit(); };
+$('zoomOut').onclick = () => { zoom = Math.max(0.5, zoom / 1.25); fit(); };
+$('zoomFit').onclick = () => { zoom = 1; fit(); };
+new ResizeObserver(() => fit()).observe(pane);
+const line = (pts, col, w, dash, alpha) => {
+  cx.save(); cx.strokeStyle = col; cx.lineWidth = w; cx.setLineDash(dash || []); cx.globalAlpha = alpha ?? 1;
+  cx.beginPath(); pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke(); cx.restore();
+};
+function drawHive(h) {
+  // the two sides of the hive, each side of the crossbar: green = this side reads up, grey = down; a bar while tipping
+  const x1 = ART.hiveX + 3, x2 = FIELD_W - 1;
+  for (const g of [true, false]) {
+    const y1 = g ? ART.hiveY1 + 2 : HIVE_MID_Y + 1, y2 = g ? HIVE_MID_Y - 1 : ART.hiveY2 - 2;
+    cx.fillStyle = h.seen[g ? 'garden' : 'loading'] ? css('--up') : css('--down'); cx.globalAlpha = 0.28;
+    cx.fillRect(px(x1), py(y2), px(x2) - px(x1), py(y1) - py(y2)); cx.globalAlpha = 1;
+    const isUpSide = !h.tip && (g ? h.gardenUp : !h.gardenUp);
+    cx.fillStyle = css('--ink'); cx.font = `600 ${Math.max(10, Math.round(S * 2.6))}px system-ui`;
+    const ty = py((y1 + y2) / 2) + 4;
+    cx.fillText(`${g ? 'garden' : 'loading'} ${h.seen[g ? 'garden' : 'loading'] ? 'UP' : 'down'}`, px(x1) + 3, ty);
+    if (isUpSide) { cx.font = `${Math.max(10, Math.round(S * 2.4))}px system-ui`; cx.fillText(`${h.count}/${state.hive.volleysToTip}`, px(x1) + 3, ty + Math.max(12, S * 3)); }
+  }
+  if (h.tip) {
+    const y = HIVE_MID_Y, w = px(x2) - px(x1);
+    cx.fillStyle = css('--down'); cx.fillRect(px(x1), py(y) - 4, w, 8);
+    cx.fillStyle = css('--warn'); cx.fillRect(px(x1), py(y) - 4, w * h.tip.f, 8);
+  }
+}
+const MARK = { good: '●', tip: '★', miss: '✕', wasted: '○' };
+function draw() {
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
+  cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--muted'); cx.font = '11px system-ui';
+  for (let v = 0; v <= FIELD_W; v += 24) { cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), cv.height); cx.stroke(); cx.fillText(v, px(v) + 2, cv.height - 3); }
+  for (let v = 0; v <= FIELD; v += 24) { cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke(); if (v) cx.fillText(v, 2, py(v) - 2); }
+  cx.fillStyle = 'rgba(128,128,128,.18)'; cx.fillRect(px(FIELD_W), 0, cv.width - px(FIELD_W), cv.height);
+  const g = { cx, px, py, DH: cv.height, red: css('--keepline'), mute: css('--muted') };
+  FK.drawArtifacts(g);
+  cx.strokeStyle = css('--ink'); cx.lineWidth = 3; cx.strokeRect(px(0) + 1.5, py(FIELD) + 1.5, px(FIELD_W) - 3, py(0) - py(FIELD) - 3);
+  for (const q of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(q.x), py(q.y), 5, 0, 7); cx.fill(); }
+  if (!res) return;
+  const f = HS.frameAt(res, anim.t);
+  drawHive(f.hive);
+  [0, 1].forEach(r => {
+    if (!res.present[r]) return;
+    const col = css(COLORS[r]);
+    for (const pts of staticCache[r]) line(pts, col, 1.5, [5, 5], 0.35);       // every branch, faint
+    for (const d of res.robots[r].driven) {                                       // the run: done part solid, the rest thinner
+      line(d.pts, col, 2, [], 0.55);
+      if (anim.t > d.t0) { const fr = d.t1 > d.t0 ? Math.min(1, (anim.t - d.t0) / (d.t1 - d.t0)) : 1; line(d.pts.slice(0, Math.max(2, Math.ceil(fr * (d.pts.length - 1)) + 1)), col, 4, [], 0.9); }
+    }
+    const sp = (loaded[r] && HS.applyPoints(loaded[r].plan, POINTS).plan.startPose) || null;
+    if (sp) { cx.fillStyle = col; cx.globalAlpha = 0.5; cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 5, 0, 7); cx.fill(); cx.globalAlpha = 1; }
+  });
+  // volley marks (those that have happened)
+  cx.font = `${Math.max(12, Math.round(S * 3))}px system-ui`; cx.textAlign = 'center';
+  for (const e of res.events) if (e.kind === 'volley' && e.t <= anim.t + 1e-9 && res.present[e.robot]) {
+    cx.fillStyle = e.result === 'miss' ? css('--bad') : e.result === 'wasted' ? css('--muted') : e.result === 'tip' ? css('--warn') : css('--ok');
+    cx.fillText(MARK[e.result], px(e.at.x) + (e.robot ? 8 : -8), py(e.at.y) - 8);
+  }
+  cx.textAlign = 'start';
+  const hit = res.present[0] && res.present[1] && FK.robotsOverlap(f.poses[0], f.poses[1], FK.DEFAULT_ROBOT);
+  [0, 1].forEach(r => {
+    if (!res.present[r]) return;
+    const p = f.poses[r], col = hit ? css('--bad') : css(COLORS[r]);
+    FK.drawRobot(g, FK.DEFAULT_ROBOT, p.x, p.y, p.h, col, 3);
+    cx.fillStyle = css(COLORS[r]); cx.beginPath(); cx.arc(px(p.x), py(p.y), 4, 0, 7); cx.fill();
+    cx.font = '600 12px system-ui'; cx.fillText(NAMES[r], px(p.x) + 6, py(p.y) - 6);
+  });
+}
+
+// ---------- play ----------
+function stop() { if (anim.playing) { anim.playing = false; cancelAnimationFrame(anim.raf); } }
+function frame(now) {
+  if (!anim.playing) return;
+  anim.t = Math.min(res.end, anim.t + (now - anim.last) / 1000 * (+$('speed').value || 1)); anim.last = now;
+  if (anim.t >= res.end) anim.playing = false;
+  draw(); ui();
+  if (anim.playing) anim.raf = requestAnimationFrame(frame);
+}
+$('play').onclick = () => {
+  if (anim.playing) { stop(); ui(); return; }
+  if (!res || !(res.end > 0)) return;
+  if (anim.t >= res.end - 1e-9) anim.t = 0;
+  anim.playing = true; anim.last = performance.now(); anim.raf = requestAnimationFrame(frame); ui();
+};
+$('restart').onclick = () => { stop(); anim.t = 0; draw(); ui(); };
+$('slider').oninput = e => { stop(); anim.t = (+e.target.value / 1000) * (res ? res.end : 0); draw(); ui(); };
+document.addEventListener('keydown', e => { if (e.key === ' ' && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $('play').click(); } });
+
+// ---------- start ----------
+(async () => {
+  renderCards(); rerun(); fit();
+  let h = null; try { h = (await idbGet('projectDir')) || (await idbGet('hiveDir')); } catch (e) {}
+  if (h) await connect(h, false);
+  await refreshList();
+  rerun();
+})();
+</script>
+</body>
+</html>
