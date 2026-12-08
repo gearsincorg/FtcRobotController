@@ -16,10 +16,15 @@ window.PLAN_ROUTES = {
       "gardenClose": {"h":-90,"mx":40},
       "tiltCheck": {"h":-90,"via":[[8.5,15]],"mx":40}
     },
+    "gardenShot": {
+      "leftFlower": {"h":90,"via":[[32.5,51]]},
+      "tiltCheck": {"h":90}
+    },
     "leftStage": {
-      "betterShot": {"h":180,"via":[[23,40],[26,48]],"mx":40},
-      "gardenLane": {"h":180,"via":[[30,48]],"mx":40},
-      "tiltCheck": {"h":180,"via":[[24,48]],"mx":40}
+      "betterShot": {"h":180,"mx":40},
+      "gardenLane": {"h":180,"via":[[32,48]],"mx":40},
+      "leftFlower": {"h":180},
+      "tiltCheck": {"h":180,"mx":40}
     },
     "loadingShot1": {
       "loadingStart": {"h":90}
@@ -31,12 +36,15 @@ window.PLAN_ROUTES = {
       "flowerLane": {"h":-90,"via":[[37,90.5],[39,30]]},
       "gardenCorner": {"h":100,"via":[[19.5,14]]},
       "gardenStart": {"h":-90},
-      "leftFlower": {"h":-90,"via":[[18.5,40.5]]},
+      "leftFlower": {"h":-90,"via":[[24.5,49]]},
+      "leftStage": {"h":90},
+      "loadingShot1": {"h":90,"via":[[22.5,114],[29,61.5]]},
       "parkRight": {"h":-90,"via":[[24,76.5]]}
     },
     "topFlowerShot": {
       "gardenCorner": {"h":90,"via":[[32,51.5],[28.5,111]]},
       "leftFlower": {"h":90,"via":[[52,52],[20,104]]},
+      "leftStage": {"h":90,"via":[[38,111.5]]},
       "parkRight": {"h":180,"via":[[42,95.5],[32.5,120]]},
       "tiltCheck": {"h":90,"via":[[45,36],[23.5,113.5]]}
     }
@@ -44,12 +52,14 @@ window.PLAN_ROUTES = {
   "park": {
     "parkLeft": {
       "flowerLane": {"h":90,"via":[[24,116]]},
+      "gardenShot": {"h":90,"via":[[69.5,127],[58.5,119.5]]},
       "tiltCheck": {"h":90,"via":[[30,60],[30,112]]},
       "topFlowerShot": {"h":180}
     },
     "parkRight": {
       "flowerLane": {"h":90,"via":[[27.5,95]]},
-      "tiltCheck": {"h":90,"via":[[30,60],[24,92]]},
+      "gardenShot": {"h":90,"via":[[30,45],[24,92]]},
+      "tiltCheck": {"h":90,"via":[[13.5,34],[14,68]]},
       "topFlowerShot": {"h":180,"via":[[49,118.5],[32.5,99.5]]}
     }
   }

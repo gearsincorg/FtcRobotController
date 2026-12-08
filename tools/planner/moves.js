@@ -16,19 +16,20 @@
 const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;   // the drive-time estimate
 const CHECK_WAIT_MS = 750;                       // a tip check right after a shot: the last ball is still in flight
 const SAME_PLACE_IN = 3;                         // two worlds at places closer than this are "the same place"
-const LEFT_STAGE = { x: 23, y: 48 };             // 7.5 in out from Left flower: the last leg is straight and square
+const LEFT_SQUARE = [23, 48];                    // via of the last Left flower leg: 7.5 in straight out, so it ends square
 
 // Places the robot can be, by their named point (ids are permanent; the names are only for messages).
 const LOC = {
   gardenStart: 'p1', gardenClose: 'p17', gardenCorner: 'p4', tiltCheck: 'p3', leftFlower: 'p6', betterShot: 'p25',
   gardenLane: 'p18', flowerLane: 'p7', topFlowerShot: 'p19', topFlower: 'p8', loadingShot1: 'p11',
   loadingStart: 'p10', corner: 'p23', allianceWall: 'p22', parkLeft: 'p9', parkRight: 'p13', parkMid: 'p21',
+  leftStage: 'p26', gardenShot: 'p27',
 };
 const LOC_LABEL = {
   gardenStart: 'Garden start', gardenClose: 'Garden close', gardenCorner: 'Garden corner', tiltCheck: 'Tilt check',
   leftFlower: 'Left flower', betterShot: 'better shot', gardenLane: 'Garden lane', flowerLane: 'Flower lane',
   topFlowerShot: 'Top flower Shot', topFlower: 'Top flower', loadingShot1: 'Loading shot 1', loadingStart: 'Loading start',
-  corner: 'Corner', allianceWall: 'Alliance Wall', leftStage: 'Left flower (staging point)', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
+  corner: 'Corner', allianceWall: 'Alliance Wall', leftStage: 'Left flower approach', gardenShot: 'Garden shot', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
 };
 const START = { garden: ['gardenStart', -90], loading: ['loadingStart', 90], corner: ['corner', 180], allianceWall: ['allianceWall', 180] };
 
@@ -53,7 +54,7 @@ function routesFileText(r) {   // routes.js as the planner writes it: one line p
 }
 // The shooting spots of "shoot at", in the order of the "shoot at" list.  All are offered from everywhere: a spot with no
 // standard route from where the robot is gets driven straight, with a warning (route()).
-const SHOOT_SPOTS = ['tiltCheck', 'gardenClose', 'betterShot', 'flowerLane', 'topFlowerShot', 'loadingShot1'];
+const SHOOT_SPOTS = ['tiltCheck', 'gardenClose', 'gardenShot', 'flowerLane', 'topFlowerShot', 'loadingShot1'];
 const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
 
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
@@ -61,14 +62,19 @@ const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'a
 const KINDS = {
   start:          { label: 'start', params: [['at', ['garden', 'loading', 'corner', 'allianceWall'], 'garden']] },
   shoot:          { label: 'shoot', params: [['minMs', 'ms', 0]] },
-  // shoot at: drive there, shoot.  At Loading shot 1 it puts the flower down and waits for the partner's tip first (waitMs,
+  // shoot at: drive there, shoot.  At Loading shot 1 it puts the flower down and waits for up first (waitMs,
   // the waitHiveUp timeout); elsewhere flowerUp lifts the flower before the shot.  (Replaced the 'preload' move 2026-12-07.)
   // At Top flower Shot, flowerDown = onTheWay lowers the flower while it drives there (after flowerDelayMs), so a top
   // flower cycle can follow.
   shootAt:        { label: 'shoot at', params: [['at', SHOOT_SPOTS, 'tiltCheck'], ['flowerUp', ['no', 'yes'], 'no'], ['waitMs', 'ms', 6000],
                                                 ['flowerDown', ['no', 'onTheWay'], 'no'], ['flowerDelayMs', 'ms', 0]] },
+  // wait for up, shoot at: drive there (if not there already), wait for the hive to be up, shoot.  waitMs 0 (the
+  // default) = no timeout
+  waitUpAt:       { label: 'wait for up, shoot at', params: [['at', SHOOT_SPOTS, 'tiltCheck'], ['waitMs', 'ms', 0]] },
+  // flower: only move the Flower Intake arm
+  flower:         { label: 'flower', params: [['position', ['up', 'down', 'bump'], 'down']] },
   harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
-  tipCheck:       { label: 'tip check', params: [['at', ['here', 'afterShot', 'tiltCheck', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', '']], lists: ['up', 'tipped'] },
+  tipCheck:       { label: 'hive check', params: [['at', ['here', 'afterShot', 'tiltCheck', 'leftStage', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', '']], lists: ['up', 'tipped'] },
   retry:          { label: 'retry', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
   cross:          { label: 'cross', params: [['to', ['loading', 'garden', 'loadingShot'], 'loading']] },
   topFlowerCycle: { label: 'top flower cycle', params: [] },
@@ -76,7 +82,7 @@ const KINDS = {
   ifFlag:         { label: 'if flag', params: [['flag', 'text', '']], lists: ['set', 'notSet'] },
   wait:           { label: 'wait', params: [['ms', 'ms', 1000]] },
 };
-const LIST_LABEL = { up: 'if up', tipped: 'if tipped', set: 'if set', notSet: 'if not set' };
+const LIST_LABEL = { up: 'if up', tipped: 'if down', set: 'if set', notSet: 'if not set' };
 const OPT_LABEL = Object.assign({}, LOC_LABEL, {
   garden: 'garden', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
   afterShot: 'after the shot', loadingShot: 'loading shot (Flower lane)', left: 'Park left', right: 'Park right',
@@ -97,14 +103,16 @@ function describe(m) {   // one line, e.g. "harvest Left flower", "tip check at 
   switch (m.move) {
     case 'start': return 'start at the ' + o(m.at || 'garden') + (m.at === 'corner' || m.at === 'allianceWall' ? '' : ' end');
     case 'shoot': return 'shoot' + (m.minMs ? ` (min ${m.minMs} ms)` : '');
-    case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'loadingShot1' ? `, wait for the partner (${((m.waitMs ?? 6000) / 1000)} s)`
+    case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'loadingShot1' ? `, wait for up (skip after ${((m.waitMs ?? 6000) / 1000)} s)`
       : m.at === 'topFlowerShot' && m.flowerDown === 'onTheWay' ? ', flower down on the way' + (m.flowerDelayMs > 0 ? ` (after ${m.flowerDelayMs / 1000} s)` : '')
       : m.flowerUp === 'yes' ? ', flower up' : '');
+    case 'waitUpAt': return `wait for up, shoot at ${o(m.at || 'tiltCheck')}` + (m.waitMs > 0 ? ` (skip after ${m.waitMs / 1000} s)` : '');
+    case 'flower': return 'flower ' + (m.position || 'down');
     case 'harvest': return 'harvest ' + o(m.source || 'gardenCorner');
     case 'tipCheck': {
       const at = m.at || 'here';
-      return 'tip check ' + (at === 'here' ? 'here' : at === 'afterShot' ? 'after the shot' : 'at ' + o(at))
-        + (m.waitMs ? `, after ${m.waitMs / 1000} s` : '') + (m.remember ? ` (remember tipped as “${m.remember}”)` : '');
+      return 'hive check ' + (at === 'here' ? 'here' : at === 'afterShot' ? 'after the shot' : 'at ' + o(at))
+        + (m.waitMs ? `, after ${m.waitMs / 1000} s` : '') + (m.remember ? ` (remember down as “${m.remember}”)` : '');
     }
     case 'retry': return 'retry with ' + o(m.source || 'gardenCorner') + ' pollen';
     case 'cross': return { loading: 'cross to the loading end', garden: 'cross to the garden end', loadingShot: 'to Flower lane, shoot' }[m.to || 'loading'];
@@ -214,13 +222,17 @@ function build(plan, points) {
       const r = route(m, ROUTES, 'gardenCorner', from);   // routes.js; none: straight in, facing the corner
       out = [G(m, pre + 'goto', 'gardenCorner', r.key.found ? r : { h: -90, mx: 40, key: r.key }, true),
              collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
+    } else if (from === 'leftStage') {   // already at the approach point: only the run in is left
+      out = [flowerB(m, pre + 'flower', 'down'), G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true),
+             collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
+      for (const w of ws) w.flower = 'down';
     } else {
-      // leg 1 (to the staging point) is a route in routes.js (routes.leftStage[from]); leg 2, the straight square run in
-      // to the flower (rule F2), is the same from everywhere and stays fixed here
+      // leg 1 (to the Left flower approach point) is a route in routes.js (routes.leftStage[from]); leg 2, curving in to
+      // end square to the flower (rule F2), is the same from everywhere and stays fixed here
       const r = route(m, ROUTES, 'leftStage', from);
       out = [flowerB(m, pre + 'flower', 'down'),
-             pathB(m, pre + 'path', G(m, pre + 'stage', LEFT_STAGE, r.key.found ? r : { h: 180, mx: 40, key: r.key }),
-                   G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30 }, true)),
+             pathB(m, pre + 'path', G(m, pre + 'stage', 'leftStage', r.key.found ? r : { h: 180, mx: 40, key: r.key }),
+                   G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true)),
              collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
       for (const w of ws) w.flower = 'down';
     }
@@ -238,13 +250,15 @@ function build(plan, points) {
       for (const w of ws) w.flower = 'down';
     } else out.push(g);
     if (down) { /* the flower is down: no flower up */ }
-    else if (at === 'loadingShot1') {   // tool down, then wait for the partner's tip before shooting
+    else if (at === 'loadingShot1') {   // tool down, then wait for the hive to be up before shooting
       const wt = m.waitMs ?? 6000;
       out.push(flowerB(m, pre + 'flower', 'down'), tag({ type: 'waitHiveUp', timeoutMs: wt }, m, pre + 'wait'));
       for (const w of ws) w.flower = 'down';
-      if (!(wt > 0)) err(m, 'the wait for the partner needs a timeout (rule W1)');
+      if (!(wt > 0)) err(m, 'wait for up needs a timeout (rule W1)');
     } else if (flowerUp) { out.push(flowerB(m, pre + 'flower', 'up')); for (const w of ws) w.flower = 'up'; }
-    out.push(shootB(m, pre + 'shoot'));
+    // after a wait that can time out (Loading shot 1), shoot only if the hive did come up
+    const timed = at === 'loadingShot1' && (m.waitMs ?? 6000) > 0;
+    out.push(timed ? checkB(m, pre + 'check', '', [shootB(m, pre + 'shoot')], []) : shootB(m, pre + 'shoot'));
     moveTo(ws, at);
     return out;
   }
@@ -259,7 +273,10 @@ function build(plan, points) {
       for (const b of r.blocks) out.push(b);
       ws = r.worlds;
       // a move with branches leaves "shot" as its branches did; any other move: did it end with a shot?
-      if (!(KINDS[m.move] || {}).lists) { const last = r.blocks[r.blocks.length - 1]; for (const w of ws) w.shot = !!last && last.type === 'shoot'; }
+      if (!(KINDS[m.move] || {}).lists) { // a shot skipped because the hive stayed down counts too, so a top flower cycle doesn't fire it after all
+        const last = r.blocks[r.blocks.length - 1];
+        const shot = !!last && (last.type === 'shoot' || (last.type === 'checkHive' && last.ifUp.some(b => b.type === 'shoot')));
+        for (const w of ws) w.shot = shot; }
       applyTune(m, r.blocks);
       after.set(m, ws.map(cloneW));
     }
@@ -280,6 +297,23 @@ function build(plan, points) {
       case 'shoot': return { blocks: [shootB(m, 'shoot', m.minMs)], worlds: ws };
       case 'wait': return { blocks: [waitB(m, 'wait', m.ms ?? 1000)], worlds: ws };
       case 'shootAt': return { blocks: shootAt(m, ws, m.at || 'tiltCheck', m.flowerUp === 'yes', ''), worlds: ws };
+      case 'waitUpAt': {
+        const at = m.at || 'tiltCheck', wt = m.waitMs > 0 ? m.waitMs : 0, blocks = [];
+        // allowed even where the branches end in different places: the robot then drives straight from wherever it is
+        const a = ws[0], same = !!a && ws.every(w => w.pos && a.pos && Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) <= SAME_PLACE_IN);
+        const f = same ? a.at : null;
+        if (f !== at) blocks.push(G(m, 'goto', at, route(m, ROUTES, at, f)));
+        moveTo(ws, at);
+        blocks.push(tag({ type: 'waitHiveUp', timeoutMs: wt }, m, 'wait'));
+        // with a timeout the wait can end with the hive still down: then no shot, on to the next move
+        blocks.push(wt > 0 ? checkB(m, 'check', '', [shootB(m, 'shoot')], []) : shootB(m, 'shoot'));
+        return { blocks, worlds: ws };
+      }
+      case 'flower': {
+        const pos = m.position || 'down';
+        for (const w of ws) w.flower = pos;
+        return { blocks: [flowerB(m, 'flower', pos)], worlds: ws };
+      }
       case 'harvest': return { blocks: harvest(m, ws, m.source || 'gardenCorner', ''), worlds: ws };
       case 'retry': {
         const src = m.source || 'gardenCorner', f = from();
@@ -292,7 +326,11 @@ function build(plan, points) {
       case 'tipCheck': {
         const at = m.at || 'here', blocks = [];
         if (at === 'afterShot') blocks.push(waitB(m, 'wait', CHECK_WAIT_MS));
-        else if (at !== 'here') { blocks.push(G(m, 'goto', at, route(m, ROUTES, at, from()))); moveTo(ws, at); }
+        else if (at !== 'here') {
+          const r = route(m, ROUTES, at, from());
+          if (at === 'leftStage' && !r.key.found) r.h = 180;   // face the flower, ready to harvest it
+          blocks.push(G(m, 'goto', at, r)); moveTo(ws, at);
+        }
         if (m.waitMs > 0) blocks.push(waitB(m, at === 'afterShot' ? 'wait2' : 'wait', m.waitMs));
         const upW = ws.map(cloneW), tipW = ws.map(cloneW);
         if (m.remember) { for (const w of upW) delete w.flags[m.remember]; for (const w of tipW) w.flags[m.remember] = true; }
@@ -419,19 +457,22 @@ function nextMoves(ws, points) {
   const a = ws[0], same = ws.every(w => w.pos && a.pos && Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) <= SAME_PLACE_IN);
   const at = same ? a.at : null, used = s => ws.some(w => w.used.includes(s)), down = ws.every(w => w.flower === 'down');
   add('shoot here', { move: 'shoot' });
+  out.push({ label: 'wait for up, shoot at…', choices: SHOOT_SPOTS.map(to => ({ label: LOC_LABEL[to], move: { move: 'waitUpAt', at: to, waitMs: 0 } })) });
+  out.push({ label: 'flower…', choices: ['up', 'down', 'bump'].map(p => ({ label: p, move: { move: 'flower', position: p } })) });
   if (at) {   // one "shoot at" with a list of destinations (at is null when the branches end in different places, rule V1)
     const choices = SHOOT_SPOTS.filter(to => to !== at).map(to => ({ label: LOC_LABEL[to], move: Object.assign({ move: 'shootAt', at: to },
       to === 'loadingShot1' ? { waitMs: 6000 } : to === 'tiltCheck' ? { flowerUp: down ? 'yes' : 'no' } : {}) }));
     out.push({ label: 'shoot at…', choices });
   }
   if (at && hasRoute(ROUTES, 'gardenCorner', at) && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
-  if (at && hasRoute(ROUTES, 'leftStage', at) && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
+  if (at && (at === 'leftStage' || hasRoute(ROUTES, 'leftStage', at)) && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
   if (at === 'tiltCheck') for (const s of ['gardenCorner', 'leftFlower']) if (!used(s)) add('retry with ' + LOC_LABEL[s] + ' pollen', { move: 'retry', source: s });
-  add('tip check here', { move: 'tipCheck', at: 'here', up: [], tipped: [] });
-  add('tip check after the shot', { move: 'tipCheck', at: 'afterShot', up: [], tipped: [] });
-  if (at && at !== 'tiltCheck' && hasRoute(ROUTES, 'tiltCheck', at)) add('tip check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });
-  if (at && hasRoute(ROUTES, 'flowerLane', at)) add('tip check at Flower lane', { move: 'tipCheck', at: 'flowerLane', up: [], tipped: [] });
-  if (at && hasRoute(ROUTES, 'parkRight', at)) add('tip check at Park right', { move: 'tipCheck', at: 'parkRight', up: [], tipped: [] });
+  add('hive check here', { move: 'tipCheck', at: 'here', up: [], tipped: [] });
+  add('hive check after the shot', { move: 'tipCheck', at: 'afterShot', up: [], tipped: [] });
+  if (at && at !== 'tiltCheck' && hasRoute(ROUTES, 'tiltCheck', at)) add('hive check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });
+  if (at && at !== 'leftStage') add('hive check at Left flower approach', { move: 'tipCheck', at: 'leftStage', up: [], tipped: [] });
+  if (at && hasRoute(ROUTES, 'flowerLane', at)) add('hive check at Flower lane', { move: 'tipCheck', at: 'flowerLane', up: [], tipped: [] });
+  if (at && hasRoute(ROUTES, 'parkRight', at)) add('hive check at Park right', { move: 'tipCheck', at: 'parkRight', up: [], tipped: [] });
   if (at === 'leftFlower' || at === 'gardenCorner' || at === 'tiltCheck') add('cross to the loading end', { move: 'cross', to: 'loading' });
   if (at === 'leftFlower') add('to Flower lane, shoot', { move: 'cross', to: 'loadingShot' });
   if (at === 'topFlowerShot') add('cross to the garden end', { move: 'cross', to: 'garden' });
@@ -440,7 +481,9 @@ function nextMoves(ws, points) {
   const flags = new Set(); for (const w of ws) for (const f of Object.keys(w.flags)) flags.add(f);
   for (const f of flags) add(`if flag “${f}”`, { move: 'ifFlag', flag: f, set: [], notSet: [] });
   add('wait', { move: 'wait', ms: 1000 });
-  return out;
+  const byLabel = (p, q) => p.label.localeCompare(q.label);   // buttons and their lists are shown alphabetically
+  for (const o of out) if (o.choices) o.choices.sort(byLabel);
+  return out.sort(byLabel);
 }
 
 // ---------------------------------------------------------------- tuning: carry block edits back into the moves
