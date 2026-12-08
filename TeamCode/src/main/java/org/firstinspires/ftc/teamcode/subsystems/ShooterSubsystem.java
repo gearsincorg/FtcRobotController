@@ -165,7 +165,7 @@ public class ShooterSubsystem extends SubsystemBase {
     //              (measured by differencing it every loop; 0 = off).
     //   LEAD_FILTER 0..1: weight of the newest sample of that rate (velocity is noisy; lower = smoother
     //              but later).
-    public static final double TURRET_KV_LEAD     = 1.0;  // set this to zero for no lead.  was 1.0
+    public static final double TURRET_KV_LEAD     = 1.0;  // 0 = no lead feed-forward
     private static final double TURRET_LEAD_FILTER = 0.5;
     private static final double TURRET_LEAD_RATE_MAX = 8.0;   // rad/s, sanity clamp
     // Battery compensation (2026-11-30): the turret loop's power is in units of "power at this battery
