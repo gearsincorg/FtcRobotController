@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.util;
 
+import com.pedropathing.algorithm.Foresight;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Velocity;
@@ -76,6 +77,9 @@ import java.util.Locale;
  *   hive_seen         hasTarget(): the alliance cluster is seen (with its hold window)
  *   hive_check        result of the latest plan checkHive: 1 up, 0 tipped or not seen, -1 none yet
  *   hive_checks       how many checkHive blocks have run
+ *   drive_limit       Foresight's speed limit now, in/s (GoToCommand's slow-down ramp); -1 = no limit
+ *   drive_target      Foresight's target speed from its last path update, in/s (negative: braking back)
+ *   drive_braking     1 while Foresight is in its braking phase (both keep their last value while holding)
  */
 public class ShooterLog {
 
@@ -93,7 +97,8 @@ public class ShooterLog {
     private static final String HEADER_FULL = HEADER_TINY + ","
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
             + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms,"
-            + "hive_tilt_deg,hive_up,hive_seen,hive_check,hive_checks";
+            + "hive_tilt_deg,hive_up,hive_seen,hive_check,hive_checks,"
+            + "drive_limit,drive_target,drive_braking";
 
     private final OpMode opMode;
     private final Mode   mode;
@@ -173,8 +178,10 @@ public class ShooterLog {
     private String fullColumns(ShooterSubsystem shooter, Follower drive, VisionSubsystem vision) {
         Pose pose = drive.pose();
         Velocity vel = drive.velocity();
+        Foresight foresight = (Foresight) drive.algorithm();
+        double limit = foresight.config.maxVelocityConstraint.get();
         return String.format(Locale.US,
-                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d,%d",
+                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d,%d,%.1f,%.1f,%d",
                 Math.toDegrees(shooter.getTurretTargetRad()), Math.toDegrees(shooter.getactualTurretRad()),
                 Math.toDegrees(shooter.getTurretWantRad()), shooter.getTurretPower(),
                 shooter.getTurretPTerm(), shooter.getTurretITerm(), shooter.getTurretDTerm(),
@@ -183,7 +190,8 @@ public class ShooterLog {
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()), vel.vx, vel.vy, vel.omega,
                 shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs,
                 vision.getTiltAngleDeg(), b(vision.isHiveUp()), b(vision.hasTarget()),
-                vision.getLastHiveCheck(), vision.getHiveCheckCount());
+                vision.getLastHiveCheck(), vision.getHiveCheckCount(),
+                Double.isInfinite(limit) ? -1.0 : limit, foresight.targetVelocity(), b(foresight.isBraking()));
     }
 
     /** "shooter_log/<file> (n rows)", or why it isn't logging. */

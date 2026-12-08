@@ -19,9 +19,9 @@
       "x": 58,
       "y": 120,
       "headingDeg": 90,
-      "maxSpeed": 55,
+      "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 1000,
+      "timeoutMs": 1200,
       "move": "m2",
       "part": "goto"
     },
@@ -79,9 +79,9 @@
       "x": 48,
       "y": 120,
       "headingDeg": 90,
-      "maxSpeed": 50,
+      "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 900,
+      "timeoutMs": 1000,
       "move": "m3",
       "part": "out"
     },
@@ -106,7 +106,7 @@
       "x": 15,
       "y": 120,
       "headingDeg": -180,
-      "maxSpeed": 50,
+      "maxSpeed": 0,
       "via": [
         {
           "x": 32.5,
@@ -117,7 +117,7 @@
           "y": 119.5
         }
       ],
-      "timeoutMs": 1600,
+      "timeoutMs": 1800,
       "move": "m4",
       "part": "goto"
     }
@@ -153,8 +153,7 @@
               "x": 31.5,
               "y": 119.5
             }
-          ],
-          "maxSpeed": 50
+          ]
         }
       },
       "id": "m4"

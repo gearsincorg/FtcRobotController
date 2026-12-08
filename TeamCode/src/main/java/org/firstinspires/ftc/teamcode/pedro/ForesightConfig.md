@@ -91,7 +91,7 @@ Applied in this order; the lowest wins.
 | Field | Default | Units | What it does | Ours |
 |---|---|---|---|---|
 | `parametricTConstraint` | 0.025 | path fraction | The path counts as at its end once `t ≥ 1 − this` (97.5 %); from then the robot holds the end point. Also marks the first 2.5 % as the path start. | default |
-| `holdPointTranslationalScaling` | 0.45 | × | Multiplies translational correction while holding. | **1.0** proto (0.45 was too weak to move the last couple of inches); default on prod |
+| `holdPointTranslationalScaling` | 0.45 | × | Multiplies translational correction while holding. | **1.0** both (proto: 0.45 was too weak to move the last couple of inches; prod 2026-12-07: stops rested about 1 in past, not yet re-tested) |
 | `holdPointHeadingScaling` | 0.35 | × | Multiplies heading correction while holding. | default |
 | `translationalConstraint` | 0.1 | in | Done when the distance to the end point is under this… | default |
 | `headingConstraint` | 0.007 (0.4°) | rad | …and the heading error is under this… | default |
@@ -100,9 +100,15 @@ Applied in this order; the lowest wins.
 
 ## Notes for this repo
 
-- Production doesn't set `holdPointTranslationalScaling` or `timeoutConstraint`, so it uses the
-  defaults (0.45, 100 ms). Copy the prototype's values if production stops short or hands off
-  to the next path too early.
+- **Don't use `maxDecelerationConstraint` in Pedro 3.0.2.** The table above says what it is meant
+  to do, but with it set the drive power comes from how far the robot would coast with no power.
+  Tried at 120 in/s² on production (2026-12-07): it slowed at about 20 in/s², peaked near 45 in/s
+  on a 65 in/s move and took about 1 s longer over 72 in.
+- Production multiplies both brake coefficient matrices by `PRODUCTION_BRAKE_SCALE` (since
+  2026-12-07, against tipping; 1.5 didn't tip significantly but braked in bumps; 1.25 still had big tips; 2.0 chattered badly). Back at 1.0: plan gotos now slow down with their own ramp
+  (`GoToCommand`, `RAMP_DECEL_IN_S2` / `RAMP_FLOOR_IN_S`).
+- Production doesn't set `timeoutConstraint`, so it uses the default (100 ms). Copy the
+  prototype's value if production hands off to the next path too early.
 - Our end integral (`Constants.endIntegral`) lives inside the translational controllers; see the
   comment there. It only works when the error is above `minCorrectionDistance` and the hold
   scaling is applied to its output too.

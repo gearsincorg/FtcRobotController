@@ -90,8 +90,11 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double INTAKE_HOLD_POWER     = 0.0;   // hold           (FULL)
     private static final double INTAKE_REJECT_POWER   =-0.9;   // out            (EJECTING)
     private static final double INTAKE_EJECT_POWER    =-1.0;   // out, full speed (PASS)
-    // Transfer motor
-    private static final double TRANSFER_POWER        = 0.8;   // up             (SHOOTING; INTAKING while not packed)
+    // Transfer motor.  It runs RUN_USING_ENCODER (see init), so these are fractions of its top SPEED, not power.
+    // TRANSFER_POWER 0.4 chosen 2026-12-07 from teleop logs: 11 volleys all emptied, median 1.07 s, median
+    // flywheel drop 220 RPM.  On plain power 0.8 emptied in 0.93 s but dropped 301; 0.5 was slow to empty.
+    // Not yet checked on a low battery.
+    private static final double TRANSFER_POWER        = 0.4;   // up             (SHOOTING; INTAKING while not packed)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with one ball left, and TRANSFER_LAST_HOLD_MS after it's gone)
     private static final double TRANSFER_LAST_HOLD_MS = 250;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.2;   // up, slow       (INTAKING with no balls)
@@ -182,8 +185,10 @@ public class IntakeSubsystem extends SubsystemBase {
 
             transfer.setDirection(DcMotorSimple.Direction.REVERSE);   // REVERSE: positive power moves balls up toward the gate (confirmed on the robot 2026-11-14)
             transfer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-            // Both motors run on plain power (no RUN_USING_ENCODER, dropped 2026-11-21): stronger,
-            // but the speed for a given power now drops as the battery sags.
+            transfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            // The transfer holds its speed with the encoder (since 2026-12-07; its cable must be plugged in), so it
+            // keeps feeding when a ball resists or the battery sags.  The intake runs on plain power: stronger,
+            // but its speed drops as the battery sags.
         }
 
         if (SIMULATE_TRANSFER_SENSORS || SIMULATE_INTAKE_MOTORS) {

@@ -1857,14 +1857,14 @@ function routeSpecOf(b, table) {   // the goto's numbers as a route entry
   const o = { h: num(b.headingDeg, 0) };
   if (b.via && b.via.length) o.via = b.via.map(v => [v.x, v.y]);
   const mx = num(b.maxSpeed, 0);
-  if (table === 'park' ? mx !== 40 : mx > 0) o.mx = mx;   // park: 40 unless set; routes: 0 = no cap
+  if (mx > 0) o.mx = mx;   // 0 = no cap
   return o;
 }
 function routeButton(b) {
   const k = routeKeyOf(b); if (!k) return null;
   const tables = PLAYBOOK.routes(), cur = k.found ? (k.table === 'park' ? tables.park : tables.routes)[k.to][k.from] : null;
   const spec = routeSpecOf(b, k.table);
-  const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? (k.table === 'park' ? 40 : 0) }, k.table));
+  const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? 0 }, k.table));
   if (same) return null;   // already the standard route
   const name = `${PLAYBOOK.LOC_LABEL[k.from] || k.from} → ${PLAYBOOK.LOC_LABEL[k.to] || k.to}${k.table === 'park' ? ' (park)' : ''}`;
   const btn = document.createElement('button'); btn.className = 'lockable';
@@ -1941,13 +1941,22 @@ function renderMoves() {
   lab.textContent = 'Add ' + (sel && target.includes(sel) ? `after “${PLAYBOOK.describe(sel)}” (in ${listName})` : 'at the end of ' + listName) + ':';
   add.appendChild(lab);
   for (const o of PLAYBOOK.nextMoves(worlds, POINTS)) {
-    const b = document.createElement('button'); b.textContent = o.label;
-    b.onclick = () => pbEdit(() => {
-      const m = JSON.parse(JSON.stringify(o.move)); m.id = PLAYBOOK.nextMoveId(plan.moves);
+    const addMove = move => pbEdit(() => {
+      const m = JSON.parse(JSON.stringify(move)); m.id = PLAYBOOK.nextMoveId(plan.moves);
       target.splice(at, 0, m); selMoveId = m.id;
       const ls = (PLAYBOOK.KINDS[m.move] || {}).lists;
       if (ls) moveAdd = { id: m.id, key: ls[0] };   // a branch: fill its first list next
     });
+    let b;
+    if (o.choices) {   // one move with a list of destinations: picking one adds it
+      b = document.createElement('select');
+      b.appendChild(new Option(o.label, ''));
+      o.choices.forEach((c, i) => b.appendChild(new Option(c.label, i)));
+      b.onchange = () => { if (b.value !== '') addMove(o.choices[+b.value].move); b.value = ''; };
+    } else {
+      b = document.createElement('button'); b.textContent = o.label;
+      b.onclick = () => addMove(o.move);
+    }
     add.appendChild(b);
   }
 
