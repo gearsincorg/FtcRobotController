@@ -3,7 +3,8 @@
 // Runs in a page (window.HIVESIM, needs field.js first) and in Node (module.exports; tools/planner/hive_sim_test.js).
 //
 // Hive model (tools/playbook/PLAYBOOK.md, "Field terms"):
-//   - The garden side starts up.  A good volley into the side that is up adds 1 to its count; at `volleysToTip` the hive
+//   - The garden side starts up with `startVolleys` already in it (the match starts that way), so one good volley tips
+//     it the first time.  A good volley into the side that is up adds 1 to its count; at `volleysToTip` the hive
 //     starts to tip (T0).  It is fully tipped at T0 + `tipTime`, when the up side swaps and the count restarts.  After
 //     the second tip (the loading side) the hive is back where it started (it see-saws).
 //   - Which side a volley goes into: the turret aims at the nearer goal, so y < 72 (where the robot is when the volley
@@ -19,14 +20,14 @@
 const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;
 const { pathPts, plen, gotoTime, poseAlong, robotsOverlap, SHOOT_S, HIVE_MID_Y, FIELD_W, BUDGET_S, num } = FK;
 
-const DEFAULTS = { volleysToTip: 2, tipTime: 2.0, seenInterval: 0.2 };
+const DEFAULTS = { volleysToTip: 2, startVolleys: 1, tipTime: 2.0, seenInterval: 0.2 };
 const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] };
 const atGarden = pose => pose.y < HIVE_MID_Y;
 const sideName = garden => garden ? 'garden' : 'loading';
 
 // ---------- the hive ----------
 function makeHive(opt) {
-  const h = { gardenUp: true, count: 0, tip: null, tips: 0 };   // tip: { t0, garden (the side shot into) }
+  const h = { gardenUp: true, count: Math.max(0, Math.min(opt.startVolleys, opt.volleysToTip - 1)), tip: null, tips: 0 };   // tip: { t0, garden (the side shot into) }
   h.update = (t, emit) => {
     if (h.tip && t >= h.tip.t0 + opt.tipTime - 1e-9) {
       h.gardenUp = !h.gardenUp; h.count = 0; h.tip = null; h.tips++;
@@ -114,7 +115,7 @@ function staticSegs(plan) {
 // they start, and a sequence moves straight on to the next child in the same tick.
 function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
   const sp = plan.startPose || { x: 0, y: 0 };
-  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, flags: new Set(), active: new Set(), driven: [], done: false, endT: null };
+  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, flags: new Set(), active: new Set(), driven: [], volleys: [], done: false, endT: null };
   const say = (t, kind, text, key, extra) => emit(Object.assign({ t, robot: idx, kind, text, key }, extra || {}));
   const timed = (key, dur, onEnd) => {
     let t0 = 0;
@@ -156,10 +157,13 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
       case 'sequence': return seq(b.blocks, `${key}.blocks`);
       case 'shoot': {
         const good = (shots && shots[key]) !== 'miss';
-        return timed(key, Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000), t => {
+        const dur = Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000);
+        const volley = timed(key, dur, t => {
           const v = hive.volley(t, atGarden(R.pose), good);
           say(t, 'volley', v.text, key, { result: v.result, at: { x: R.pose.x, y: R.pose.y } });
         });
+        // R.volleys: when each volley ran, for the page's animation
+        return { start(t) { R.volleys.push({ key, t0: t, t1: t + dur, good }); volley.start(t); }, update: volley.update };
       }
       case 'collect': return timed(key, (b.timeoutMs || 0) / 1000);
       case 'prune': return timed(key, 2 * (b.ms || 0) / 1000);
@@ -225,7 +229,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
 
 // ---------- the run ----------
 // robots: [{ name, plan, delayS, shots: { key: 'good' | 'miss' } }]; points: the named points (points.js);
-// hive: { volleysToTip, tipTime, seenInterval }; robot: the footprint (field.js DEFAULT_ROBOT).
+// hive: { volleysToTip, startVolleys, tipTime, seenInterval }; robot: the footprint (field.js DEFAULT_ROBOT).
 function run(opts) {
   const hiveOpt = Object.assign({}, DEFAULTS, opts.hive || {});
   const dt = opts.dt || 0.02, maxT = opts.maxTime || 45, size = opts.robot || FK.DEFAULT_ROBOT;
@@ -257,7 +261,7 @@ function run(opts) {
     if (R.pose.x > FIELD_W) warnings.push({ robot: R.idx, text: `${R.name}: ends past the centre line` });
   }
   return { dt, end: t, frames, events, warnings, hive: hiveOpt,
-    robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven })) };
+    robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven, volleys: R.volleys })) };
 }
 // The frame at time t (frames are dt apart from 0).
 function frameAt(res, t) { const i = Math.max(0, Math.min(res.frames.length - 1, Math.round(t / res.dt))); return res.frames[i]; }
