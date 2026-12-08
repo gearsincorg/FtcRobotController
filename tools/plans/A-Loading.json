@@ -195,18 +195,44 @@
           "part": "prune"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Left flower approach",
-          "pointId": "p26",
-          "x": 24,
-          "y": 48,
-          "headingDeg": -180,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
+          "type": "parallel",
+          "blocks": [
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Left flower approach",
+              "pointId": "p26",
+              "x": 24,
+              "y": 48,
+              "headingDeg": -180,
+              "maxSpeed": 0,
+              "via": [],
+              "timeoutMs": 2500,
+              "move": "m6",
+              "part": "goto"
+            },
+            {
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "wait",
+                  "ms": 500,
+                  "move": "m6",
+                  "part": "upWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "up",
+                  "move": "m6",
+                  "part": "flowerUp"
+                }
+              ],
+              "move": "m6",
+              "part": "upSeq"
+            }
+          ],
           "move": "m6",
-          "part": "goto"
+          "part": "upPar"
         },
         {
           "type": "checkHive",

@@ -154,23 +154,49 @@
           "part": "prune"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Garden shot",
-          "pointId": "p27",
-          "x": 58.5,
-          "y": 11,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [
+          "type": "parallel",
+          "blocks": [
             {
-              "x": 32.5,
-              "y": 51
+              "type": "goto",
+              "label": "",
+              "point": "Garden shot",
+              "pointId": "p27",
+              "x": 58.5,
+              "y": 11,
+              "headingDeg": 90,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 32.5,
+                  "y": 51
+                }
+              ],
+              "timeoutMs": 3700,
+              "move": "m7",
+              "part": "goto"
+            },
+            {
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "wait",
+                  "ms": 500,
+                  "move": "m7",
+                  "part": "upWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "up",
+                  "move": "m7",
+                  "part": "flowerUp"
+                }
+              ],
+              "move": "m7",
+              "part": "upSeq"
             }
           ],
-          "timeoutMs": 3700,
           "move": "m7",
-          "part": "goto"
+          "part": "upPar"
         },
         {
           "type": "waitHiveUp",
