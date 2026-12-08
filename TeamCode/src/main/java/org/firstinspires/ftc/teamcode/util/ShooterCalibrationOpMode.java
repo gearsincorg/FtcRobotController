@@ -364,7 +364,8 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
             rpmHistory.removeFirst();
         }
 
-        if (count < lastBallCount && robot.intake.getMode() == IntakeSubsystem.Mode.SHOOTING) {
+        if (count < lastBallCount && (robot.intake.getMode() == IntakeSubsystem.Mode.SHOOTING
+                || robot.intake.getMode() == IntakeSubsystem.Mode.CLEARING)) {   // the last ball empties the column
             Pose pose = robot.drive.pose();
             Shot s = new Shot();
             s.launchT    = now - IntakeSubsystem.COUNT_DEBOUNCE_MS / 1000.0;
