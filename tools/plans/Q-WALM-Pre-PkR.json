@@ -21,7 +21,7 @@
       "headingDeg": -180,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 800,
+      "timeoutMs": 900,
       "move": "m2",
       "part": "goto"
     },
@@ -48,7 +48,7 @@
               "y": 120
             }
           ],
-          "timeoutMs": 1700,
+          "timeoutMs": 2300,
           "move": "m3",
           "part": "goto"
         },
@@ -78,7 +78,7 @@
               "y": 96
             }
           ],
-          "timeoutMs": 1600,
+          "timeoutMs": 2300,
           "move": "m4",
           "part": "goto"
         }
@@ -99,7 +99,7 @@
               "y": 76.5
             }
           ],
-          "timeoutMs": 2300,
+          "timeoutMs": 3700,
           "move": "m5",
           "part": "goto"
         },
@@ -155,7 +155,7 @@
               "x": 24,
               "y": 24,
               "headingDeg": 100,
-              "maxSpeed": 40,
+              "maxSpeed": 0,
               "via": [
                 {
                   "x": 19.5,
@@ -211,7 +211,7 @@
               "y": 92
             }
           ],
-          "timeoutMs": 2400,
+          "timeoutMs": 3900,
           "move": "m8",
           "part": "goto"
         }
@@ -250,8 +250,7 @@
                   "x": 38,
                   "y": 96
                 }
-              ],
-              "maxSpeed": 0
+              ]
             }
           },
           "id": "m4"
@@ -279,11 +278,6 @@
         {
           "move": "park",
           "at": "right",
-          "tune": {
-            "goto": {
-              "maxSpeed": 0
-            }
-          },
           "id": "m8"
         }
       ],

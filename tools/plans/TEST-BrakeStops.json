@@ -1,10 +1,10 @@
 {
   "name": "TEST-BrakeStops",
   "version": 1,
-  "note": "Brake test (2026-12-07): the same straight 72 in drive along x = 24, out (forward) and back (reversing, heading held at 90), at 40, 55 and 65 in/s, with a 1.5 s stop after each. Not a match plan. Needs SHOOTER_LOG = FULL_LOG; summarise with python tools/shotlog.py --stops TEST-BrakeStops.",
+  "note": "Brake test (2026-12-07): along x = 24, out (forward) and back (reversing, heading held at 90): 15 in at a 60 in/s limit, then 96 in at 55, 65 and 75 in/s, with a 1 s stop after each. Not a match plan. Needs SHOOTER_LOG = FULL_LOG; summarise with python tools/shotlog.py --stops TEST-BrakeStops.",
   "startPose": {
     "x": 24,
-    "y": 30,
+    "y": 18,
     "headingDeg": 90
   },
   "keepOut": [],
@@ -15,87 +15,115 @@
     },
     {
       "type": "goto",
-      "label": "out 40",
+      "label": "out 15in",
       "x": 24,
-      "y": 102,
+      "y": 33,
       "headingDeg": 90,
-      "maxSpeed": 40,
-      "timeoutMs": 4000,
+      "maxSpeed": 60,
+      "timeoutMs": 3000,
       "via": []
     },
     {
       "type": "wait",
-      "ms": 1500
+      "ms": 1000
     },
     {
       "type": "goto",
-      "label": "back 40",
+      "label": "back 15in",
       "x": 24,
-      "y": 30,
+      "y": 18,
       "headingDeg": 90,
-      "maxSpeed": 40,
-      "timeoutMs": 4000,
+      "maxSpeed": 60,
+      "timeoutMs": 3000,
       "via": []
     },
     {
       "type": "wait",
-      "ms": 1500
+      "ms": 1000
     },
     {
       "type": "goto",
       "label": "out 55",
       "x": 24,
-      "y": 102,
+      "y": 114,
       "headingDeg": 90,
       "maxSpeed": 55,
-      "timeoutMs": 4000,
+      "timeoutMs": 5000,
       "via": []
     },
     {
       "type": "wait",
-      "ms": 1500
+      "ms": 1000
     },
     {
       "type": "goto",
       "label": "back 55",
       "x": 24,
-      "y": 30,
+      "y": 18,
       "headingDeg": 90,
       "maxSpeed": 55,
-      "timeoutMs": 4000,
+      "timeoutMs": 5000,
       "via": []
     },
     {
       "type": "wait",
-      "ms": 1500
+      "ms": 1000
     },
     {
       "type": "goto",
       "label": "out 65",
       "x": 24,
-      "y": 102,
+      "y": 114,
       "headingDeg": 90,
       "maxSpeed": 65,
-      "timeoutMs": 4000,
+      "timeoutMs": 5000,
       "via": []
     },
     {
       "type": "wait",
-      "ms": 1500
+      "ms": 1000
     },
     {
       "type": "goto",
       "label": "back 65",
       "x": 24,
-      "y": 30,
+      "y": 18,
       "headingDeg": 90,
       "maxSpeed": 65,
-      "timeoutMs": 4000,
+      "timeoutMs": 5000,
       "via": []
     },
     {
       "type": "wait",
-      "ms": 1500
+      "ms": 1000
+    },
+    {
+      "type": "goto",
+      "label": "out 75",
+      "x": 24,
+      "y": 114,
+      "headingDeg": 90,
+      "maxSpeed": 75,
+      "timeoutMs": 5000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1000
+    },
+    {
+      "type": "goto",
+      "label": "back 75",
+      "x": 24,
+      "y": 18,
+      "headingDeg": 90,
+      "maxSpeed": 75,
+      "timeoutMs": 5000,
+      "via": []
+    },
+    {
+      "type": "wait",
+      "ms": 1000
     }
   ]
 }

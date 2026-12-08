@@ -83,6 +83,11 @@ and moves use them.
 The block outlines below are written as the review tools print them:
 `goto [Point](x,y,h°) via x,y;x,y maxN tMS`. Here `maxN` is the speed cap in in/s and `tMS` is `timeoutMs`.
 
+**Speed caps (since 2026-12-07):** the playbook moves have NO speed cap by default (the robot brakes the end of a move
+itself, `GoToCommand`'s pulsed braking), so ignore the `maxN` values below except on the runs into a wall or flower,
+which keep them: Garden corner 40, the Left flower path (staging 40, contact 30) and Top flower 40. Timeouts are still
+computed as if no move went faster than 40 in/s. `moves.js` is the source.
+
 - `collect t/j`: timeout / jiggle ms
 - `prune P ms`
 - `wait ms`
@@ -115,6 +120,9 @@ The flower is UP from init.
 - `loadingShot1` (from the loading start): `goto [Loading shot 1](58,120,h90) max55`, then `flower down`, then
   `waitHiveUp waitMs` (the partner's tip; default 6000, never 0: rule W1), then `shoot`. The flower goes down here
   because the next move is the Top flower.
+- `flowerLane`: `goto [Flower lane]`, then `shoot` (the loading-end shot).
+- In the planner, one **shoot at…** list adds it: every spot can be picked from anywhere. With no standard route from where the robot is, the goto is straight and the
+  planner warns.
 - `tiltCheck`, `topFlowerShot`: `flowerUp = yes` adds `flower up` before the shot (when the flower is down and isn't
   needed next).
 - `topFlowerShot` with `flowerDown = onTheWay` (2026-12-07): `parallel(goto, flower down)`, or with `flowerDelayMs`
@@ -332,8 +340,7 @@ both).
    gotos, `park[at][from]` for park; heading, via points, speed cap). Where a move has none, its goto is driven
    straight (a warning). Tune that goto, then **Save as standard route** (on the goto under Selected block, or under
    Selected move): it writes `routes.js` (project folder, else a download to move over it; commit it), the move drops
-   its tuned path, and from then on every plan that goes that way gets it (the Add buttons also offer a shoot at any
-   spot with a route from here). A tuned goto that already has a route offers **Update standard route** instead; plans
+   its tuned path, and from then on every plan that goes that way gets it. A tuned goto that already has a route offers **Update standard route** instead; plans
    that already used the old route keep their path as a tuned value when next opened, until Reset tuned values.
    Also routed: the Garden corner approach (`routes.gardenCorner`) and leg 1 of the Left flower approach, to its
    staging point (`routes.leftStage`); leg 2, the straight square run in to the flower (F2), stays fixed. Not routed

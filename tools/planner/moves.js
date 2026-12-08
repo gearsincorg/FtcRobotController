@@ -34,7 +34,7 @@ const START = { garden: ['gardenStart', -90], loading: ['loadingStart', 90], cor
 
 // Standard routes, from tools/planner/routes.js (window.PLAN_ROUTES; the planner's "Save as standard route" writes it):
 // routes[to][from] = {h: heading, via: [[x, y]...], mx: speed cap (0 = none)} for shoot at / tip check gotos,
-// park[at][from] the same for park (speed cap 40 unless mx is set).  A route that isn't there is driven straight (and
+// park[at][from] the same for park (no speed cap unless mx is set).  A route that isn't there is driven straight (and
 // warned about): tune it on the Blocks tab, then save it as a standard route.
 let ROUTES = {}, PARK = {};
 function setRoutes(r) { ROUTES = (r && r.routes) || {}; PARK = (r && r.park) || {}; }
@@ -51,6 +51,9 @@ function routesFileText(r) {   // routes.js as the planner writes it: one line p
     + '// {h: heading deg, via: [[x, y]...], mx: speed cap in/s}.  Written by Stinger (Save as standard route); commit it.' + NL
     + 'window.PLAN_ROUTES = {' + NL + '  "routes": ' + tab(r.routes) + ',' + NL + '  "park": ' + tab(r.park) + NL + '};' + NL;
 }
+// The shooting spots of "shoot at", in the order of the "shoot at" list.  All are offered from everywhere: a spot with no
+// standard route from where the robot is gets driven straight, with a warning (route()).
+const SHOOT_SPOTS = ['tiltCheck', 'gardenClose', 'betterShot', 'flowerLane', 'topFlowerShot', 'loadingShot1'];
 const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
 
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
@@ -62,7 +65,7 @@ const KINDS = {
   // the waitHiveUp timeout); elsewhere flowerUp lifts the flower before the shot.  (Replaced the 'preload' move 2026-12-07.)
   // At Top flower Shot, flowerDown = onTheWay lowers the flower while it drives there (after flowerDelayMs), so a top
   // flower cycle can follow.
-  shootAt:        { label: 'shoot at', params: [['at', ['gardenClose', 'betterShot', 'loadingShot1', 'tiltCheck', 'topFlowerShot'], 'tiltCheck'], ['flowerUp', ['no', 'yes'], 'no'], ['waitMs', 'ms', 6000],
+  shootAt:        { label: 'shoot at', params: [['at', SHOOT_SPOTS, 'tiltCheck'], ['flowerUp', ['no', 'yes'], 'no'], ['waitMs', 'ms', 6000],
                                                 ['flowerDown', ['no', 'onTheWay'], 'no'], ['flowerDelayMs', 'ms', 0]] },
   harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
   tipCheck:       { label: 'tip check', params: [['at', ['here', 'afterShot', 'tiltCheck', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', '']], lists: ['up', 'tipped'] },
@@ -129,6 +132,11 @@ function expTime(p0, b) {
   const spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
   return L < 0.5 ? 0 : L / spd;
 }
+// Moves have no speed cap by default (2026-12-07; the robot's pulsed braking stops them), only the runs into a wall or
+// flower do.  Timeouts are still worked out as if no move went faster than TIMEOUT_SPEED, so dropping the caps did
+// not tighten them: the braking and creep at the end of a move are not in the estimate.
+const TIMEOUT_SPEED = 40;
+const slowed = b => Object.assign({}, b, { maxSpeed: Math.min(b.maxSpeed > 0 ? b.maxSpeed : TIMEOUT_SPEED, TIMEOUT_SPEED) });
 const openMs = e => Math.max(500, Math.ceil(Math.max(e * 1.4, e + 0.6) * 10) * 100);
 
 // ---------------------------------------------------------------- build
@@ -200,7 +208,7 @@ function build(plan, points) {
     const r = table[to] && table[to][from];
     if (r) return Object.assign({}, r, { key: Object.assign(key, { found: true }) });
     warn(m, `no standard route to ${LOC_LABEL[to]} from ${LOC_LABEL[from] || 'here'}: driven straight; tune it on the Blocks tab, then save it as a standard route`);
-    return { h: 90, mx: 40, key };
+    return { h: 90, key };
   }
   const moveTo = (ws, loc) => { for (const w of ws) { w.at = loc; w.pos = where(loc); } };
 
@@ -308,25 +316,25 @@ function build(plan, points) {
         const to = m.to || 'loading', f = from();
         if (to === 'garden') {
           if (f !== null && f !== 'topFlowerShot') warn(m, `the standard crossing to the garden starts at Top flower Shot (the robot is at ${LOC_LABEL[f] || 'another place'})`);
-          const blocks = [G(m, 'goto', 'gardenLane', { h: -180, via: [[33.5, 118], [32.5, 101]], mx: 50 })];
+          const blocks = [G(m, 'goto', 'gardenLane', { h: -180, via: [[33.5, 118], [32.5, 101]] })];
           moveTo(ws, 'gardenLane');
           return { blocks, worlds: ws };
         }
         if (to === 'loadingShot') {
           if (f !== null && f !== 'leftFlower') warn(m, `the standard drive to the loading shot starts at Left flower (the robot is at ${LOC_LABEL[f] || 'another place'})`);
-          const blocks = [par(m, 'par', G(m, 'goto', 'flowerLane', { h: 90, mx: 55 }), seq(m, 'seq', waitB(m, 'wait', 500), flowerB(m, 'flower', 'up'))), shootB(m, 'shoot')];
+          const blocks = [par(m, 'par', G(m, 'goto', 'flowerLane', { h: 90 }), seq(m, 'seq', waitB(m, 'wait', 500), flowerB(m, 'flower', 'up'))), shootB(m, 'shoot')];
           moveTo(ws, 'flowerLane'); for (const w of ws) w.flower = 'up';
           return { blocks, worlds: ws };
         }
         let legs, bump;
         if (f === 'leftFlower') {
-          legs = [G(m, 'leg1', 'gardenLane', { h: 90, via: [[28, 48.5], [31.0172, 52]], mx: 30 }), G(m, 'leg2', 'flowerLane', { h: 90, mx: 55 }),
-                  G(m, 'leg3', 'topFlowerShot', { h: 90, via: [[35.5, 122.5], [49.5, 111.5]], mx: 40 })];
+          legs = [G(m, 'leg1', 'gardenLane', { h: 90, via: [[28, 48.5], [31.0172, 52]] }), G(m, 'leg2', 'flowerLane', { h: 90 }),
+                  G(m, 'leg3', 'topFlowerShot', { h: 90, via: [[35.5, 122.5], [49.5, 111.5]] })];
           bump = 1600;
         } else {
           if (f !== null && f !== 'gardenCorner' && f !== 'tiltCheck') warn(m, `no standard crossing from ${LOC_LABEL[f] || 'here'}: the Tilt check one is used; tune it`);
-          legs = [G(m, 'leg1', 'flowerLane', { h: 90, via: [f === 'gardenCorner' ? [34, 20] : [34, 45]], mx: 55 }),
-                  G(m, 'leg2', 'topFlowerShot', { h: 90, via: [[35.5, 123.5], [49.5, 110.5]], mx: 40 })];
+          legs = [G(m, 'leg1', 'flowerLane', { h: 90, via: [f === 'gardenCorner' ? [34, 20] : [34, 45]] }),
+                  G(m, 'leg2', 'topFlowerShot', { h: 90, via: [[35.5, 123.5], [49.5, 110.5]] })];
           bump = 1800;
         }
         const blocks = [par(m, 'par', pathB(m, 'path', ...legs), seq(m, 'seq', flowerB(m, 'bump', 'bump'), waitB(m, 'wait', bump), flowerB(m, 'down', 'down')))];
@@ -345,14 +353,14 @@ function build(plan, points) {
           // Shot, flower down on the way), on every way the branches can have gone
           blocks = (ws.length && ws.every(w => w.shot) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, 1000));
         }
-        blocks.push(G(m, 'out', 'topFlowerShot', { h: 90, mx: 50 }), shootB(m, 'shoot', 1500), flowerB(m, 'flower', 'up'));
+        blocks.push(G(m, 'out', 'topFlowerShot', { h: 90 }), shootB(m, 'shoot', 1500), flowerB(m, 'flower', 'up'));
         moveTo(ws, 'topFlowerShot'); for (const w of ws) { w.flower = 'up'; w.used.push('topFlower'); }
         return { blocks, worlds: ws };
       }
       case 'park': {
         const at = PARK_AT[m.at || 'left'] || 'parkLeft', f = from();
         const r = route(m, PARK, at, f);
-        const blocks = [G(m, 'goto', at, { h: r.h, via: r.via, mx: r.mx ?? 40, key: r.key })];
+        const blocks = [G(m, 'goto', at, { h: r.h, via: r.via, mx: r.mx, key: r.key })];
         moveTo(ws, at); for (const w of ws) w.parked = at;
         return { blocks, worlds: ws };
       }
@@ -388,14 +396,12 @@ function build(plan, points) {
     for (const b of bs) {
       const t = b.type;
       if (t === 'goto') {
-        const e = expTime(pose, b);
-        if (!fixed.has(b)) b.timeoutMs = openMs(e);
+        if (!fixed.has(b)) b.timeoutMs = openMs(expTime(pose, slowed(b)));
         pose = { x: b.x, y: b.y };
       } else if (t === 'path') {
         const legs = b.blocks;
         for (const leg of legs) {
-          const e = expTime(pose, leg);
-          if (!fixed.has(leg)) leg.timeoutMs = openMs(e);
+          if (!fixed.has(leg)) leg.timeoutMs = openMs(expTime(pose, slowed(leg)));
           pose = { x: leg.x, y: leg.y };
         }
       } else if (t === 'parallel' || t === 'sequence') {
@@ -409,25 +415,20 @@ function build(plan, points) {
 }
 
 // ---------------------------------------------------------------- what can come next (for the Add buttons)
-// worlds: where the robot can be at the insert point.  Returns [{label, move}] of the moves that make sense there.
+// worlds: where the robot can be at the insert point.  Returns [{label, move}] of the moves that make sense there
+// ("shoot at" is one entry, {label, choices: [{label, move}]}: the planner shows it as a list of destinations).
 function nextMoves(ws, points) {
   const byId = {}; for (const p of points || []) byId[p.id] = p;
   const out = [], add = (label, m) => out.push({ label, move: m });
   if (!ws || !ws.length) return [{ label: 'wait', move: { move: 'wait', ms: 1000 } }];
   const a = ws[0], same = ws.every(w => w.pos && a.pos && Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) <= SAME_PLACE_IN);
   const at = same ? a.at : null, used = s => ws.some(w => w.used.includes(s)), down = ws.every(w => w.flower === 'down');
-  const garden = same && a.pos && a.pos.y <= 72;
-  if (at === 'gardenStart') { add('shoot at Garden close', { move: 'shootAt', at: 'gardenClose' }); add('shoot at better shot', { move: 'shootAt', at: 'betterShot' }); }
-  if (at === 'loadingStart') add('shoot at Loading shot 1 (waits for the partner)', { move: 'shootAt', at: 'loadingShot1', waitMs: 6000 });
   add('shoot here', { move: 'shoot' });
-  if (at && at !== 'tiltCheck' && garden) add('shoot at Tilt check' + (down ? ', flower up' : ''), { move: 'shootAt', at: 'tiltCheck', flowerUp: down ? 'yes' : 'no' });
-  if (at && hasRoute(ROUTES, 'topFlowerShot', at)) {
-    add('shoot at Top flower Shot', { move: 'shootAt', at: 'topFlowerShot' });
-    if (!used('topFlower')) add('shoot at Top flower Shot, flower down on the way', { move: 'shootAt', at: 'topFlowerShot', flowerDown: 'onTheWay' });
+  if (at) {   // one "shoot at" with a list of destinations (at is null when the branches end in different places, rule V1)
+    const choices = SHOOT_SPOTS.filter(to => to !== at).map(to => ({ label: LOC_LABEL[to], move: Object.assign({ move: 'shootAt', at: to },
+      to === 'loadingShot1' ? { waitMs: 6000 } : to === 'tiltCheck' ? { flowerUp: down ? 'yes' : 'no' } : {}) }));
+    out.push({ label: 'shoot at…', choices });
   }
-  for (const to of ['gardenClose', 'betterShot', 'loadingShot1'])   // other shooting spots that have a saved route from here
-    if (at && at !== to && hasRoute(ROUTES, to, at) && !out.some(o => o.move.move === 'shootAt' && o.move.at === to))
-      add('shoot at ' + LOC_LABEL[to] + (to === 'loadingShot1' ? ' (waits for the partner)' : ''), Object.assign({ move: 'shootAt', at: to }, to === 'loadingShot1' ? { waitMs: 6000 } : {}));
   if (at && hasRoute(ROUTES, 'gardenCorner', at) && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
   if (at && hasRoute(ROUTES, 'leftStage', at) && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
   if (at === 'tiltCheck') for (const s of ['gardenCorner', 'leftFlower']) if (!used(s)) add('retry with ' + LOC_LABEL[s] + ' pollen', { move: 'retry', source: s });

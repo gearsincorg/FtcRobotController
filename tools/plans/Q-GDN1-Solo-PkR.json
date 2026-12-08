@@ -19,7 +19,7 @@
       "x": 12.5,
       "y": 14,
       "headingDeg": 270,
-      "maxSpeed": 40,
+      "maxSpeed": 0,
       "via": [
         {
           "x": 23.5,
@@ -71,7 +71,7 @@
       "x": 24,
       "y": 24,
       "headingDeg": 100,
-      "maxSpeed": 40,
+      "maxSpeed": 0,
       "via": [
         {
           "x": 19,
@@ -170,7 +170,7 @@
               "x": 24,
               "y": 24,
               "headingDeg": -90,
-              "maxSpeed": 40,
+              "maxSpeed": 0,
               "via": [
                 {
                   "x": 18.5,
@@ -216,14 +216,14 @@
                       "x": 32,
                       "y": 103,
                       "headingDeg": 90,
-                      "maxSpeed": 55,
+                      "maxSpeed": 0,
                       "via": [
                         {
                           "x": 34,
                           "y": 45
                         }
                       ],
-                      "timeoutMs": 3000,
+                      "timeoutMs": 4000,
                       "move": "m8",
                       "part": "leg1"
                     },
@@ -235,7 +235,7 @@
                       "x": 48,
                       "y": 120,
                       "headingDeg": 90,
-                      "maxSpeed": 40,
+                      "maxSpeed": 0,
                       "via": [
                         {
                           "x": 35.5,
@@ -358,7 +358,7 @@
                       "x": 32,
                       "y": 56,
                       "headingDeg": 90,
-                      "maxSpeed": 30,
+                      "maxSpeed": 0,
                       "via": [
                         {
                           "x": 28,
@@ -369,7 +369,7 @@
                           "y": 52
                         }
                       ],
-                      "timeoutMs": 1600,
+                      "timeoutMs": 1400,
                       "move": "m10",
                       "part": "leg1"
                     },
@@ -381,9 +381,9 @@
                       "x": 32,
                       "y": 103,
                       "headingDeg": 90,
-                      "maxSpeed": 55,
+                      "maxSpeed": 0,
                       "via": [],
-                      "timeoutMs": 1900,
+                      "timeoutMs": 2400,
                       "move": "m10",
                       "part": "leg2"
                     },
@@ -395,7 +395,7 @@
                       "x": 48,
                       "y": 120,
                       "headingDeg": 90,
-                      "maxSpeed": 40,
+                      "maxSpeed": 0,
                       "via": [
                         {
                           "x": 35.5,
@@ -463,14 +463,14 @@
                   "x": 32,
                   "y": 103,
                   "headingDeg": 90,
-                  "maxSpeed": 55,
+                  "maxSpeed": 0,
                   "via": [
                     {
                       "x": 34,
                       "y": 45
                     }
                   ],
-                  "timeoutMs": 3000,
+                  "timeoutMs": 4000,
                   "move": "m11",
                   "part": "leg1"
                 },
@@ -482,7 +482,7 @@
                   "x": 48,
                   "y": 120,
                   "headingDeg": 90,
-                  "maxSpeed": 40,
+                  "maxSpeed": 0,
                   "via": [
                     {
                       "x": 35.5,
@@ -571,9 +571,9 @@
       "x": 48,
       "y": 120,
       "headingDeg": 90,
-      "maxSpeed": 50,
+      "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 900,
+      "timeoutMs": 1000,
       "move": "m12",
       "part": "out"
     },
@@ -602,7 +602,7 @@
           "x": 32,
           "y": 56,
           "headingDeg": -180,
-          "maxSpeed": 50,
+          "maxSpeed": 0,
           "via": [
             {
               "x": 33.5,
@@ -613,7 +613,7 @@
               "y": 101
             }
           ],
-          "timeoutMs": 2900,
+          "timeoutMs": 3600,
           "move": "m14",
           "part": "goto"
         },
@@ -688,7 +688,7 @@
               "x": 24,
               "y": 24,
               "headingDeg": -90,
-              "maxSpeed": 40,
+              "maxSpeed": 0,
               "via": [
                 {
                   "x": 18.5,
@@ -734,7 +734,7 @@
               "x": 13,
               "y": 96.5,
               "headingDeg": 90,
-              "maxSpeed": 40,
+              "maxSpeed": 0,
               "via": [
                 {
                   "x": 30,
@@ -762,9 +762,9 @@
                   "x": 32,
                   "y": 103,
                   "headingDeg": 90,
-                  "maxSpeed": 55,
+                  "maxSpeed": 0,
                   "via": [],
-                  "timeoutMs": 2100,
+                  "timeoutMs": 2900,
                   "move": "m20",
                   "part": "goto"
                 },
@@ -806,7 +806,7 @@
               "x": 13,
               "y": 96.5,
               "headingDeg": 90,
-              "maxSpeed": 40,
+              "maxSpeed": 0,
               "via": [
                 {
                   "x": 27.5,
@@ -831,7 +831,7 @@
           "x": 13,
           "y": 96.5,
           "headingDeg": 180,
-          "maxSpeed": 40,
+          "maxSpeed": 0,
           "via": [
             {
               "x": 49,

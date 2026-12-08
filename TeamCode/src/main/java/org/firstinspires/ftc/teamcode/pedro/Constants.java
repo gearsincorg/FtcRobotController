@@ -63,6 +63,8 @@ public class Constants {
     public static Follower create(HardwareMap h, double maxPathSpeed) {
         ForesightConfig foresight = foresightConfig();
         foresight.maxVelocityConstraint.set(maxPathSpeed);
+        // GoToCommand's pulsed braking switches this; an opmode stopped in mid-pulse must not leave it off
+        drivetrainConfig().manualBrakeMode.set(true);
         OctoQuadLocalizer localizer = new OctoQuadLocalizer(h, localizerConfig());
         setOctoQuadBusSpeed(localizer.octoQuad, OCTOQUAD_I2C_FAST);
         return new Follower(
@@ -253,6 +255,17 @@ public class Constants {
     // stop short or creep in.  If the tuner is re-run, paste its numbers and keep this multiplier.
     private static final double PRODUCTION_HEADING_BRAKE_SCALE = 1.0;    // 1.25 no visible change; 2.0 worse (never settles after a move)
 
+    // Back at 1.0 (as tuned): scaling can't give a gentle, smooth stop, so GoToCommand ramps the speed down.
+    // The tuned stopping-distance model (linear and quadratic brake coefficients, forward
+    // and strafe) is multiplied by this, so Foresight starts braking earlier.  Brake test 2026-12-07:
+    //   1.0  one smooth stop, peak 190-260 in/s^2, tipped forward a little from 65 in/s
+    //   1.5  no significant tip, but bumpy (Foresight switches between driving and braking), peak 160-250
+    //   1.25 still had big tips
+    //   2.0  bad chatter (3-4 bumps a stop), peak 150-235; most accurate resting spots
+    // Used by path braking and by holding a point.  If the tuner is re-run, paste its
+    // numbers and keep this multiplier.  (Don't use maxDecelerationConstraint instead: see ForesightConfig.md.)
+    private static final double PRODUCTION_BRAKE_SCALE = 1.0;
+
     private static Controller productionEndIntegral() {
         return endIntegral(PRODUCTION_END_I_GAIN, PRODUCTION_END_I_ZONE, PRODUCTION_END_I_DECAY, PRODUCTION_END_I_MAX);
     }
@@ -297,13 +310,19 @@ public class Constants {
             c.headingBrakeCoefficients.set(Vector2D.cartesian(0.0718958549469754, 0.004568606568965923)
                     .times(PRODUCTION_HEADING_BRAKE_SCALE));
 
-            c.linearBrakeCoefficients.set(Matrix.diag(0.04701364743842883, 0.046012576619526784));
-            c.quadraticBrakeCoefficients.set(Matrix.diag(0.0018449888022454728, 0.001645090650035763));
+            c.linearBrakeCoefficients.set(Matrix.diag(0.04701364743842883 * PRODUCTION_BRAKE_SCALE,
+                                                      0.046012576619526784 * PRODUCTION_BRAKE_SCALE));
+            c.quadraticBrakeCoefficients.set(Matrix.diag(0.0018449888022454728 * PRODUCTION_BRAKE_SCALE,
+                                                         0.001645090650035763 * PRODUCTION_BRAKE_SCALE));
 
             c.maxAchievableForwardVelocity.set(91.6880512082507);
             c.maxAchievableStrafeVelocity.set(73.82039458932334);
             c.naturalForwardDeceleration.set(35.95002227035808);
             c.naturalStrafeDeceleration.set(69.05084600466249);
+
+            // End of path: hold with full translational gain, as the prototype does (default 0.45).
+            // Brake test 2026-12-07 at 0.45: stops came to rest about 1 in past the target.
+            c.holdPointTranslationalScaling.set(1.0);
         }
     );
 }

@@ -55,6 +55,7 @@ TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i",
           "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega",
           "pose_age_ms", "pose_update_ms", "log_ms",
           "hive_tilt_deg", "hive_up", "hive_seen", "hive_check", "hive_checks",
+          "drive_limit", "drive_target", "drive_braking",
           "sched_ms", "drive_ms", "shooter_ms", "intake_ms", "vision_ms", "tel_ms", "sh_read_ms", "sh_out_ms", "in_read_ms", "in_out_ms", "cpu_c", "cpu_mhz", "gc_n", "gc_ms",
           "cam_fps"]
 
@@ -649,6 +650,8 @@ def build_index():
 # ---------------------------------------------------------------- path stops (brake / overshoot test)
 MOVE_SPEED = 10.0    # in/s: a drive counts as a move once it is faster than this
 REST_SPEED = 2.0     # in/s: below this the robot is at rest (a move starts / has stopped)
+SAME_STOP_IN = 12.0  # in: driving again but never this far from the last target = still the same stop
+CRUISE_FRAC = 0.95   # braking starts at the last loop still at this fraction of the cruise speed
 
 
 def plan_gotos(name):
@@ -679,7 +682,7 @@ def stops(rows, plan):
         fail("this log has no odometry columns: set BiobuzzRobot.SHOOTER_LOG = FULL_LOG and run the plan again")
     gotos = plan_gotos(plan)
     sp = [(r["vx"] ** 2 + r["vy"] ** 2) ** 0.5 for r in rows]
-    # moves: each time the speed rises past MOVE_SPEED after having been at rest
+    # bursts: each time the speed rises past MOVE_SPEED after having been at rest
     starts, armed = [], True
     for i, s in enumerate(sp):
         if armed and s > MOVE_SPEED:
@@ -693,6 +696,23 @@ def stops(rows, plan):
     if not starts:
         print("No moves found (nothing faster than %.0f in/s)." % MOVE_SPEED)
         return
+    # moves: a burst that stays near the last target (driving back after an overshoot, or on after stopping
+    # short) belongs to that move.  "Near" is also under half the way to the next target, for short gotos.
+    moves, restarts = [starts[0]], [0]
+    for n, a in enumerate(starts[1:], 1):
+        b = starts[n + 1] if n + 1 < len(starts) else len(rows)
+        k = min(len(moves), len(gotos)) - 1
+        tx, ty = float(gotos[k]["x"]), float(gotos[k]["y"])
+        near = SAME_STOP_IN
+        if k + 1 < len(gotos):
+            step = ((float(gotos[k + 1]["x"]) - tx) ** 2 + (float(gotos[k + 1]["y"]) - ty) ** 2) ** 0.5
+            near = min(near, step / 2)
+        if max(((rows[i]["x"] - tx) ** 2 + (rows[i]["y"] - ty) ** 2) ** 0.5 for i in range(a, b)) > near:
+            moves.append(a)
+            restarts.append(0)
+        else:
+            restarts[-1] += 1
+    starts = moves
     if len(starts) != len(gotos):
         print(f"  note: {len(starts)} move(s) in the log, {len(gotos)} goto(s) in the plan: paired in order, "
               f"extra ones left out")
@@ -715,21 +735,24 @@ def stops(rows, plan):
             return -(r["x"] - tx) * uy + (r["y"] - ty) * ux
         seg = range(a, b)
         peak = max(seg, key=lambda i: sp[i])
-        # braking starts at the last loop still within 2 % of the top speed before the speed falls below 90 % of it
-        drop = next((i for i in range(peak, b) if sp[i] < 0.9 * sp[peak]), peak)
-        brake = max((i for i in range(peak, drop + 1) if sp[i] >= 0.98 * sp[peak]), default=peak)
+        # braking starts at the last loop still at cruise speed (the cap, or the top speed if it never got there),
+        # so a brief overshoot of the cap early in the cruise doesn't count as the start of braking
+        cap = float(g.get("maxSpeed", 0) or 0)
+        cruise = min(cap, sp[peak]) if cap else sp[peak]
+        brake = max(i for i in seg if sp[i] >= CRUISE_FRAC * cruise)
         stop = next((i for i in range(brake, b) if sp[i] < REST_SPEED), b - 1)
         dt = rows[stop]["t_s"] - rows[brake]["t_s"]
         decel = (sp[brake] - sp[stop]) / dt if dt > 0 else 0.0
         past = max(along(rows[i]) for i in range(brake, b))
         end = rows[b - 1] if b - 1 > a else rows[a]
-        cap = float(g.get("maxSpeed", 0) or 0)
+        again = f"  drove again x{restarts[k]}" if restarts[k] else ""
         print(f"  {(g.get('label') or ('goto ' + str(k + 1)))[:12]:<12} {cap:>4.0f} {sp[peak]:>5.1f} "
               f"{-along(rows[brake]):>9.1f} {decel:>7.0f} {past:>+6.2f} {along(end):>+6.2f} {side(end):>+5.2f} "
-              f"{rows[stop]['t_s'] - rows[a]['t_s']:>5.2f}")
-    print("  top = fastest it went; brake at = distance to the target when it began to slow; decel = average\n"
-          "  from there to rest; past = furthest beyond the target (0 or less = never passed it); stop = start\n"
-          "  of the move to rest.  If 'past' grows with speed, the brake model starts braking too late.")
+              f"{rows[stop]['t_s'] - rows[a]['t_s']:>5.2f}{again}")
+    print("  top = fastest it went; brake at = distance to the target when it left cruise speed; decel = average\n"
+          "  from there to the first rest; past = furthest beyond the target (0 or less = never passed it); stop =\n"
+          "  start of the move to the first rest; 'drove again' = it set off again after stopping (past and rest\n"
+          "  include that).  If 'past' grows with speed, the brake model starts braking too late.")
 
 
 def main():
