@@ -18,7 +18,7 @@
 (function (root) {
 "use strict";
 const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;
-const { pathPts, plen, gotoTime, poseAlong, robotsOverlap, SHOOT_S, HIVE_MID_Y, FIELD_W, BUDGET_S, num } = FK;
+const { pathPts, plen, gotoTime, pathTimes, poseAlong, robotsOverlap, SHOOT_S, HIVE_MID_Y, FIELD_W, BUDGET_S, num } = FK;
 
 const DEFAULTS = { volleysToTip: 2, startVolleys: 1, tipTime: 2.0, seenInterval: 0.2 };
 const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] };
@@ -136,6 +136,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
       },
     };
   }
+  const legDur = new Map();   // goto -> its share of its path block's time
   function node(b, key) {
     switch (b.type) {
       case 'goto': {
@@ -143,7 +144,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
         return {
           start(t) {
             t0 = t; h0 = R.pose.h; h1 = num(b.headingDeg, h0);
-            pts = pathPts(R.pose, { x: b.x, y: b.y, via: b.via }); dur = gotoTime(b, plen(pts));
+            pts = pathPts(R.pose, { x: b.x, y: b.y, via: b.via }); dur = legDur.get(b) ?? gotoTime(b, plen(pts));
             R.active.add(key); R.driven.push({ pts, key, t0: t, t1: t + dur });
           },
           update(t) {
@@ -153,7 +154,19 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
           },
         };
       }
-      case 'path': return seq(b.blocks, `${key}.blocks`);
+      case 'path': {
+        const run = seq(b.blocks, `${key}.blocks`);
+        return {
+          start(t) {   // one move: time the legs together, from where the robot is now
+            let from = R.pose;
+            const legs = (b.blocks || []).filter(k => k.type === 'goto');
+            const lens = legs.map(k => { const len = plen(pathPts(from, { x: k.x, y: k.y, via: k.via })); from = k; return len; });
+            pathTimes(legs, lens).forEach((d, i) => legDur.set(legs[i], d));
+            run.start(t);
+          },
+          update: run.update,
+        };
+      }
       case 'sequence': return seq(b.blocks, `${key}.blocks`);
       case 'shoot': {
         const good = (shots && shots[key]) !== 'miss';

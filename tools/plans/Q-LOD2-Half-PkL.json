@@ -21,7 +21,7 @@
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 1200,
+      "timeoutMs": 2700,
       "move": "m2",
       "part": "goto"
     },
@@ -59,7 +59,7 @@
           "y": 119.5
         }
       ],
-      "timeoutMs": 1200,
+      "timeoutMs": 2700,
       "untilStopped": true,
       "move": "m3",
       "part": "in"
@@ -81,7 +81,7 @@
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 1000,
+      "timeoutMs": 2500,
       "move": "m3",
       "part": "out"
     },
@@ -117,7 +117,7 @@
           "y": 119.5
         }
       ],
-      "timeoutMs": 1800,
+      "timeoutMs": 3200,
       "move": "m4",
       "part": "goto"
     }

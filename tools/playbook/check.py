@@ -45,7 +45,8 @@ TOOLS = os.path.dirname(HERE)
 
 # ---- field and robot (Pedro inches; red half x 0..72; garden wall y = 0, loading wall y = 144) ----
 FIELD_W, FIELD = 72.0, 144.0
-MAX_PATH_SPEED, SPEED_FACTOR = 65.0, 0.7          # as the planner's time estimate
+MAX_PATH_SPEED = 65.0                             # as the planner's time estimate (tools/planner/field.js):
+DRIVE_ACCEL, DRIVE_DECEL, SETTLE_S = 40.0, 90.0, 0.1
 LOADING = {'x1': 0, 'x2': 11, 'y1': 96, 'y2': 120}
 LOADING_MID_Y = 108.0                              # halves: "right" y 96..108 (Park right), "left" y 108..120 (Park left)
 FLOWERS = [                                        # flower housing centre and the heading that faces it squarely
@@ -108,6 +109,21 @@ def bezier(p0, end, via):
             c = [u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3]
         pts.append((sum(k * q[0] for k, q in zip(c, P)), sum(k * q[1] for k, q in zip(c, P))))
     return pts
+
+
+def top_speed(b):
+    return min(b['maxSpeed'] if b.get('maxSpeed', 0) > 0 else MAX_PATH_SPEED, MAX_PATH_SPEED)
+
+
+def drive_time(length, v):
+    """field.js driveTime(): seconds for length inches from rest to rest at no more than v in/s."""
+    if length < 0.5:
+        return 0.0
+    up, down = v * v / (2 * DRIVE_ACCEL), v * v / (2 * DRIVE_DECEL)
+    if up + down <= length:
+        return v / DRIVE_ACCEL + v / DRIVE_DECEL + (length - up - down) / v + SETTLE_S
+    peak = math.sqrt(2 * length * DRIVE_ACCEL * DRIVE_DECEL / (DRIVE_ACCEL + DRIVE_DECEL))
+    return peak / DRIVE_ACCEL + peak / DRIVE_DECEL + SETTLE_S
 
 
 def plen(pts):
@@ -314,6 +330,7 @@ def check_plan(path):
         par_stack = []            # [t0, w0, max t, max w] for each open parallel   # turret angle, continuous like ShooterSubsystem.updateTurretTarget()
         gotos = []                # (block, pts, x0, y0, h0)
         path_acc = {}             # path id -> [expected s, timeout s] so far
+        path_len = {}             # path id -> the estimate's running totals
         collected_unshot = False
         last_collect = None       # S2: where the last collect since the last shoot was
         garden_shot_unchecked = None
@@ -349,8 +366,14 @@ def check_plan(path):
                 nx, ny, nh = b.get('x', x), b.get('y', y), b.get('headingDeg', h)
                 pts = bezier((x, y), (nx, ny), b.get('via'))
                 L = plen(pts)
-                spd = min(b['maxSpeed'] if b.get('maxSpeed', 0) > 0 else MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR
-                exp_s = 0 if L < 0.5 else L / spd
+                if ev[3]:   # a path is one move: this leg adds what it makes the whole move longer
+                    run = path_len.setdefault(ev[3][0], [0.0, 0.0, 0.0])   # length, length / speed, time so far
+                    run[0] += L
+                    run[1] += L / top_speed(b)
+                    so_far = drive_time(run[0], run[0] / run[1]) if run[1] else 0.0
+                    exp_s, run[2] = so_far - run[2], so_far
+                else:
+                    exp_s = drive_time(L, top_speed(b))
                 to_s = (b.get('timeoutMs') or 0) / 1000
                 t_exp += min(exp_s, to_s) if to_s > 0 else exp_s
                 t_worst += max(exp_s, to_s)

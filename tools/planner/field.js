@@ -4,7 +4,12 @@
 (function (root) {
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
-const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7, SHOOT_S = 1.5;
+const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SHOOT_S = 1.5;
+// Drive-time model: speed up at DRIVE_ACCEL to the move's top speed, brake at DRIVE_DECEL, plus SETTLE_S to finish.
+// Fitted 2026-12-08 to 39 plan gotos in the 2026-12-07 FULL_LOG autos (17:00-17:45, with pulsed braking): average
+// error 0.2 s a move, no bias (the old length / 45 in/s was 0.57 s short, 0.15 s for a 7 in move that took 0.9).
+// Refit when the robot's braking, ramp or speed caps change.  moves.js sets timeouts from it; check.py has a copy.
+const DRIVE_ACCEL = 40, DRIVE_DECEL = 90, SETTLE_S = 0.1;
 const GOALS = [{ x: 59.375, y: 55.5 }, { x: 59.375, y: 88.5 }];   // RED_GOAL_AUDIENCE / FAR in ShooterSubsystem
 const HIVE_MID_Y = 72;   // the crossbar: a robot below it is at the garden end (and shoots into the garden-end goal)
 
@@ -41,13 +46,29 @@ function pathPts(p0, b) {
 }
 const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i-1].x, p.y - pts[i-1].y) : 0, 0);
 
-// The planner's drive-time estimate for a goto of path length len (seconds): its speed cap (or the top path speed)
-// times SPEED_FACTOR, never longer than its timeout.
+// The drive-time estimate (seconds) for len inches from rest to rest at no more than v in/s.
+function driveTime(len, v) {
+  if (len < 0.5) return 0;
+  const up = v * v / (2 * DRIVE_ACCEL), down = v * v / (2 * DRIVE_DECEL);
+  if (up + down <= len) return v / DRIVE_ACCEL + v / DRIVE_DECEL + (len - up - down) / v + SETTLE_S;
+  const peak = Math.sqrt(2 * len * DRIVE_ACCEL * DRIVE_DECEL / (DRIVE_ACCEL + DRIVE_DECEL));   // too short to reach v
+  return peak / DRIVE_ACCEL + peak / DRIVE_DECEL + SETTLE_S;
+}
+const topSpeed = b => Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED);
+// A goto of path length len: never longer than its timeout.
 function gotoTime(b, len) {
-  const spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
-  let time = len < 0.5 ? 0 : len / spd;
-  if (b.timeoutMs > 0) time = Math.min(time, b.timeoutMs / 1000);
-  return time;
+  const time = driveTime(len, topSpeed(b));
+  return b.timeoutMs > 0 ? Math.min(time, b.timeoutMs / 1000) : time;
+}
+// The gotos of a "path" block are ONE move (the robot only stops at the end), limited by the sum of their timeouts.
+// legs and their lengths in; each leg's share of the time out.
+function pathTimes(legs, lens) {
+  const total = lens.reduce((a, b) => a + b, 0);
+  if (total < 0.5) return lens.map(() => 0);
+  const v = total / lens.reduce((s, l, i) => s + l / topSpeed(legs[i]), 0);
+  const limit = legs.reduce((s, b) => s + (b.timeoutMs > 0 ? b.timeoutMs / 1000 : 0), 0);
+  const time = limit > 0 ? Math.min(driveTime(total, v), limit) : driveTime(total, v);
+  return lens.map(l => time * l / total);
 }
 // Where a robot is f (0..1) of the way along pts (by distance), turning linearly from h0 to h1 the short way.
 function poseAlong(pts, f, h0, h1) {
@@ -139,7 +160,7 @@ function drawRobot(g, r, x, y, hDeg, col, w) {
   cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
-const FK = { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SPEED_FACTOR, SHOOT_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
-  DEFAULT_ROBOT, num, pathPts, plen, gotoTime, poseAlong, robotHits, robotsOverlap, drawArtifacts, drawRobot };
+const FK = { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
+  DEFAULT_ROBOT, num, pathPts, plen, gotoTime, pathTimes, poseAlong, robotHits, robotsOverlap, drawArtifacts, drawRobot };
 if (typeof module !== 'undefined' && module.exports) module.exports = FK; else root.FIELDKIT = FK;
 })(typeof window !== 'undefined' ? window : this);

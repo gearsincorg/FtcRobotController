@@ -280,7 +280,7 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 | K1 | **One park point.** Every branch of a plan that parks ends at the same point. **Q:** every branch parks (the park counts toward the Swarm ranking point). **P:** a park is optional, and a tip comes first. | Q (all branches park), both (same point) |
 | K2 | **Loading-zone halves.** A plan that parks on one half of the loading zone assumes a robot may be on the other half at some point: no goto's footprint crosses the other half. Avoid Park Mid, which straddles both. | both |
 | T1 | **Until stopped into something solid.** A goto that ends against a wall or a flower (frame, or the tool when down, within 1 in) has `untilStopped`: it ends once the robot has stopped there (`GoToCommand`), so its point can be a little past the wall and its timeout is only a backstop, as generous as T2. (Until 2026-12-07: a tight timeout, ≤ expected + 0.5 s, because it ended by stalling.) | both |
-| T2 | **Generous timeout.** Every goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. | both |
+| T2 | **Generous timeout.** Every goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. Generated timeouts are expected + 1.5 s. | both |
 | H1 | **Optional: tip check after a first-tip shot.** Checking after a garden-side shot, and where the retry pollen comes from, are the recipe's choices (`afterGardenShot`). `check.py` lists each unchecked garden-side shot as a **note**, never a break, so the choice stays visible. | note only |
 | H2 | **Each pollen location once a run.** No run collects from the same location (Garden corner, Left flower, Top flower) twice, so each location is retried at most once. | both |
 | W1 | **Partner waits time out.** Every `waitHiveUp` has a timeout and a stated fallback. | both |
@@ -293,8 +293,8 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 | O1 | **Clear of the hive legs.** No goto's footprint touches the hive legs (the planner's obstacle check). | both |
 | T3 | **Fits in 30 s.** Every run's expected time is under 30 s. `check.py` prints it per run, along with the worst case (every goto using its full timeout). | both |
 
-`check.py` estimates expected times the way the planner does (path length ÷ (speed cap, at most 65 in/s, × 0.7)). This
-is a rough figure, so treat T1 / T2 as prompts to look, not exact limits. The thresholds are constants at the top of
+`check.py` estimates expected times the way the planner does (speed up at 40 in/s², brake at 90, at most the speed cap
+or 65 in/s, plus 0.1 s; fitted to logged runs). This is an average (a long turning move can take 1 s more), so treat T1 / T2 as prompts to look, not exact limits. The thresholds are constants at the top of
 `check.py`.
 
 ## Naming code

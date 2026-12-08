@@ -13,7 +13,7 @@
 (function (root) {
 "use strict";
 
-const MAX_PATH_SPEED = 65, SPEED_FACTOR = 0.7;   // as the planner's time estimate
+const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;   // the drive-time estimate
 const CHECK_WAIT_MS = 750;                       // a tip check right after a shot: the last ball is still in flight
 const SAME_PLACE_IN = 3;                         // two worlds at places closer than this are "the same place"
 const LEFT_STAGE = { x: 23, y: 48 };             // 7.5 in out from Left flower: the last leg is straight and square
@@ -127,17 +127,11 @@ function bezier(p0, b) {
   return pts;
 }
 const plen = pts => pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0, 0);
-function expTime(p0, b) {
-  const L = plen(bezier(p0, b));
-  const spd = Math.min(b.maxSpeed > 0 ? b.maxSpeed : MAX_PATH_SPEED, MAX_PATH_SPEED) * SPEED_FACTOR;
-  return L < 0.5 ? 0 : L / spd;
-}
-// Moves have no speed cap by default (2026-12-07; the robot's pulsed braking stops them), only the runs into a wall or
-// flower do.  Timeouts are still worked out as if no move went faster than TIMEOUT_SPEED, so dropping the caps did
-// not tighten them: the braking and creep at the end of a move are not in the estimate.
-const TIMEOUT_SPEED = 40;
-const slowed = b => Object.assign({}, b, { maxSpeed: Math.min(b.maxSpeed > 0 ? b.maxSpeed : TIMEOUT_SPEED, TIMEOUT_SPEED) });
-const openMs = e => Math.max(500, Math.ceil(Math.max(e * 1.4, e + 0.6) * 10) * 100);
+// A goto's timeout is only a backstop: the planner's drive-time estimate (field.js) + TIMEOUT_MARGIN_S.  The margin
+// covers the logged moves that ran over the estimate (by up to 1.0 s, long moves that also turn; 2026-12-08).
+const TIMEOUT_MARGIN_S = 1.5;
+const timeoutFor = s => Math.ceil(s * 10) * 100;   // seconds -> ms, up to the next 100
+const noLimit = b => ({ maxSpeed: b.maxSpeed });    // the estimate without the block's own timeout
 
 // ---------------------------------------------------------------- build
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -396,14 +390,15 @@ function build(plan, points) {
     for (const b of bs) {
       const t = b.type;
       if (t === 'goto') {
-        if (!fixed.has(b)) b.timeoutMs = openMs(expTime(pose, slowed(b)));
+        if (!fixed.has(b)) b.timeoutMs = timeoutFor(FK.gotoTime(noLimit(b), plen(bezier(pose, b))) + TIMEOUT_MARGIN_S);
         pose = { x: b.x, y: b.y };
       } else if (t === 'path') {
         const legs = b.blocks;
-        for (const leg of legs) {
-          if (!fixed.has(leg)) leg.timeoutMs = openMs(expTime(pose, slowed(leg)));
-          pose = { x: leg.x, y: leg.y };
-        }
+        // one move: its time (and one margin) shared between the legs, as the robot adds up their timeouts
+        const lens = legs.map(leg => { const len = plen(bezier(pose, leg)); pose = { x: leg.x, y: leg.y }; return len; });
+        FK.pathTimes(legs.map(noLimit), lens).forEach((s, i) => {
+          if (!fixed.has(legs[i])) legs[i].timeoutMs = timeoutFor(s + TIMEOUT_MARGIN_S / legs.length);
+        });
       } else if (t === 'parallel' || t === 'sequence') {
         const p = pose;
         for (const k of b.blocks) { const q = finish([k], p); if (q.x !== p.x || q.y !== p.y) pose = q; }

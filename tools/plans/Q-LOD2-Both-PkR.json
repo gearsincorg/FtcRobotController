@@ -21,7 +21,7 @@
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 1200,
+      "timeoutMs": 2700,
       "move": "m2",
       "part": "goto"
     },
@@ -59,7 +59,7 @@
           "y": 119.5
         }
       ],
-      "timeoutMs": 1200,
+      "timeoutMs": 2700,
       "untilStopped": true,
       "move": "m3",
       "part": "in"
@@ -81,7 +81,7 @@
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 1000,
+      "timeoutMs": 2500,
       "move": "m3",
       "part": "out"
     },
@@ -117,7 +117,7 @@
           "y": 101
         }
       ],
-      "timeoutMs": 3600,
+      "timeoutMs": 3900,
       "move": "m4",
       "part": "goto"
     },
@@ -143,7 +143,7 @@
               "y": 48
             }
           ],
-          "timeoutMs": 1100,
+          "timeoutMs": 1600,
           "move": "m5",
           "part": "stage"
         },
@@ -157,7 +157,7 @@
           "headingDeg": 180,
           "maxSpeed": 30,
           "via": [],
-          "timeoutMs": 1000,
+          "timeoutMs": 1300,
           "untilStopped": true,
           "move": "m5",
           "part": "contact"
@@ -199,7 +199,7 @@
               "y": 40.5
             }
           ],
-          "timeoutMs": 1600,
+          "timeoutMs": 3000,
           "move": "m7",
           "part": "goto"
         },
@@ -241,7 +241,7 @@
                   "y": 15
                 }
               ],
-              "timeoutMs": 1500,
+              "timeoutMs": 2900,
               "untilStopped": true,
               "move": "m9",
               "part": "harvest.goto"
@@ -268,7 +268,7 @@
                   "y": 14
                 }
               ],
-              "timeoutMs": 1500,
+              "timeoutMs": 2900,
               "move": "m9",
               "part": "shoot.goto"
             },
@@ -317,7 +317,7 @@
               "y": 92
             }
           ],
-          "timeoutMs": 3900,
+          "timeoutMs": 4000,
           "move": "m10",
           "part": "goto"
         }
@@ -336,7 +336,7 @@
               "headingDeg": -180,
               "maxSpeed": 0,
               "via": [],
-              "timeoutMs": 2900,
+              "timeoutMs": 3700,
               "move": "m11",
               "part": "goto"
             },
@@ -385,7 +385,7 @@
               "y": 94
             }
           ],
-          "timeoutMs": 1400,
+          "timeoutMs": 2900,
           "move": "m12",
           "part": "goto"
         }
