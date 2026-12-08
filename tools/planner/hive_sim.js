@@ -14,6 +14,10 @@
 //   - While tipping: the side that was shot into still reads up until T0 + `seenInterval`; the other side reads down
 //     until T0 + tipTime - seenInterval; between the two, both read down.  Volleys while tipping don't count.
 //   - Volleys into the side that is down, misses, and volleys while the hive moves change nothing (logged).
+// Balls: each robot starts with CAPACITY (4).  A shoot empties it (Good or Miss); a shoot with none does nothing to the
+// hive.  A collect block at a harvest spot (SPOTS, within SPOT_RADIUS) fills the robot, unless that spot has already
+// been harvested by either robot.  A full robot takes nothing and leaves the spot.  Balls picked up while just driving
+// are not modelled.
 // Timing is the planner's rough estimate (field.js gotoTime, SHOOT_S, the blocks' own times), the same as Stinger's.
 (function (root) {
 "use strict";
@@ -22,6 +26,10 @@ const { pathPts, plen, gotoTime, pathTimes, poseAlong, robotsOverlap, SHOOT_S, H
 
 const DEFAULTS = { volleysToTip: 2, startVolleys: 1, tipTime: 2.0, seenInterval: 0.2 };
 const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] };
+const CAPACITY = 4, SPOT_RADIUS = 10;
+// the places with balls, by their named point (x, y: used if the point is not in points.js)
+const SPOTS = [{ id: 'p4', name: 'Garden corner', x: 6.5, y: 9.5 }, { id: 'p6', name: 'Left flower', x: 15.5, y: 48 }, { id: 'p8', name: 'Top flower', x: 48, y: 129 }];
+const spotsFrom = points => SPOTS.map(s => { const q = (points || []).find(p => p.id === s.id); return q ? { ...s, x: q.x, y: q.y } : { ...s }; });
 const atGarden = pose => pose.y < HIVE_MID_Y;
 const sideName = garden => garden ? 'garden' : 'loading';
 
@@ -73,7 +81,7 @@ function applyPoints(plan, points) {
   })(p);
   return { plan: p, missing };
 }
-const branchName = (b, list) => list === 'ifUp' ? 'if up' : list === 'ifTipped' ? 'if tipped'
+const branchName = (b, list) => list === 'ifUp' ? 'if up' : list === 'ifTipped' ? 'if down'
   : list === 'ifSet' ? `if '${b.flag}' set` : list === 'ifNotSet' ? `if '${b.flag}' not set` : null;
 const gotoName = b => b.label || b.point || `(${Math.round(b.x)}, ${Math.round(b.y)})`;
 // Every shoot block, in plan order: { key, label, where }.  key is its place in the plan (e.g. blocks[3].ifTipped[0]),
@@ -113,9 +121,9 @@ function staticSegs(plan) {
 // ---------- the block interpreter ----------
 // Each node: start(t) then update(t) every tick until it returns true (done).  Zero-time blocks finish in the tick
 // they start, and a sequence moves straight on to the next child in the same tick.
-function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
+function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard: { spots, taken: Map spot name -> robot, unlimited }
   const sp = plan.startPose || { x: 0, y: 0 };
-  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, flags: new Set(), active: new Set(), driven: [], volleys: [], done: false, endT: null };
+  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, balls: CAPACITY, flags: new Set(), active: new Set(), driven: [], volleys: [], done: false, endT: null };
   const say = (t, kind, text, key, extra) => emit(Object.assign({ t, robot: idx, kind, text, key }, extra || {}));
   const timed = (key, dur, onEnd) => {
     let t0 = 0;
@@ -171,14 +179,33 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
       case 'shoot': {
         const good = (shots && shots[key]) !== 'miss';
         const dur = Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000);
+        let loaded = 0;   // balls on board when the volley starts
         const volley = timed(key, dur, t => {
-          const v = hive.volley(t, atGarden(R.pose), good);
+          const v = loaded > 0 ? hive.volley(t, atGarden(R.pose), good) : { result: 'empty', text: 'shoot: NO BALLS' };
+          if (!yard.unlimited) R.balls = 0;
           say(t, 'volley', v.text, key, { result: v.result, at: { x: R.pose.x, y: R.pose.y } });
         });
         // R.volleys: when each volley ran, for the page's animation
-        return { start(t) { R.volleys.push({ key, t0: t, t1: t + dur, good }); volley.start(t); }, update: volley.update };
+        return { start(t) { loaded = R.balls; R.volleys.push({ key, t0: t, t1: t + dur, good, balls: loaded }); volley.start(t); }, update: volley.update };
       }
-      case 'collect': return timed(key, (b.timeoutMs || 0) / 1000);
+      case 'collect': {
+        let spot = null, mine = false;
+        const c = timed(key, (b.timeoutMs || 0) / 1000, t => {
+          if (!spot) { say(t, 'harvest', 'collect: no balls here', key, { got: 0 }); return; }
+          if (mine) { const got = CAPACITY - R.balls; R.balls = CAPACITY; say(t, 'harvest', `harvest ${spot.name}: +${got} balls`, key, { got, spot: spot.name }); }
+          else if (yard.taken.has(spot.name)) say(t, 'harvest', `harvest ${spot.name}: nothing, ${yard.taken.get(spot.name) === idx ? 'this robot' : 'the other robot'} already took it`, key, { got: 0, spot: spot.name });
+          else say(t, 'harvest', `harvest ${spot.name}: already full`, key, { got: 0, spot: spot.name });
+        });
+        return {
+          start(t) {   // the first robot to start collecting there gets the spot
+            spot = yard.spots.find(s => Math.hypot(s.x - R.pose.x, s.y - R.pose.y) <= SPOT_RADIUS) || null;
+            mine = !!spot && !yard.taken.has(spot.name) && R.balls < CAPACITY;
+            if (mine) yard.taken.set(spot.name, idx);
+            c.start(t);
+          },
+          update: c.update,
+        };
+      }
       case 'prune': return timed(key, 2 * (b.ms || 0) / 1000);
       case 'jiggle': return timed(key, (b.ms || 0) / 1000);
       case 'wait': return timed(key, (b.ms || 0) / 1000);
@@ -190,7 +217,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
           start(t) {
             const g = atGarden(R.pose), isUp = hive.isUp(t, g), fl = String(b.remember || '').trim();
             if (!isUp && fl) R.flags.add(fl);
-            say(t, 'check', `check hive (${sideName(g)} end): ${isUp ? 'UP → if up' : 'TIPPED → if tipped'}${!isUp && fl ? `, flag '${fl}' set` : ''}`, key, { up: isUp });
+            say(t, 'check', `check hive (${sideName(g)} end): ${isUp ? 'UP → if up' : 'DOWN → if down'}${!isUp && fl ? `, flag '${fl}' set` : ''}`, key, { up: isUp });
             kid = isUp ? up : tipped; kid.start(t);
           },
           update(t) { return kid.update(t); },
@@ -213,8 +240,8 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit) {
           start(t) { t0 = t; R.active.add(key); },
           update(t) {
             const g = atGarden(R.pose);
-            if (hive.isUp(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait hive up (${sideName(g)} end): UP after ${(t - t0).toFixed(1)} s`, key); return true; }
-            if (lim > 0 && t - t0 >= lim - 1e-9) { R.active.delete(key); say(t, 'waitTimeout', `wait hive up (${sideName(g)} end): timed out after ${lim.toFixed(1)} s`, key); return true; }
+            if (hive.isUp(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait for up (${sideName(g)} end): UP after ${(t - t0).toFixed(1)} s`, key); return true; }
+            if (lim > 0 && t - t0 >= lim - 1e-9) { R.active.delete(key); say(t, 'waitTimeout', `wait for up (${sideName(g)} end): timed out after ${lim.toFixed(1)} s`, key); return true; }
             return false;
           },
         };
@@ -249,10 +276,11 @@ function run(opts) {
   const events = [], warnings = [], frames = [];
   const emit = e => events.push(e);
   const hive = makeHive(hiveOpt);
+  const yard = { spots: spotsFrom(opts.points), taken: new Map(), unlimited: !!opts.unlimitedBalls };
   const robots = (opts.robots || []).filter(r => r && r.plan).map((r, i) => {
     const ap = applyPoints(r.plan, opts.points);
     if (ap.missing.length) warnings.push({ robot: i, text: `${r.name}: linked point(s) not in points.js: ${[...new Set(ap.missing)].join(', ')} (the robot would refuse the plan; the plan's own numbers are used)` });
-    return makeRobot(i, r.name, ap.plan, r.delayS, r.shots, hive, emit);
+    return makeRobot(i, r.name, ap.plan, r.delayS, r.shots, hive, emit, yard);
   });
   let collide = null;
   let t = 0;
@@ -264,21 +292,21 @@ function run(opts) {
       if (hit && !collide) { collide = { t0: t }; emit({ t, robot: -1, kind: 'collision', text: 'ROBOTS COLLIDE' }); }
       if (!hit && collide) { emit({ t, robot: -1, kind: 'collisionEnd', text: `robots apart again (touching ${(t - collide.t0).toFixed(1)} s)` }); warnings.push({ robot: -1, t: collide.t0, text: `the robots collide at ${collide.t0.toFixed(1)} s for ${(t - collide.t0).toFixed(1)} s` }); collide = null; }
     }
-    frames.push({ t, poses: robots.map(R => ({ ...R.pose })), active: robots.map(R => [...R.active]), done: robots.map(R => R.done), hive: hive.snapshot(t) });
+    frames.push({ t, poses: robots.map(R => ({ ...R.pose })), active: robots.map(R => [...R.active]), done: robots.map(R => R.done), balls: robots.map(R => R.balls), taken: [...yard.taken.keys()], hive: hive.snapshot(t) });
     if ((robots.every(R => R.done) && !hive.tip) || t >= maxT) break;   // a tip under way is shown to its end
   }
   if (collide) warnings.push({ robot: -1, t: collide.t0, text: `the robots collide at ${collide.t0.toFixed(1)} s and are still touching at the end` });
   for (const R of robots) {
-    if (!R.done) warnings.push({ robot: R.idx, text: `${R.name}: still running at ${maxT} s (a wait hive up with no timeout?)` });
+    if (!R.done) warnings.push({ robot: R.idx, text: `${R.name}: still running at ${maxT} s (a wait for up with no timeout?)` });
     else if (R.endT > BUDGET_S) warnings.push({ robot: R.idx, text: `${R.name}: ends at ${R.endT.toFixed(1)} s, after the ${BUDGET_S} s auto` });
     if (R.pose.x > FIELD_W) warnings.push({ robot: R.idx, text: `${R.name}: ends past the centre line` });
   }
-  return { dt, end: t, frames, events, warnings, hive: hiveOpt,
+  return { dt, end: t, frames, events, warnings, hive: hiveOpt, spots: yard.spots,
     robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven, volleys: R.volleys })) };
 }
 // The frame at time t (frames are dt apart from 0).
 function frameAt(res, t) { const i = Math.max(0, Math.min(res.frames.length - 1, Math.round(t / res.dt))); return res.frames[i]; }
 
-const HS = { DEFAULTS, run, frameAt, listShoots, staticSegs, applyPoints, makeHive };
+const HS = { DEFAULTS, CAPACITY, run, frameAt, listShoots, staticSegs, applyPoints, makeHive };
 if (typeof module !== 'undefined' && module.exports) module.exports = HS; else root.HIVESIM = HS;
 })(typeof window !== 'undefined' ? window : this);

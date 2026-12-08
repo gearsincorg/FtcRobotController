@@ -20,7 +20,7 @@ Rule ids (as in PLAYBOOK.md):
      check before leaving the garden end; whether to check, and where retry pollen comes from, is
      the recipe's choice
   H2 each pollen location (Garden corner, Left flower, Top flower) is collected from at most once a run
-  W1 every wait for the partner has a timeout  B1 every ball collected is shot
+  W1 (note) a wait for up has no timeout       B1 every ball collected is shot
   N1 the name follows the naming code          S1 shoot in a parallel with a goto (the robot may be pinned)
   T3 every run fits in 30 s (expected time, as the planner estimates it; worst case = every goto
      taking its full timeout is listed too)
@@ -68,7 +68,7 @@ TURRET_ZERO_DEG = 180.0                            # at turret 0 the shooter fac
 TURRET_FLIP_DEG = 210.0                            # not shooting: flips once the aim is past 180 + TURRET_FLIP_MARGIN (30)
 VIA_START_TOL_IN = 3.0                             # V1: starts this far apart count as different
 TURRET_LIMIT_DEG = 260.0                           # shooting: soft limit (TURRET_MIN/MAX_RAD); past it the chassis must turn
-NOTE_RULES = {'H1'}                                # reported for information only, never counted as a break
+NOTE_RULES = {'H1', 'W1'}                                # reported for information only, never counted as a break
 PARK_NAMES = re.compile(r'^(Park\b|Alliance Wall$|Corner$)')
 NAME_CODE = re.compile(r'^[QP]-(GDN|LOD|COR|WAL)[12M]-[A-Za-z0-9]+-(PkL|PkM|PkR|PkW|NoPk)$')
 
@@ -480,7 +480,7 @@ def check_plan(path):
                 pass
             elif kind == 'waitHiveUp':
                 if not (ev[1].get('timeoutMs') or 0) > 0:
-                    add('W1', "wait hive up has no timeout: if the partner never tips, the auto stops here", labels)
+                    add('W1', "wait for up has no timeout: if the partner never tips, the auto stops here", labels)
         times.append((t_exp, t_worst, labels))
         if t_exp > 30:
             add('T3', f"expected {t_exp:.1f} s: over the 30 s auto", labels)

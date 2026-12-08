@@ -116,9 +116,10 @@ The flower is UP from init.
   and the recipe's Tuned values. The preload shot is just the first `shootAt` (a separate `preload` move was merged
   into it 2026-12-07: it built the same blocks; the planner reads an old `preload` move as `shootAt`).
 - `gardenClose` (from the start): `goto [Garden close](12.5,14,h270) via 23.5,14;19,13.5 max40`, then `shoot`.
-- `betterShot` (from the start, NoReturn): `goto [better shot](22,16.5,h180) via 28.5,14 max40`, then `shoot`.
+- `gardenShot`: `goto [Garden shot]`, then `shoot` (no standard route yet). `betterShot` is gone with its point.
 - `loadingShot1` (from the loading start): `goto [Loading shot 1](58,120,h90) max55`, then `flower down`, then
-  `waitHiveUp waitMs` (the partner's tip; default 6000, never 0: rule W1), then `shoot`. The flower goes down here
+  `waitHiveUp waitMs` (the partner's tip; default 6000, never 0: rule W1), then `checkHive { up: shoot }` (no shot if
+  the wait timed out). The flower goes down here
   because the next move is the Top flower.
 - `flowerLane`: `goto [Flower lane]`, then `shoot` (the loading-end shot).
 - In the planner, one **shoot at…** list adds it: every spot can be picked from anywhere. With no standard route from where the robot is, the goto is straight and the
@@ -141,12 +142,9 @@ keeps coming back is a sign that a move is missing.
   - from Tilt check: `goto [Garden corner](6.5,9.5,h-90) via 8.5,15 max40 t1500`, then `collect 2000/0`
   - Setting `jiggle` (default 0): the garden needs no jiggle today, but may later.
 - **`leftFlower(from)`**: `flower down`, then one `path` with two legs, then `collect 1000/1000` and `prune 0.4 250`.
-  - **Leg 1** goes to the staging point (23, 48) at h180, curving in so that it already arrives heading west:
-    - from `tiltCheck`: via 24,48
-    - from `gardenLane`: via 30,48
-    - from `betterShot`: via 23,40; 26,48
-  - **Leg 2** runs straight and square 7.5 in into Left flower (15.5, 48), h180, max30 (F2).
-  - The staging point is far enough out that the tool tip is still clear of the flower.
+  - **Leg 1** goes to the named point **Left flower approach** at h180, max40, straight unless `routes.leftStage[from]`
+    has vias.
+  - **Leg 2** goes to Left flower (15.5, 48), h180, max30, via 23,48, so the last part is straight and square (F2).
   - Older plans curved straight into the flower; that is in `recipes/original/`.
 - **`topFlower`**: always part of `topFlowerCycle` (below).
 
@@ -156,12 +154,14 @@ Built-in flower rules (F1–F4):
 - The collect has a jiggle.
 - The robot backs out and stops (a prune, or the back-out goto) before driving anywhere else.
 
-### `tipCheck(at, remember) { up: … | tipped: … }`
+### `tipCheck(at, remember) { up: … | tipped: … }` (Stinger: **hive check**, branches **if up** / **if down**)
 - `at = tiltCheck`:
   - from Garden corner: `goto [Tilt check](24,24,h100) via 19,13.5 max40 t2000`
   - from Garden start: `goto [Tilt check](24,24,h-90) max55 t3000`
   - from Left flower: `goto [Tilt check](24,24,h-90) t3000`
   - Then `checkHive`.
+- `at = leftStage` (the Left flower approach point): the goto uses `routes.leftStage[from]` (shared with the harvest's
+  first leg; with none it is straight, facing 180°). A `harvest leftFlower` from there is only the run in.
 - `at = here`: `checkHive` wherever the robot is, e.g. at Left flower after a harvest, or at Flower lane / Park right
   for the Mary plans.
 - `remember = "<flag>"` sets the flag when the hive is **tipped**, so a later `ifFlag` can act on it. Today
@@ -185,9 +185,15 @@ Built-in flower rules (F1–F4):
   - `gardenCorner`: `harvest gardenCorner from tiltCheck`, then the shot at h100 via 19.5,14.
   - `leftFlower`: `harvest leftFlower from tiltCheck`, then the shot at h−90 via 18.5,40.5.
 
-### `waitForPartner(timeoutMs, fallback)`
-- `waitHiveUp t<timeoutMs>`. This is for the second tipper, waiting for the partner's first tip.
-- **Rule W1:** the timeout is never 0. The fallback says what to do when the timeout runs out. A typical fallback:
+### `flower(position)` (Stinger: **flower**)
+- Only `flower up | down | bump`. A `topFlowerCycle` is offered once the flower is down.
+
+### `waitForUp(at, timeoutMs, fallback)` (Stinger: **wait for up, shoot at**)
+- `goto at` (left out when already there), then `waitHiveUp t<timeoutMs>`, then `shoot`. `at` is any shooting spot,
+  offered everywhere. The timeout is off (0) by default; with one that runs out, there is no shot (the blocks are
+  `waitHiveUp`, then `checkHive { up: shoot }`) and the plan goes on to the next move.
+- **W1 is only a note** (2026-12-08): no timeout is allowed, and then the auto stops here if the hive never comes up.
+  With a timeout, the fallback says what to do when it runs out. A typical fallback:
   shoot anyway, or go and do the first tip yourself.
 
 ### `cross(direction, from)`: change ends on the x ≈ 32 lane (between the alliance wall and the hive legs)
@@ -263,7 +269,7 @@ Built-in flower rules (F1–F4):
 | Code | Role | Shape |
 |---|---|---|
 | `1` | **First tipper** | Starts at the garden end, preloads into the garden side, then tip-checks. If the hive is still up, it shoots again with more pollen (Garden corner, Left flower). |
-| `2` | **Second tipper** | Starts at the loading end and waits for the partner's first tip (`waitForPartner`), then shoots the loading side. |
+| `2` | **Second tipper** | Starts at the loading end and waits for the partner's first tip (`waitForUp`), then shoots the loading side. |
 | `M` | **Mary** | Preload only. Tip-checks first and shoots wherever the hive needs it. |
 | | **Both sides / solo** | A first or second tipper that also crosses to do the other end. |
 
@@ -283,7 +289,7 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 | T2 | **Generous timeout.** Every goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. Generated timeouts are expected + 1.5 s. | both |
 | H1 | **Optional: tip check after a first-tip shot.** Checking after a garden-side shot, and where the retry pollen comes from, are the recipe's choices (`afterGardenShot`). `check.py` lists each unchecked garden-side shot as a **note**, never a break, so the choice stays visible. | note only |
 | H2 | **Each pollen location once a run.** No run collects from the same location (Garden corner, Left flower, Top flower) twice, so each location is retried at most once. | both |
-| W1 | **Partner waits time out.** Every `waitHiveUp` has a timeout and a stated fallback. | both |
+| W1 | **(Note only.)** A `waitHiveUp` with no timeout waits as long as it takes; check.py points it out. | both |
 | B1 | **Shoot every ball collected.** **P:** ending with pollen on board is a bug. **Q:** allowed only when there is no time left to shoot (parking matters more). | P strict, Q soft |
 | S2 | **Minimum shoot time only after Top flower.** A `shoot` with `minShootTimeMs` (1500) is used only straight after collecting at Top flower (`topFlowerCycle`): pollen released from the flower reaches the intake with gaps, and a gap would otherwise end the volley early. Everywhere else, a plain `shoot`. | both |
 | S1 | **No shoot in a parallel with a goto** until the aim-hold issue (CLAUDE.md open idea) is fixed; use a `sequence`. | both |

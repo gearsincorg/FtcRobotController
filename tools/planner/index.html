@@ -113,11 +113,11 @@
     <select id="planList" hidden title="Plans in tools/plans"></select>
     <button id="btnDelete" hidden disabled title="Delete this plan's file from tools/plans">Delete…</button>
     <label>Plan name <input type="text" id="planName"></label>
+    <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
     <span id="dirtyMark" class="msg warn" style="visibility:hidden;margin:0" title="This plan has changes that are not saved to its file">● unsaved</span>
     <button id="btnNew">New</button>
     <button id="btnUndo" disabled>↶ Undo</button><button id="btnRedo" disabled>↷ Redo</button>
     <button id="btnLoad" title="Open a plan file from anywhere">Load…</button>
-    <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
     <a href="hive.html" target="_blank" class="hint" title="The Hive: run two saved plans together against a simulated hive (display only)">Open The Hive</a>
     <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
@@ -236,7 +236,7 @@ const SCHEMA = {
   checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [['remember','text','']] },   // remember: optional flag name, set when the hive is tipped
   setFlag:    { label: 'set flag',   fields: [['flag','text','']] },
   ifFlag:     { label: 'if flag',    lists: ['ifSet','ifNotSet'], fields: [['flag','text','']] },
-  waitHiveUp: { label: 'wait hive up', fields: [['timeoutMs','num',0]] },
+  waitHiveUp: { label: 'wait for up', fields: [['timeoutMs','num',0]] },
   parallel:   { label: 'parallel',   lists: ['blocks'], fields: [] },
   sequence:   { label: 'sequence',   lists: ['blocks'], fields: [] },
   path:       { label: 'path',       lists: ['blocks'], fields: [] },   // gotos only, followed as one continuous path
@@ -248,7 +248,7 @@ const HELP = {
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
   prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
   flower: 'Move the flower servo.', wait: 'Pause.',
-  checkHive: 'Branch on the hive tilt at this moment: ifUp blocks, or ifTipped blocks. remember (optional): a flag name that is SET when the hive is tipped, so a later If flag block can act on it.',
+  checkHive: 'Branch on the hive tilt at this moment: the if up blocks, or the if down blocks. remember (optional): a flag name that is SET when the hive is down, so a later If flag block can act on it.',
   setFlag: 'Set a named flag (it stays set for the rest of the run). Test it later with an If flag block. Flags start not set.',
   ifFlag: 'Branch on a named flag, decided when this block starts: if set blocks, or if not set blocks. A flag nobody has set is not set.',
   waitHiveUp: 'Wait until the hive is up (timeoutMs 0 = for ever).',
@@ -1199,7 +1199,7 @@ function summary(b) {
     case 'flower': return b.position;
     case 'wait': return `${b.ms} ms`;
     case 'setFlag': case 'ifFlag': return b.flag ? `'${b.flag}'` : '⚠ no name';
-    case 'checkHive': return b.remember ? `remember '${b.remember}' if tipped` : '';
+    case 'checkHive': return b.remember ? `remember '${b.remember}' if down` : '';
     case 'waitHiveUp': return b.timeoutMs ? `${b.timeoutMs} ms` : 'no timeout';
     case 'path': { const g = b.blocks.filter(k => k.type === 'goto'), t = pathTimeoutMs(b); return `${g.length} leg(s), ${t / 1000} s` + (g.some(k => !(k.timeoutMs > 0)) ? ' ⚠ a leg has no timeout' : ''); }
     default: return '';
@@ -1291,15 +1291,15 @@ function listEl(list, name, isRoot) {
     if (b.type === 'checkHive') {   // preview which way the hive goes, for Play and the map only
       const sb = document.createElement('button'); sb.className = 'small simbtn';
       const tp = simTip.has(b);
-      sb.textContent = tp ? 'Sim: tipped' : 'Sim: up';
-      sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check. Click to switch between hive up and hive tipped.';
+      sb.textContent = tp ? 'Sim: down' : 'Sim: up';
+      sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check. Click to switch between hive up and hive down.';
       sb.onclick = e => { e.stopPropagation(); if (simTip.has(b)) simTip.delete(b); else simTip.add(b); lastSim = simulate(); anim.t = 0; renderAll(); };
       row.insertBefore(sb, row.children[1]);
     }
     wrap.appendChild(row);
     for (const k of SCHEMA[b.type].lists || []) {
       const sub = document.createElement('div'); sub.className = 'sub';
-      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if hive up' : k === 'ifTipped' ? 'if hive tipped' : k === 'ifSet' ? 'if flag set' : k === 'ifNotSet' ? 'if flag not set' : b.type === 'path' ? 'legs (gotos only)' : 'children', false));
+      sub.appendChild(listEl(b[k], k === 'ifUp' ? 'if up' : k === 'ifTipped' ? 'if down' : k === 'ifSet' ? 'if flag set' : k === 'ifNotSet' ? 'if flag not set' : b.type === 'path' ? 'legs (gotos only)' : 'children', false));
       wrap.appendChild(sub);
     }
   });
@@ -1886,7 +1886,7 @@ function renderMoves() {
   const h = document.createElement('div'); h.innerHTML = `<b>${esc(PLAYBOOK.describe(sel))}</b>`; props.appendChild(h);
   const row = document.createElement('div'); row.className = 'row';
   for (const [name, type, def] of kind.params) {
-    if (sel.move === 'shootAt' && name === 'waitMs' && sel.at !== 'loadingShot1') continue;   // the partner wait: only at Loading shot 1
+    if (sel.move === 'shootAt' && name === 'waitMs' && sel.at !== 'loadingShot1') continue;   // its wait for up: only at Loading shot 1
     if (sel.move === 'shootAt' && name === 'flowerUp' && (sel.at === 'loadingShot1' || (sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay'))) continue;   // there the flower goes down
     if (sel.move === 'shootAt' && name === 'flowerDown' && sel.at !== 'topFlowerShot') continue;   // only at Top flower Shot
     if (sel.move === 'shootAt' && name === 'flowerDelayMs' && !(sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay')) continue;
@@ -1894,7 +1894,8 @@ function renderMoves() {
     let inp;
     if (Array.isArray(type)) {
       inp = document.createElement('select');
-      for (const v of type) { const op = document.createElement('option'); op.value = v; op.textContent = PLAYBOOK.OPT_LABEL[v] || v; inp.appendChild(op); }
+      const text = v => PLAYBOOK.OPT_LABEL[v] || v;
+      for (const v of [...type].sort((a, b) => text(a).localeCompare(text(b)))) inp.appendChild(new Option(text(v), v));
       inp.value = sel[name] ?? def;
     } else {
       inp = document.createElement('input'); inp.type = type === 'ms' ? 'number' : 'text'; if (type === 'ms') inp.step = 100;
@@ -1928,6 +1929,23 @@ function renderMoves() {
   props.appendChild(r2);
 }
 
+// Drag and drop on the Playbook tab: a move (with its branches) goes before or after another, or onto a list's heading
+// (to the end of that list).  The start move stays first, and a move can't go into its own branches.
+let dragMove = null;
+function moveHolds(m, list) { return ((PLAYBOOK.KINDS[m.move] || {}).lists || []).some(k => m[k] === list || (m[k] || []).some(c => moveHolds(c, list))); }
+const canDropMove = list => !!dragMove && !moveHolds(dragMove, list);
+function dropMove(list, index) {
+  if (!canDropMove(list)) return;   // never into the dragged move's own branches
+  const m = dragMove; dragMove = null;
+  if (!m) return;
+  const from = parentListOf(m.id, plan.moves), i = from.indexOf(m);
+  if (from === list && (index === i || index === i + 1)) { renderAll(); return; }   // back where it was
+  pbEdit(() => {
+    from.splice(i, 1);
+    list.splice(from === list && i < index ? index - 1 : index, 0, m);
+    selMoveId = m.id;
+  });
+}
 function mvListEl(list, name, owner, target, probs) {
   const wrap = document.createElement('div');
   const head = document.createElement('div');
@@ -1936,6 +1954,9 @@ function mvListEl(list, name, owner, target, probs) {
   head.textContent = (isT ? '▶ adding to: ' : '') + name;
   head.title = 'Click: add moves to this list';
   head.onclick = () => { moveAdd = owner; if (selMoveId && !list.some(m => m.id === selMoveId)) selMoveId = null; renderAll(); };
+  head.ondragover = e => { if (canDropMove(list)) { e.preventDefault(); head.classList.add('drop'); } };
+  head.ondragleave = () => head.classList.remove('drop');
+  head.ondrop = e => { e.preventDefault(); head.classList.remove('drop'); dropMove(list, list.length); };
   wrap.appendChild(head);
   list.forEach((m, i) => {
     const row = document.createElement('div');
@@ -1947,7 +1968,7 @@ function mvListEl(list, name, owner, target, probs) {
     if (m.move === 'tipCheck') {   // preview which way the hive goes (as on the Blocks tab)
       const cb = blocksOfMove(m.id).find(b => b.type === 'checkHive');
       if (cb) {
-        const sb = document.createElement('button'); sb.className = 'small simbtn'; sb.textContent = simTip.has(cb) ? 'Sim: tipped' : 'Sim: up';
+        const sb = document.createElement('button'); sb.className = 'small simbtn'; sb.textContent = simTip.has(cb) ? 'Sim: down' : 'Sim: up';
         sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check.';
         sb.onclick = e => { e.stopPropagation(); if (simTip.has(cb)) simTip.delete(cb); else simTip.add(cb); lastSim = simulate(); anim.t = 0; renderAll(); };
         row.appendChild(sb);
@@ -1963,6 +1984,19 @@ function mvListEl(list, name, owner, target, probs) {
         row.appendChild(b);
       }
     }
+    const isStart = m.move === 'start' && list === plan.moves && i === 0;
+    const after = e => { const r = row.getBoundingClientRect(); return isStart || e.clientY > r.top + r.height / 2; };
+    if (!isStart) {
+      row.draggable = !plan.locked;
+      row.ondragstart = e => { dragMove = m; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', m.move); row.classList.add('dragging'); e.stopPropagation(); };
+      row.ondragend = () => { dragMove = null; row.classList.remove('dragging'); };
+    }
+    row.ondragover = e => {
+      if (!canDropMove(list) || dragMove === m) return;
+      e.preventDefault(); row.classList.toggle('drop-after', after(e)); row.classList.toggle('drop-before', !after(e));
+    };
+    row.ondragleave = () => row.classList.remove('drop-before', 'drop-after');
+    row.ondrop = e => { e.preventDefault(); row.classList.remove('drop-before', 'drop-after'); dropMove(list, after(e) ? i + 1 : i); };
     wrap.appendChild(row);
     for (const k of (PLAYBOOK.KINDS[m.move] || {}).lists || []) {
       if (!Array.isArray(m[k])) m[k] = [];

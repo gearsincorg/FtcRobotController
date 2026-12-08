@@ -18,7 +18,7 @@ const plan = (startPose, blocks) => ({ name: 't', startPose, blocks });
 const shoot = () => ({ type: 'shoot' });
 const wait = ms => ({ type: 'wait', ms });
 const EMPTY = { startVolleys: 0 };   // most tests count from an empty hive
-const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: a }, { name: 'B', plan: b }], points: POINTS, hive: EMPTY }, extra || {}));
+const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: a }, { name: 'B', plan: b }], points: POINTS, hive: EMPTY, unlimitedBalls: true }, extra || {}));   // the hive tests shoot without harvesting
 
 // 0. The match starts with one volley already in the garden side.
 {
@@ -47,7 +47,7 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
 // 3. A miss doesn't count: one good volley, no tip, the wait times out.
 {
   const a = plan(START_G, [shoot(), shoot()]);
-  const res = HS.run({ robots: [{ name: 'A', plan: a, shots: { 'blocks[0]': 'miss' } }, { name: 'B', plan: plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 6000 }]) }], points: POINTS, hive: EMPTY });
+  const res = HS.run({ robots: [{ name: 'A', plan: a, shots: { 'blocks[0]': 'miss' } }, { name: 'B', plan: plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 6000 }]) }], points: POINTS, hive: EMPTY, unlimitedBalls: true });
   ok(ev(res, 'volley', 0).map(e => e.result).join() === 'miss,good', 'a Miss then a Good: miss, 1/2');
   ok(!ev(res, 'tipDone').length && near((ev(res, 'waitTimeout', 1)[0] || {}).t, 6.0), 'no tip; the loading wait times out at 6.0 s');
 }
@@ -87,7 +87,19 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
   const res = HS.run({ robots: [{ name: 'A', plan: p, shots: { 'blocks[0].ifUp[0]': 'miss' } }], points: POINTS });
   ok((ev(res, 'volley', 0)[0] || {}).result === 'miss', 'a Miss on a shoot inside a branch is used');
 }
-// 8. Every pair of real plans runs.
+// 8. Balls: 4 at the start, a shot empties them, a harvest refills once per spot (for both robots together).
+{
+  const at = id => { const p = POINTS.find(q => q.id === id); return { x: p.x, y: p.y, headingDeg: 180 }; };
+  const collect = { type: 'collect', timeoutMs: 1000 };
+  const res = HS.run({ robots: [{ name: 'A', plan: plan(at('p6'), [shoot(), shoot(), collect, shoot()]) },
+    { name: 'B', plan: plan(at('p8'), [wait(6000), shoot(), { type: 'goto', x: at('p6').x, y: at('p6').y, headingDeg: 180, timeoutMs: 9000 }, collect, shoot()]) }], points: POINTS });
+  ok(ev(res, 'volley', 0).map(e => e.result === 'empty').join() === 'false,true,false', 'A: shoots, then has none, then shoots again after the harvest');
+  ok((ev(res, 'harvest', 0)[0] || {}).got === 4, 'A gets 4 from the Left flower');
+  ok((ev(res, 'harvest', 1)[0] || {}).got === 0 && (ev(res, 'volley', 1)[1] || {}).result === 'empty', 'B gets nothing there afterwards and shoots empty');
+  const full = HS.run({ robots: [{ name: 'A', plan: plan(at('p6'), [collect]) }], points: POINTS });
+  ok((ev(full, 'harvest', 0)[0] || {}).got === 0 && full.frames[full.frames.length - 1].taken.length === 0, 'a full robot takes nothing and leaves the spot');
+}
+// 9. Every pair of real plans runs.
 {
   const dir = path.join(__dirname, '..', 'plans');
   const plans = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => ({ name: f.slice(0, -5), plan: JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) }));

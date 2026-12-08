@@ -90,7 +90,7 @@
   <section class="mapcol">
     <div class="row">
       <label title="Draw the field with the red wall at the bottom (x runs up the screen), as in Stinger"><input type="checkbox" id="rotView"> red wall at bottom</label>
-      <span class="legend"><span style="color:var(--ra)">■ Robot A</span><span style="color:var(--rb)">■ Robot B</span><span>faint dashed = branches not taken</span><span>● good ★ tip ✕ miss ○ wasted</span></span>
+      <span class="legend"><span style="color:var(--ra)">■ Robot A</span><span style="color:var(--rb)">■ Robot B</span><span>faint dashed = branches not taken</span><span>● good ★ tip ✕ miss ○ wasted ∅ no balls</span></span>
     </div>
     <div id="mapPane"><canvas id="cv" width="300" height="600"></canvas></div>
     <div class="row">
@@ -100,7 +100,7 @@
       <span id="time" class="hint" style="min-width:96px;text-align:right">0.0 / 0.0 s</span>
       <select id="speed" title="Playback speed"><option value="0.5">×0.5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="4">×4</option></select>
     </div>
-    <div class="hint">Display only: nothing here changes a plan. Timing is the planner's rough estimate (as in Stinger). Both robots are RED-side plans; the opponents are not simulated. A volley is one result (no ball counts). The hive model is not yet checked against the real field.</div>
+    <div class="hint">Display only: nothing here changes a plan. Timing is the planner's rough estimate (as in Stinger). Both robots are RED-side plans; the opponents are not simulated. Dots by a robot are its balls; a red cross marks a harvest spot already taken. The hive model is not yet checked against the real field.</div>
   </section>
   <div id="splitter" title="Drag to resize the map (double-click: back to the default width)"></div>
   <section>
@@ -127,7 +127,7 @@
 "use strict";
 const FK = FIELDKIT, HS = HIVESIM;
 const { FIELD, FIELD_W, GOALS, ART, HIVE_MID_Y } = FK;
-const POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
+let POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -176,7 +176,14 @@ async function connect(h, ask) {
   try { await plansDir(h); } catch (e) { status('That folder has no tools/plans: pick the FtcRobotController folder.', 'bad'); return false; }
   projectDir = h; $('btnReconnect').hidden = true; return true;
 }
+const readPoints = () => new Promise(done => {   // points.js again, as it is on disk now
+  const s = document.createElement('script'); s.src = 'points.js?t=' + Date.now();
+  s.onload = () => { POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || POINTS; s.remove(); done(); };
+  s.onerror = () => { s.remove(); done(); };   // keep the ones we have
+  document.head.appendChild(s);
+});
 async function refreshList() {
+  await readPoints();
   sources.clear();
   let n = 0;
   try { n += await listFolder(); } catch (e) { status('Could not read tools/plans: ' + e.message, 'bad'); }
@@ -196,6 +203,15 @@ $('btnReconnect').onclick = async () => {
   if (h && await connect(h, true)) await refreshList();
 };
 $('btnReload').onclick = () => refreshList();
+// Coming back to this tab or window (e.g. after saving in Stinger) reads the plans and points again by itself.
+let refreshing = false;
+async function autoRefresh() {
+  if (refreshing || document.hidden) return;
+  refreshing = true;
+  try { await refreshList(); } finally { refreshing = false; }
+}
+window.addEventListener('focus', autoRefresh);
+document.addEventListener('visibilitychange', autoRefresh);
 let loadFor = 0;
 $('fileIn').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -224,7 +240,7 @@ function blockLabels(plan) {   // key -> short text for the "now" line
     (list || []).forEach((b, i) => {
       const k = `${key}[${i}]`;
       out[k] = b.type === 'goto' ? 'goto ' + (b.label || b.point || `(${Math.round(b.x)}, ${Math.round(b.y)})`)
-        : b.type === 'wait' ? `wait ${b.ms} ms` : b.type === 'collect' ? 'collect' : b.type === 'waitHiveUp' ? 'wait hive up' : b.type === 'flower' ? 'flower ' + b.position : b.type;
+        : b.type === 'wait' ? `wait ${b.ms} ms` : b.type === 'collect' ? 'collect' : b.type === 'waitHiveUp' ? 'wait for up' : b.type === 'flower' ? 'flower ' + b.position : b.type;
       for (const l of ({ checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] })[b.type] || []) w(b[l], `${k}.${l}`);
     });
   })(plan.blocks, 'blocks');
@@ -275,7 +291,7 @@ function renderSummary() {
   const out = [];
   res.robots.forEach((R, i) => {
     if (!res.present[i]) return;
-    out.push(`<div class="msg ${R.endT == null ? 'bad' : R.endT > FK.BUDGET_S ? 'warn' : 'ok'}"><b style="color:var(${COLORS[i]})">${NAMES[i]}</b> ${R.endT == null ? 'never finishes' : 'done at ' + R.endT.toFixed(1) + ' s'} · volleys ${res.events.filter(e => e.robot === i && e.kind === 'volley').map(e => ({ good: '●', tip: '★', miss: '✕', wasted: '○' })[e.result]).join(' ') || 'none'}${R.flags.length ? ' · flags ' + R.flags.map(esc).join(', ') : ''}</div>`);
+    out.push(`<div class="msg ${R.endT == null ? 'bad' : R.endT > FK.BUDGET_S ? 'warn' : 'ok'}"><b style="color:var(${COLORS[i]})">${NAMES[i]}</b> ${R.endT == null ? 'never finishes' : 'done at ' + R.endT.toFixed(1) + ' s'} · volleys ${res.events.filter(e => e.robot === i && e.kind === 'volley').map(e => MARK[e.result]).join(' ') || 'none'}${R.flags.length ? ' · flags ' + R.flags.map(esc).join(', ') : ''}</div>`);
   });
   const tips = res.events.filter(e => e.kind === 'volley' && e.result === 'tip').map(e => e.t.toFixed(1) + ' s');
   out.push(`<div class="msg">Tips started at ${tips.length ? tips.join(', ') : '— (no tip)'}</div>`);
@@ -284,7 +300,7 @@ function renderSummary() {
 }
 function renderEvents() {
   $('events').innerHTML = res.events.filter(e => e.robot < 0 || res.present[e.robot]).map((e, i) =>
-    `<div class="ev ${e.kind === 'volley' && e.result === 'tip' || e.kind === 'tipDone' ? 'tip' : ''} ${/collision/.test(e.kind) || e.result === 'miss' || e.kind === 'waitTimeout' ? 'bad' : ''}" data-t="${e.t}"><span class="tm">${e.t.toFixed(2)}</span><span class="who" style="color:${e.robot < 0 ? 'var(--muted)' : `var(${COLORS[e.robot]})`}">${e.robot < 0 ? '⬢' : NAMES[e.robot]}</span><span>${esc(e.text)}</span></div>`).join('');
+    `<div class="ev ${e.kind === 'volley' && e.result === 'tip' || e.kind === 'tipDone' ? 'tip' : ''} ${/collision/.test(e.kind) || e.result === 'miss' || e.result === 'empty' || e.kind === 'waitTimeout' ? 'bad' : ''}" data-t="${e.t}"><span class="tm">${e.t.toFixed(2)}</span><span class="who" style="color:${e.robot < 0 ? 'var(--muted)' : `var(${COLORS[e.robot]})`}">${e.robot < 0 ? '⬢' : NAMES[e.robot]}</span><span>${esc(e.text)}</span></div>`).join('');
   document.querySelectorAll('.ev').forEach(el => el.onclick = () => { stop(); anim.t = +el.dataset.t; draw(); ui(); });
 }
 function ui() {
@@ -300,13 +316,13 @@ function ui() {
   [0, 1].forEach(r => {
     const now = $('now' + r); if (!now) return;
     const act = f.active[r] || [];
-    now.innerHTML = f.done[r] ? '<b>done</b>' : act.length ? 'now: ' + act.map(k => '<b>' + esc(labelCache[r][k] || k) + '</b>').join(' + ') : (anim.t < (state.robots[r].delayS || 0) ? 'waiting (start delay)' : '');
+    now.innerHTML = `balls <b>${f.balls[r]}</b> / ${HS.CAPACITY} · ` + (f.done[r] ? '<b>done</b>' : act.length ? 'now: ' + act.map(k => '<b>' + esc(labelCache[r][k] || k) + '</b>').join(' + ') : (anim.t < (state.robots[r].delayS || 0) ? 'waiting (start delay)' : ''));
     document.querySelectorAll(`.shot[data-r="${r}"]`).forEach(el => {
       const k = el.dataset.k, e = res.events.find(x => x.robot === r && x.kind === 'volley' && x.key === k);
       el.classList.toggle('now', act.includes(k));
       el.classList.toggle('skip', !e);
       el.classList.toggle('ran', !!e && e.t <= anim.t + 1e-9);
-      el.querySelector('.res').textContent = !e ? 'not run' : e.t > anim.t + 1e-9 ? 'at ' + e.t.toFixed(1) + ' s' : ({ good: 'counted', tip: 'TIP', miss: 'missed', wasted: 'wasted' })[e.result];
+      el.querySelector('.res').textContent = !e ? 'not run' : e.t > anim.t + 1e-9 ? 'at ' + e.t.toFixed(1) + ' s' : ({ good: 'counted', tip: 'TIP', miss: 'missed', wasted: 'wasted', empty: 'NO BALLS' })[e.result];
     });
   });
 }
@@ -419,7 +435,7 @@ function drawShooting(r, pose) {
     cx.beginPath(); cx.arc(px(pose.x), py(pose.y), (9 + 6 * pulse) * S, 0, 7); cx.stroke();
     cx.globalAlpha = 1;
     const gap = Math.max(0, v.t1 - v.t0 - FLIGHT_S) / (BALLS - 1);
-    for (let i = 0; i < BALLS; i++) {
+    for (let i = 0; i < Math.min(BALLS, v.balls); i++) {
       const f = (anim.t - v.t0 - i * gap) / FLIGHT_S;
       if (f < 0 || f > 1) continue;
       const x = pose.x + (end.x - pose.x) * f, y = pose.y + (end.y - pose.y) * f;
@@ -429,7 +445,27 @@ function drawShooting(r, pose) {
     cx.restore();
   }
 }
-const MARK = { good: '●', tip: '★', miss: '✕', wasted: '○' };
+// The balls on board: a row of CAPACITY dots under the robot's centre, filled for each ball.
+function drawLoad(n, p) {
+  const rad = Math.max(2.5, S * 1.1), step = rad * 2.4, x0 = px(p.x) - step * (HS.CAPACITY - 1) / 2, y = py(p.y) + rad * 3.2;
+  cx.save(); cx.lineWidth = 1;
+  for (let i = 0; i < HS.CAPACITY; i++) {
+    cx.fillStyle = i < n ? '#f7c600' : css('--panel'); cx.strokeStyle = '#5c4a00';
+    cx.beginPath(); cx.arc(x0 + i * step, y, rad, 0, 7); cx.fill(); cx.stroke();
+  }
+  cx.restore();
+}
+// A harvest spot that has been taken: crossed out.
+function drawTaken(taken) {
+  const k = Math.max(4, S * 2.5);
+  cx.save(); cx.strokeStyle = css('--bad'); cx.lineWidth = 3;
+  for (const s of res.spots) if (taken.includes(s.name)) {
+    cx.beginPath(); cx.moveTo(px(s.x) - k, py(s.y) - k); cx.lineTo(px(s.x) + k, py(s.y) + k);
+    cx.moveTo(px(s.x) + k, py(s.y) - k); cx.lineTo(px(s.x) - k, py(s.y) + k); cx.stroke();
+  }
+  cx.restore();
+}
+const MARK = { good: '●', tip: '★', miss: '✕', wasted: '○', empty: '∅' };
 function draw() {
   cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
   delete cx.fillText;
@@ -462,7 +498,7 @@ function draw() {
   // volley marks (those that have happened)
   cx.font = `${Math.max(12, Math.round(S * 3))}px system-ui`; cx.textAlign = 'center';
   for (const e of res.events) if (e.kind === 'volley' && e.t <= anim.t + 1e-9 && res.present[e.robot]) {
-    cx.fillStyle = e.result === 'miss' ? css('--bad') : e.result === 'wasted' ? css('--muted') : e.result === 'tip' ? css('--warn') : css('--ok');
+    cx.fillStyle = e.result === 'miss' || e.result === 'empty' ? css('--bad') : e.result === 'wasted' ? css('--muted') : e.result === 'tip' ? css('--warn') : css('--ok');
     cx.fillText(MARK[e.result], px(e.at.x) + (e.robot ? 8 : -8), py(e.at.y) - 8);
   }
   cx.textAlign = 'start';
@@ -473,8 +509,10 @@ function draw() {
     FK.drawRobot(g, FK.DEFAULT_ROBOT, p.x, p.y, p.h, col, 3);
     cx.fillStyle = css(COLORS[r]); cx.beginPath(); cx.arc(px(p.x), py(p.y), 4, 0, 7); cx.fill();
     cx.font = '600 12px system-ui'; cx.fillText(NAMES[r], px(p.x) + 6, py(p.y) - 6);
+    drawLoad(f.balls[r], p);
   });
   [0, 1].forEach(r => { if (res.present[r]) drawShooting(r, f.poses[r]); });   // on top of both robots
+  drawTaken(f.taken);
 }
 
 // ---------- play ----------
