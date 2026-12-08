@@ -1890,6 +1890,7 @@ function renderMoves() {
     if (sel.move === 'shootAt' && name === 'flowerUp' && (sel.at === 'loadingShot1' || (sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay'))) continue;   // there the flower goes down
     if (sel.move === 'shootAt' && name === 'flowerDown' && sel.at !== 'topFlowerShot') continue;   // only at Top flower Shot
     if (sel.move === 'shootAt' && name === 'flowerDelayMs' && !(sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay')) continue;
+    if (name === 'flowerUpDelayMs' && ((sel.flowerUp ?? 'auto') === 'no' || sel.flowerUp === 'yes' || (sel.move === 'shootAt' && (sel.at === 'loadingShot1' || (sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay'))))) continue;   // only with flower up on the way (or auto)
     const label = document.createElement('label'); label.textContent = name + ' ';
     let inp;
     if (Array.isArray(type)) {
