@@ -17,8 +17,14 @@ const START_G = { x: 24, y: 24, headingDeg: 90 }, START_L = { x: 24, y: 120, hea
 const plan = (startPose, blocks) => ({ name: 't', startPose, blocks });
 const shoot = () => ({ type: 'shoot' });
 const wait = ms => ({ type: 'wait', ms });
-const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: a }, { name: 'B', plan: b }], points: POINTS }, extra || {}));
+const EMPTY = { startVolleys: 0 };   // most tests count from an empty hive
+const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: a }, { name: 'B', plan: b }], points: POINTS, hive: EMPTY }, extra || {}));
 
+// 0. The match starts with one volley already in the garden side.
+{
+  const res = HS.run({ robots: [{ name: 'A', plan: plan(START_G, [shoot()]) }], points: POINTS });
+  ok(res.frames[0].hive.count === 1 && (ev(res, 'volley', 0)[0] || {}).result === 'tip', 'default start: 1/2 already in, the first good garden volley tips');
+}
 // 1. Two good volleys at the garden end tip the hive; the loading robot's wait ends tipTime - seenInterval after.
 {
   const res = run(plan(START_G, [shoot(), shoot()]), plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 10000 }]));
@@ -41,7 +47,7 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
 // 3. A miss doesn't count: one good volley, no tip, the wait times out.
 {
   const a = plan(START_G, [shoot(), shoot()]);
-  const res = HS.run({ robots: [{ name: 'A', plan: a, shots: { 'blocks[0]': 'miss' } }, { name: 'B', plan: plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 6000 }]) }], points: POINTS });
+  const res = HS.run({ robots: [{ name: 'A', plan: a, shots: { 'blocks[0]': 'miss' } }, { name: 'B', plan: plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 6000 }]) }], points: POINTS, hive: EMPTY });
   ok(ev(res, 'volley', 0).map(e => e.result).join() === 'miss,good', 'a Miss then a Good: miss, 1/2');
   ok(!ev(res, 'tipDone').length && near((ev(res, 'waitTimeout', 1)[0] || {}).t, 6.0), 'no tip; the loading wait times out at 6.0 s');
 }

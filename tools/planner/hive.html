@@ -25,19 +25,24 @@
   header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header .brand { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 16px; color: var(--accent); }
   header .brand svg { width: 26px; height: 26px; }
-  main { display: grid; grid-template-columns: minmax(300px, 46%) minmax(340px, 1fr); gap: 16px; padding: 16px; align-items: start; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  /* map | divider | cards.  --leftW is set by dragging the divider; until then the map gets a share of the window. */
+  main { display: grid; grid-template-columns: var(--leftW, minmax(300px, 46%)) 10px minmax(340px, 1fr); gap: 16px 3px; padding: 16px; align-items: start; }
+  main.rot { grid-template-columns: var(--leftW, minmax(300px, 60%)) 10px minmax(340px, 1fr); }   /* red wall at bottom: the map is wider than tall */
+  #splitter { align-self: stretch; cursor: col-resize; border-radius: 5px; touch-action: none; background: linear-gradient(var(--line), var(--line)) center / 4px 100% no-repeat; }
+  #splitter:hover, #splitter.drag { background-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+  @media (max-width: 860px) { main, main.rot { grid-template-columns: 1fr; } #splitter { display: none; } }
   @media (min-width: 861px) {
     body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
     main { flex: 1; min-height: 0; align-items: stretch; padding-bottom: 0; }
     main > section { overflow: auto; min-width: 0; padding-bottom: 16px; }
     .mapcol { display: flex; flex-direction: column; }
-    #mapPane { flex: 1 1 auto; min-height: 300px; }
+    #mapPane { flex: 0 1 auto; min-height: 120px; }   /* as tall as the map; scrolls when that doesn't fit */
+    #splitter { margin-bottom: 16px; }
   }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   .card h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; gap: 8px; align-items: center; }
   .card h2 i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
-  #mapPane { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+  #mapPane { overflow: auto; scrollbar-gutter: stable; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
   canvas { display: block; background: var(--field); }
   button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
@@ -56,6 +61,9 @@
   .gm { min-width: 58px; font-weight: 600; font-size: 12px; padding: 2px 6px; }
   .gm.good { background: var(--ok); color: #fff; border-color: var(--ok); }
   .gm.miss { background: var(--bad); color: #fff; border-color: var(--bad); }
+  /* a shoot this run never reaches (its branch isn't taken); still clickable, to set it ahead */
+  .shot.skip .gm { background: var(--bg); color: var(--muted); border-color: var(--line); }
+  .shot.skip .t { color: var(--muted); opacity: .6; }
   .now { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 1.4em; }
   .now b { color: var(--ink); font-weight: 600; }
   #events { font-size: 13px; max-height: 40vh; overflow: auto; }
@@ -81,7 +89,7 @@
 <main>
   <section class="mapcol">
     <div class="row">
-      <button id="zoomOut">−</button><button id="zoomFit">Fit</button><button id="zoomIn">+</button>
+      <label title="Draw the field with the red wall at the bottom (x runs up the screen), as in Stinger"><input type="checkbox" id="rotView"> red wall at bottom</label>
       <span class="legend"><span style="color:var(--ra)">■ Robot A</span><span style="color:var(--rb)">■ Robot B</span><span>faint dashed = branches not taken</span><span>● good ★ tip ✕ miss ○ wasted</span></span>
     </div>
     <div id="mapPane"><canvas id="cv" width="300" height="600"></canvas></div>
@@ -94,10 +102,12 @@
     </div>
     <div class="hint">Display only: nothing here changes a plan. Timing is the planner's rough estimate (as in Stinger). Both robots are RED-side plans; the opponents are not simulated. A volley is one result (no ball counts). The hive model is not yet checked against the real field.</div>
   </section>
+  <div id="splitter" title="Drag to resize the map (double-click: back to the default width)"></div>
   <section>
     <div class="card"><h2>Hive</h2>
       <div class="row">
         <label title="Good volleys into the up side that start a tip (from either robot)">volleys to tip <input type="number" id="hvN" min="1" step="1"></label>
+        <label title="Volleys already in the garden side when the match starts">in at start <input type="number" id="hv0" min="0" step="1"></label>
         <label title="From the volley that starts the tip to the hive fully tipped">tip time <input type="number" id="hvT" min="0" step="0.1"> s</label>
         <label title="The shot side still reads up this long after the tip starts; the waiting side reads up this long before it ends">seen interval <input type="number" id="hvS" min="0" step="0.05"> s</label>
       </div>
@@ -116,7 +126,7 @@
 <script>
 "use strict";
 const FK = FIELDKIT, HS = HIVESIM;
-const { FIELD, FIELD_W, MARGIN_W, GOALS, ART, HIVE_MID_Y } = FK;
+const { FIELD, FIELD_W, GOALS, ART, HIVE_MID_Y } = FK;
 const POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const $ = id => document.getElementById(id);
@@ -126,6 +136,7 @@ const COLORS = ['--ra', '--rb'], NAMES = ['A', 'B'];
 // ---------- state (kept in the browser: the chosen plans, delays, Good / Miss choices per plan, hive settings) ----------
 let state = { hive: { ...HS.DEFAULTS }, robots: [{ plan: '', delayS: 0 }, { plan: '', delayS: 0 }], shots: {} };   // shots[planName][key] = 'miss'
 try { const s = JSON.parse(localStorage.getItem('hiveState')); if (s && s.robots) state = Object.assign(state, s); } catch (e) {}
+state.hive = { ...HS.DEFAULTS, ...state.hive };   // a setting added since the state was saved gets its default
 const keep = () => { try { localStorage.setItem('hiveState', JSON.stringify(state)); } catch (e) {} };
 const loaded = [null, null];   // { name, plan }
 let res = null, staticCache = [[], []];
@@ -173,7 +184,7 @@ async function refreshList() {
   for (const r of [0, 1]) if (loaded[r] && loaded[r].file) sources.set(loaded[r].name, async () => loaded[r].plan);
   status(sources.size ? `${sources.size} plans` + (projectDir ? ' (project folder)' : location.protocol.startsWith('http') ? ' (served)' : '') : 'No plans listed: Set project folder, or Load… a plan file.', sources.size ? '' : 'warn');
   for (const r of [0, 1]) await choose(r, state.robots[r].plan, true);
-  renderCards();
+  renderCards(); rerun();   // the plans just read must be run and drawn, not only listed in the cards
 }
 $('btnProject').onclick = async () => {
   if (!('showDirectoryPicker' in window)) { status('Picking a folder needs Chrome: use Load… instead.', 'warn'); return; }
@@ -248,14 +259,14 @@ function renderCards() {
 }
 
 // ---------- hive settings ----------
-const hv = [['hvN', 'volleysToTip'], ['hvT', 'tipTime'], ['hvS', 'seenInterval']];
-for (const [id, k] of hv) { $(id).value = state.hive[k]; $(id).onchange = () => { const v = parseFloat($(id).value); if (isFinite(v) && v >= 0) state.hive[k] = k === 'volleysToTip' ? Math.max(1, Math.round(v)) : v; $(id).value = state.hive[k]; keep(); rerun(); }; }
+const hv = [['hvN', 'volleysToTip'], ['hv0', 'startVolleys'], ['hvT', 'tipTime'], ['hvS', 'seenInterval']];
+for (const [id, k] of hv) { $(id).value = state.hive[k]; $(id).onchange = () => { const v = parseFloat($(id).value); if (isFinite(v) && v >= 0) state.hive[k] = k === 'volleysToTip' ? Math.max(1, Math.round(v)) : k === 'startVolleys' ? Math.round(v) : v; $(id).value = state.hive[k]; keep(); rerun(); }; }
 
 // ---------- run and show ----------
 function rerun() {
   const robots = [0, 1].map(r => loaded[r] ? { name: NAMES[r] + ': ' + loaded[r].name, plan: loaded[r].plan, delayS: state.robots[r].delayS, shots: state.shots[loaded[r].name] || {} } : null);
   // keep the robot index = A / B even when only B has a plan
-  res = HS.run({ robots: robots.map(r => r || { name: '', plan: { startPose: { x: -100, y: -100, headingDeg: 0 }, blocks: [] } }), points: POINTS, hive: state.hive });
+  res = HS.run({ robots: robots.map((r, i) => r || { name: '', plan: { startPose: { x: -100 * (i + 1), y: -100, headingDeg: 0 }, blocks: [] } }), points: POINTS, hive: state.hive });   // apart, or two empty places "collide"
   res.present = robots.map(Boolean);
   anim.t = Math.min(anim.t, res.end);
   renderEvents(); renderSummary(); draw(); ui();
@@ -293,6 +304,7 @@ function ui() {
     document.querySelectorAll(`.shot[data-r="${r}"]`).forEach(el => {
       const k = el.dataset.k, e = res.events.find(x => x.robot === r && x.kind === 'volley' && x.key === k);
       el.classList.toggle('now', act.includes(k));
+      el.classList.toggle('skip', !e);
       el.classList.toggle('ran', !!e && e.t <= anim.t + 1e-9);
       el.querySelector('.res').textContent = !e ? 'not run' : e.t > anim.t + 1e-9 ? 'at ' + e.t.toFixed(1) + ' s' : ({ good: 'counted', tip: 'TIP', miss: 'missed', wasted: 'wasted' })[e.result];
     });
@@ -301,24 +313,78 @@ function ui() {
 
 // ---------- drawing ----------
 const cv = $('cv'), cx = cv.getContext('2d'), pane = $('mapPane');
-let S = 4, zoom = 1;
+let S = 4;   // canvas px per field inch: the map always fills the width of its column
 const px = x => x * S, py = y => (FIELD - y) * S;
+// View option: red wall at the bottom.  The drawing is rotated 90 degrees (geometry is drawn in the usual space), so
+// DW / DH are the size of the drawing space, whichever way up it is on screen.
+const DW = () => state.rot ? cv.height : cv.width, DH = () => state.rot ? cv.width : cv.height;
+const textProto = CanvasRenderingContext2D.prototype.fillText;
 function fit() {
-  const h = Math.max(300, pane.clientHeight - 4), w = Math.max(200, pane.clientWidth - 4);
-  const base = Math.min(h / FIELD, w / (FIELD_W + MARGIN_W));
-  S = base * zoom;
-  cv.width = Math.round(px(FIELD_W + MARGIN_W)); cv.height = Math.round(FIELD * S);
+  const w = pane.clientWidth;   // steady whether or not there is a scrollbar (scrollbar-gutter)
+  if (!(w > 0)) return;
+  const along = FIELD_W;   // inches across the unrotated map: up to the centre line, none of the blue half
+  S = w / (state.rot ? FIELD : along);
+  const a = Math.floor(along * S), b = Math.floor(FIELD * S);
+  cv.width = state.rot ? b : a; cv.height = state.rot ? a : b;
   cv.style.width = cv.width + 'px'; cv.style.height = cv.height + 'px';
   draw();
 }
-$('zoomIn').onclick = () => { zoom = Math.min(6, zoom * 1.25); fit(); };
-$('zoomOut').onclick = () => { zoom = Math.max(0.5, zoom / 1.25); fit(); };
-$('zoomFit').onclick = () => { zoom = 1; fit(); };
+const rotBox = $('rotView'), mainEl = document.querySelector('main');
+rotBox.checked = !!state.rot; mainEl.classList.toggle('rot', !!state.rot);
+rotBox.onchange = () => { state.rot = rotBox.checked; keep(); mainEl.classList.toggle('rot', state.rot); setLeftW(); fit(); pane.scrollTop = 0; };
 new ResizeObserver(() => fit()).observe(pane);
+// the divider between the map and the cards
+const splitter = $('splitter'), LEFT_MIN = 280, RIGHT_MIN = 340;
+function setLeftW() {   // state.leftW (px) as far as the window allows; unset = the default share
+  if (!state.leftW) { mainEl.style.removeProperty('--leftW'); return; }
+  const max = mainEl.clientWidth - 32 - 16 - RIGHT_MIN;   // main's padding, then the divider and its gaps
+  mainEl.style.setProperty('--leftW', Math.round(Math.max(LEFT_MIN, Math.min(max, state.leftW))) + 'px');
+}
+splitter.addEventListener('pointerdown', e => { e.preventDefault(); splitter.setPointerCapture(e.pointerId); splitter.classList.add('drag'); });
+splitter.addEventListener('pointermove', e => {
+  if (!splitter.classList.contains('drag')) return;
+  const max = mainEl.clientWidth - 32 - 16 - RIGHT_MIN;
+  state.leftW = Math.round(Math.max(LEFT_MIN, Math.min(max, e.clientX - mainEl.getBoundingClientRect().left - 16 - 8)));
+  setLeftW();
+});
+for (const ev of ['pointerup', 'pointercancel']) splitter.addEventListener(ev, () => { splitter.classList.remove('drag'); keep(); });
+splitter.addEventListener('dblclick', () => { delete state.leftW; keep(); setLeftW(); });
+window.addEventListener('resize', setLeftW);
+setLeftW();
 const line = (pts, col, w, dash, alpha) => {
   cx.save(); cx.strokeStyle = col; cx.lineWidth = w; cx.setLineDash(dash || []); cx.globalAlpha = alpha ?? 1;
   cx.beginPath(); pts.forEach((p, i) => i ? cx.lineTo(px(p.x), py(p.y)) : cx.moveTo(px(p.x), py(p.y))); cx.stroke(); cx.restore();
 };
+// One side of the hive: its name and what it reads, a bar of how full it is, and EMPTY / PARTIAL / FULL.  Laid out in
+// screen space, so it is the same whichever way up the map is.
+function drawSide(name, up, held, x1, y1, x2, y2) {
+  const m = cx.getTransform(), A = m.transformPoint(new DOMPoint(px(x1), py(y2))), B = m.transformPoint(new DOMPoint(px(x2), py(y1)));
+  const W = Math.abs(B.x - A.x), H = Math.abs(B.y - A.y), mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+  const frac = Math.max(0, Math.min(1, held / state.hive.volleysToTip));
+  const font = Math.max(8, Math.min(15, Math.round(Math.min(W, H) * 0.14)));
+  const bw = W * 0.34, bh = Math.max(6, Math.min(H * 0.5, H - 3.4 * font)), bx = mx - bw / 2, top = my - bh / 2;
+  cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.textAlign = 'center';
+  cx.fillStyle = css('--ink'); cx.font = `600 ${font}px system-ui`;
+  cx.fillText(`${name} ${up ? 'UP' : 'down'}`, mx, top - font * 0.5);
+  cx.fillText(frac <= 0 ? 'EMPTY' : frac >= 1 ? 'FULL' : 'PARTIAL', mx, top + bh + font * 1.2);
+  cx.fillStyle = css('--panel'); cx.fillRect(bx, top, bw, bh);
+  cx.fillStyle = '#f7c600'; cx.fillRect(bx, top + bh * (1 - frac), bw, bh * frac);
+  cx.strokeStyle = css('--ink'); cx.lineWidth = 1.5; cx.strokeRect(bx, top, bw, bh);
+  cx.restore();
+}
+// The tips so far (each counted as it starts), centred just below the hive on screen, whichever way up the map is.
+function drawTipCount() {
+  const n = res.events.filter(e => e.kind === 'volley' && e.result === 'tip' && e.t <= anim.t + 1e-9).length;
+  const m = cx.getTransform(), A = m.transformPoint(new DOMPoint(px(ART.hiveX - 0.5), py(ART.hiveY2 + 1.8))), B = m.transformPoint(new DOMPoint(px(FIELD_W), py(ART.hiveY1 - 1.8)));
+  const font = Math.max(11, Math.min(22, Math.round(S * 3.2))), text = `TIPS: ${n}`;
+  const x = (A.x + B.x) / 2, y = Math.max(A.y, B.y) + 4;
+  cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.textAlign = 'center'; cx.textBaseline = 'top'; cx.font = `700 ${font}px system-ui`;
+  const w = cx.measureText(text).width + 14;
+  cx.fillStyle = css('--panel'); cx.strokeStyle = css('--line'); cx.lineWidth = 1;
+  cx.beginPath(); cx.rect(x - w / 2, y, w, font + 8); cx.fill(); cx.stroke();
+  cx.fillStyle = css('--ink'); cx.fillText(text, x, y + 4);
+  cx.restore();
+}
 function drawHive(h) {
   // the two sides of the hive, each side of the crossbar: green = this side reads up, grey = down; a bar while tipping
   const x1 = ART.hiveX + 3, x2 = FIELD_W - 1;
@@ -326,11 +392,9 @@ function drawHive(h) {
     const y1 = g ? ART.hiveY1 + 2 : HIVE_MID_Y + 1, y2 = g ? HIVE_MID_Y - 1 : ART.hiveY2 - 2;
     cx.fillStyle = h.seen[g ? 'garden' : 'loading'] ? css('--up') : css('--down'); cx.globalAlpha = 0.28;
     cx.fillRect(px(x1), py(y2), px(x2) - px(x1), py(y1) - py(y2)); cx.globalAlpha = 1;
-    const isUpSide = !h.tip && (g ? h.gardenUp : !h.gardenUp);
-    cx.fillStyle = css('--ink'); cx.font = `600 ${Math.max(10, Math.round(S * 2.6))}px system-ui`;
-    const ty = py((y1 + y2) / 2) + 4;
-    cx.fillText(`${g ? 'garden' : 'loading'} ${h.seen[g ? 'garden' : 'loading'] ? 'UP' : 'down'}`, px(x1) + 3, ty);
-    if (isUpSide) { cx.font = `${Math.max(10, Math.round(S * 2.4))}px system-ui`; cx.fillText(`${h.count}/${state.hive.volleysToTip}`, px(x1) + 3, ty + Math.max(12, S * 3)); }
+    // what is in this side: the one that is up holds its count; the one tipping is full until it has dumped
+    const held = h.tip ? (h.tip.garden === g ? state.hive.volleysToTip : 0) : (g === h.gardenUp ? h.count : 0);
+    drawSide(g ? 'garden' : 'loading', h.seen[g ? 'garden' : 'loading'], held, x1, y1, x2, y2);
   }
   if (h.tip) {
     const y = HIVE_MID_Y, w = px(x2) - px(x1);
@@ -338,20 +402,52 @@ function drawHive(h) {
     cx.fillStyle = css('--warn'); cx.fillRect(px(x1), py(y) - 4, w * h.tip.f, 8);
   }
 }
+// A robot in a volley: a pulsing ring, and balls flying to the goal at its end of the field (they grow mid-flight, for
+// height).  The last ball lands as the volley ends, which is when the hive counts it.  A Miss flies wide and turns red.
+// Everything follows anim.t, so it works paused and while scrubbing.
+const BALLS = 4, FLIGHT_S = 0.6;
+function drawShooting(r, pose) {
+  for (const v of res.robots[r].volleys) {
+    if (anim.t < v.t0 || anim.t >= v.t1) continue;
+    const goal = GOALS.reduce((a, b) => Math.abs(b.y - pose.y) < Math.abs(a.y - pose.y) ? b : a);
+    const dx = goal.x - pose.x, dy = goal.y - pose.y, d = Math.hypot(dx, dy) || 1;
+    const wide = v.good ? 0 : 9;   // inches to the side of the goal
+    const end = { x: goal.x - dy / d * wide, y: goal.y + dx / d * wide };
+    const pulse = (anim.t - v.t0) * 3 % 1;
+    cx.save();
+    cx.strokeStyle = css(COLORS[r]); cx.lineWidth = 3; cx.globalAlpha = 1 - pulse;
+    cx.beginPath(); cx.arc(px(pose.x), py(pose.y), (9 + 6 * pulse) * S, 0, 7); cx.stroke();
+    cx.globalAlpha = 1;
+    const gap = Math.max(0, v.t1 - v.t0 - FLIGHT_S) / (BALLS - 1);
+    for (let i = 0; i < BALLS; i++) {
+      const f = (anim.t - v.t0 - i * gap) / FLIGHT_S;
+      if (f < 0 || f > 1) continue;
+      const x = pose.x + (end.x - pose.x) * f, y = pose.y + (end.y - pose.y) * f;
+      cx.fillStyle = !v.good && f > 0.6 ? css('--bad') : '#f7c600'; cx.strokeStyle = '#5c4a00'; cx.lineWidth = 1;
+      cx.beginPath(); cx.arc(px(x), py(y), (1.4 + 1.2 * Math.sin(Math.PI * f)) * S, 0, 7); cx.fill(); cx.stroke();
+    }
+    cx.restore();
+  }
+}
 const MARK = { good: '●', tip: '★', miss: '✕', wasted: '○' };
 function draw() {
   cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
+  delete cx.fillText;
+  if (state.rot) {   // drawing space -> screen: x runs up, y runs left; text is drawn upright at the mapped spot
+    cx.setTransform(0, -1, 1, 0, 0, DW());
+    cx.fillText = function (t, x, y) { const q = cx.getTransform().transformPoint(new DOMPoint(x, y)); cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); textProto.call(cx, t, q.x, q.y); cx.restore(); };
+  }
   cx.strokeStyle = css('--grid'); cx.lineWidth = 1; cx.fillStyle = css('--muted'); cx.font = '11px system-ui';
-  for (let v = 0; v <= FIELD_W; v += 24) { cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), cv.height); cx.stroke(); cx.fillText(v, px(v) + 2, cv.height - 3); }
-  for (let v = 0; v <= FIELD; v += 24) { cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(cv.width, py(v)); cx.stroke(); if (v) cx.fillText(v, 2, py(v) - 2); }
-  cx.fillStyle = 'rgba(128,128,128,.18)'; cx.fillRect(px(FIELD_W), 0, cv.width - px(FIELD_W), cv.height);
-  const g = { cx, px, py, DH: cv.height, red: css('--keepline'), mute: css('--muted') };
+  for (let v = 0; v <= FIELD_W; v += 24) { cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), DH()); cx.stroke(); if (v || !state.rot) cx.fillText(v, px(v) + 2, state.rot ? 3 : DH() - 3); }
+  for (let v = 0; v <= FIELD; v += 24) { cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(DW(), py(v)); cx.stroke(); if (v) cx.fillText(v, 2, state.rot ? Math.max(6, py(v) - 2) : py(v) - 2); }
+  const g = { cx, px, py, DH: DH(), red: css('--keepline'), mute: css('--muted') };
   FK.drawArtifacts(g);
   cx.strokeStyle = css('--ink'); cx.lineWidth = 3; cx.strokeRect(px(0) + 1.5, py(FIELD) + 1.5, px(FIELD_W) - 3, py(0) - py(FIELD) - 3);
   for (const q of GOALS) { cx.fillStyle = css('--keepline'); cx.beginPath(); cx.arc(px(q.x), py(q.y), 5, 0, 7); cx.fill(); }
   if (!res) return;
   const f = HS.frameAt(res, anim.t);
   drawHive(f.hive);
+  drawTipCount();
   [0, 1].forEach(r => {
     if (!res.present[r]) return;
     const col = css(COLORS[r]);
@@ -378,6 +474,7 @@ function draw() {
     cx.fillStyle = css(COLORS[r]); cx.beginPath(); cx.arc(px(p.x), py(p.y), 4, 0, 7); cx.fill();
     cx.font = '600 12px system-ui'; cx.fillText(NAMES[r], px(p.x) + 6, py(p.y) - 6);
   });
+  [0, 1].forEach(r => { if (res.present[r]) drawShooting(r, f.poses[r]); });   // on top of both robots
 }
 
 // ---------- play ----------
@@ -405,7 +502,6 @@ document.addEventListener('keydown', e => { if (e.key === ' ' && !/INPUT|SELECT|
   let h = null; try { h = (await idbGet('projectDir')) || (await idbGet('hiveDir')); } catch (e) {}
   if (h) await connect(h, false);
   await refreshList();
-  rerun();
 })();
 </script>
 </body>
