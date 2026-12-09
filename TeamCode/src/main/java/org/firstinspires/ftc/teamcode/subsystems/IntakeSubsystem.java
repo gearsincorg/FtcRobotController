@@ -43,13 +43,27 @@ import java.util.function.BooleanSupplier;
  *              gate closed; while not full, intake and transfer as INTAKING (keeps collecting),
  *              else (or in a transfer-only volley) both stopped.  While shoot is held (SHOOTING or SPINUP), pass and eject are ignored.
  *   PASS       pass held: intake out, transfer reversed, every ball goes out the intake.
- *   EJECTING   eject held: intake out, transfer holds the column.
+ *   EJECTING   eject held: intake out, transfer holds the column.  Also AUTO EJECT (see below).
  *   FULL       four balls: intake holds gently (INTAKE_HOLD_POWER), transfer at TRANSFER_PACKED_POWER.
  *   INTAKING   otherwise: intake in.  With no balls the transfer runs slowly (TRANSFER_EMPTY_POWER);
  *              with balls it runs at TRANSFER_POWER until they are
  *              packed (stacked from slot4 down with no gaps, see isPacked()), then TRANSFER_PACKED_POWER so
  *              it doesn't stall against the closed gate.  A new ball at slot1 makes a gap and
  *              starts it again.
+ *
+ * AUTO EJECT (2026-12-09, NOT yet run on the robot): a nectar jammed in the intake stalls it.  While
+ * the mode is INTAKING (any ball count from 0 to 3; at 4 the mode is FULL and it never arms), if the
+ * intake is commanded in (> AUTO_EJECT_MIN_POWER) but turns slower than AUTO_EJECT_MAX_TPS while drawing
+ * more than AUTO_EJECT_MIN_AMPS for AUTO_EJECT_HOLD_MS, the intake ejects by itself for AUTO_EJECT_RUN_MS,
+ * exactly like the manual eject (EJECTING: intake out, transfer holds).  Shoot or pass cancel it.  It
+ * ignores the first AUTO_EJECT_START_IGNORE_MS after the intake starts pulling in (spin-up, including
+ * after any eject or pass), and won't fire again for AUTO_EJECT_COOLDOWN_MS after one ends.
+ * Why 350 ms: in the 2026-12-09 teleop logs the longest stall that was NOT a jam was 0.19 s, picking up
+ * the 4th ball (the intake pushes into a full transfer while the count still reads 3, until the 4-ball
+ * pattern passes COUNT_DEBOUNCE_MS, so raising that debounce lengthens this stall); the shortest real
+ * jam before the driver ejected by hand was 0.44 s (they were 0.44 to 1.64 s).  There is deliberately
+ * no ball-count cutoff: the hold time is what rides out the 4th-ball pickup.  Known risk: a 4th ball
+ * that stops just short of slot1's sensor stalls like a jam and would be ejected.
  *
  * SIMULATE_TRANSFER_SENSORS swaps the slot sensors for SimulatedSlots.  SIMULATE_INTAKE_MOTORS goes
  * further: no intake hardware at all (motors, gate and sensors), with SimulatedSlots for the balls.
@@ -84,6 +98,13 @@ public class IntakeSubsystem extends SubsystemBase {
     //  false : intake_amps is logged as -1.  The intake and transfer encoder
     //          speeds are still logged (they come free with the bulk read).
     public static final boolean READ_INTAKE_CURRENT = true;
+
+    // ---- AUTO_EJECT -------------------------------------------- Match: true
+    //  true  : a stalled intake (a jammed nectar) is ejected automatically,
+    //          the same way as the manual eject (see AUTO EJECT in the class
+    //          comment and the AUTO_EJECT_* constants).
+    //  false : only the driver's manual eject.
+    public static final boolean AUTO_EJECT = true;
 
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
@@ -150,6 +171,17 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     public  static final double COUNT_DEBOUNCE_MS  =  100;   // sensor pattern must hold this long
+
+    // Auto eject (2026-12-09, see AUTO EJECT in the class comment; not yet run on the robot)
+    private static final double AUTO_EJECT_HOLD_MS         = 350;  // the stall must last this long (4th-ball pickup stalls ~190 ms, jams 440 ms+)
+    private static final double AUTO_EJECT_START_IGNORE_MS = 300;  // ignore this long after the intake starts pulling in
+    // How long the eject runs.  First guess was 500; 250 at Mr Phil's request 2026-12-09 (the manual L2
+    // ejects in that day's logs ran 0.21 to 1.2 s, median 0.42 s).  Raise it if a nectar comes back in.
+    private static final double AUTO_EJECT_RUN_MS          = 250;
+    private static final double AUTO_EJECT_COOLDOWN_MS     = 500;  // after an auto eject ends, no new one for this long
+    private static final double AUTO_EJECT_MIN_POWER       = 0.5;  // intake commanded in at more than this
+    private static final double AUTO_EJECT_MAX_TPS         = 300;  // and turning slower than this (ticks/s; free ~2300)
+    private static final double AUTO_EJECT_MIN_AMPS        = 7.0;  // and drawing more than this (only checked with READ_INTAKE_CURRENT)
     private static final double VOLLEY_TIMEOUT_MS  = 2000;  // auto volley: stop this long after feeding first starts
     private static final double SHOT_CLEAR_MS      =  300;   // auto volley: last ball leaves the flywheel
 
@@ -175,6 +207,9 @@ public class IntakeSubsystem extends SubsystemBase {
     private boolean  shootHeld       = false;
     private boolean  passHeld        = false;
     private boolean  ejectHeld       = false;
+    // Auto eject
+    private boolean  autoEjecting    = false;
+    private int      autoEjectCount  = 0;      // auto ejects this opmode
     private boolean  shootIntakeOff  = false;  // SHOOTING runs the transfer only: no intake (auto transfer-only volley)
     private boolean  fedThisPress    = false;  // SHOOTING has been reached since shoot was pressed
     private long     minShootMs      = 0;      // this auto volley's minimum: no clearing before it
@@ -203,6 +238,9 @@ public class IntakeSubsystem extends SubsystemBase {
     private final ElapsedTime clearTimer = new ElapsedTime();    // time into CLEARING
     private final ElapsedTime clearedTimer = new ElapsedTime();  // time since CLEARING ended
     private final ElapsedTime releaseTimer = new ElapsedTime();  // time since shoot was released
+    private final ElapsedTime intakeInTimer = new ElapsedTime(); // time since the intake was last commanded from out / stopped to in
+    private final ElapsedTime stallTimer = new ElapsedTime();    // time the auto eject stall condition has held
+    private final ElapsedTime autoEjectTimer = new ElapsedTime(); // time into the auto eject, then since it ended (cooldown)
 
     // == standard Methods ===================================
     /** shooterReady: true when the shooter can take a ball (normally ShooterSubsystem::isReady). */
@@ -264,6 +302,7 @@ public class IntakeSubsystem extends SubsystemBase {
         readSensors();
         org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
                 org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.IN_READ, readStart);
+        updateAutoEject();
         updateMode();
         applyOutputs();
         showTelemetry();
@@ -276,16 +315,18 @@ public class IntakeSubsystem extends SubsystemBase {
             opMode.telemetry.addLine("SIMULATED BALL SENSORS");
         }
         // Balls : 3  [ - X X X ]  INTAKING  PACKED  flwr UP   (UP / DN / BMP)
-        opMode.telemetry.addData("Balls", "%d  [ %s]  %s%s  flwr %s", ballCount, pattern, mode,
+        opMode.telemetry.addData("Balls", "%d  [ %s]  %s%s  flwr %s", ballCount, pattern,
+                autoEjecting ? "AUTO EJECT" : mode.toString(),
                 isPacked() ? "  PACKED" : "", flowerPosition.shortName);
         if (showPowers) {
             opMode.telemetry.addData("Intake : Transfer : Gate", "%4.2f : %4.2f : %4.2f",
                     intakePower, transferPower, gatePosition);
         }
         if (READ_INTAKE_CURRENT && !SIMULATE_INTAKE_MOTORS) {
-            // Intake speed : pwr 1.00  1840 t/s  2.31 A   (looking for nectar jams)
-            opMode.telemetry.addData("Intake speed", "pwr %4.2f  %5.0f t/s  %4.2f A",
-                    intakePower, intakeTps, intakeAmps);
+            // Intake speed : pwr 1.00  1840 t/s  2.31 A  auto ej 2   (looking for nectar jams)
+            opMode.telemetry.addData("Intake speed", "pwr %4.2f  %5.0f t/s  %4.2f A%s",
+                    intakePower, intakeTps, intakeAmps,
+                    AUTO_EJECT ? String.format("  auto ej %d%s", autoEjectCount, autoEjecting ? " NOW" : "") : "");
         }
     }
 
@@ -371,6 +412,10 @@ public class IntakeSubsystem extends SubsystemBase {
     public double getTransferTps()    { return transferTps; }
     /** Intake motor current in amps; -1 when not read (READ_INTAKE_CURRENT false, or simulated). */
     public double getIntakeAmps()     { return intakeAmps; }
+    /** True while an auto eject (stalled intake) is running. */
+    public boolean isAutoEjecting()   { return autoEjecting; }
+    /** Auto ejects since this opmode started. */
+    public int getAutoEjectCount()    { return autoEjectCount; }
 
     /**
      * An auto volley is done: the volley has run at least minShootTimeMs since feeding first
@@ -443,6 +488,40 @@ public class IntakeSubsystem extends SubsystemBase {
         return Math.abs(gatePosition - GATE_OPEN) < Math.abs(gatePosition - GATE_CLOSED);
     }
 
+    // == Auto eject ===========================================================
+
+    /**
+     * Start or end an auto eject (see AUTO EJECT in the class comment).  Runs after readSensors() and
+     * before updateMode(), on this loop's intake speed and current and the power commanded last loop.
+     */
+    private void updateAutoEject() {
+        if (autoEjecting) {
+            // Shoot or pass take over (and the driver's own eject).  Otherwise it runs AUTO_EJECT_RUN_MS.
+            if (shootHeld || passHeld || ejectHeld || autoEjectTimer.milliseconds() >= AUTO_EJECT_RUN_MS) {
+                autoEjecting = false;
+                autoEjectTimer.reset();   // now the cooldown
+                stallTimer.reset();
+            }
+            return;
+        }
+        boolean stalled = AUTO_EJECT && intake != null
+                && mode == Mode.INTAKING                         // last loop's mode: not shooting, clearing, full ...
+                && !shootHeld && !passHeld && !ejectHeld && !isFull()
+                && autoEjectTimer.milliseconds() >= AUTO_EJECT_COOLDOWN_MS
+                && intakeInTimer.milliseconds() > AUTO_EJECT_START_IGNORE_MS
+                && intakePower > AUTO_EJECT_MIN_POWER
+                && intakeTps < AUTO_EJECT_MAX_TPS
+                && (!READ_INTAKE_CURRENT || intakeAmps > AUTO_EJECT_MIN_AMPS);
+        if (!stalled) {
+            stallTimer.reset();
+        } else if (stallTimer.milliseconds() >= AUTO_EJECT_HOLD_MS) {
+            autoEjecting = true;
+            autoEjectCount++;
+            autoEjectTimer.reset();
+            stallTimer.reset();
+        }
+    }
+
     // == Mode =================================================================
 
     /** Pick the mode from the driver's requests and the ball count, highest priority first. */
@@ -453,8 +532,8 @@ public class IntakeSubsystem extends SubsystemBase {
             newMode = shooterReady.getAsBoolean() ? Mode.SHOOTING : Mode.SPINUP;
         } else if (passHeld) {
             newMode = Mode.PASS;
-        } else if (ejectHeld) {
-            newMode = Mode.EJECTING;
+        } else if (ejectHeld || autoEjecting) {
+            newMode = Mode.EJECTING;   // auto eject runs the intake exactly as the manual eject
         } else if (isFull()) {
             newMode = Mode.FULL;
         } else {
@@ -565,6 +644,9 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     private void set(double intakePower, double transferPower, double gatePosition) {
+        // Auto eject: the intake is starting to pull in (from stopped or out, e.g. after an eject), so
+        // the stall check waits AUTO_EJECT_START_IGNORE_MS while it spins up.
+        if (intakePower > AUTO_EJECT_MIN_POWER && this.intakePower <= AUTO_EJECT_MIN_POWER) intakeInTimer.reset();
         this.intakePower  = intakePower;
         this.transferPower = transferPower;
         this.gatePosition = gatePosition;

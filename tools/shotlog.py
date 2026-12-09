@@ -59,7 +59,8 @@ TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i",
           "sched_ms", "drive_ms", "shooter_ms", "intake_ms", "vision_ms", "tel_ms", "sh_read_ms", "sh_out_ms", "in_read_ms", "in_out_ms", "cpu_c", "cpu_mhz", "gc_n", "gc_ms",
           "cam_fps"]
 # Intake and transfer motor columns (2026-12-09, looking for nectar jams): older logs lack them and get no intake panel.
-INTAKE = ["intake_power", "intake_tps", "intake_amps", "transfer_power", "transfer_tps"]
+INTAKE = ["intake_power", "intake_tps", "intake_amps", "transfer_power", "transfer_tps",
+          "auto_eject"]   # auto_eject since 2026-12-09; older logs lack it
 
 
 def fail(msg):
@@ -498,6 +499,7 @@ function draw() {
   // Intake panel
   if (R_IN) {
     bands('gate_open', IT, IB - IT, c('--gate'));
+    if ('auto_eject' in R[0]) bands('auto_eject', IT, IB - IT, 'rgba(220,38,38,.18)');   // auto eject runs
     for (const f of [-1, -0.5, 0, 0.5, 1]) {
       const v = f * inMax;
       svg.appendChild(el('line', {x1: 0, x2: W, y1: YI(v), y2: YI(v), stroke: c('--grid')}));
@@ -554,7 +556,8 @@ function draw() {
                `robot vx ${r.vx}  vy ${r.vy} in/s  turn ${r.omega} rad/s` +
                (r.pose_age_ms ? `\\npose age ${r.pose_age_ms} ms  update ${r.pose_update_ms} ms` : '') : '') +
       (R_IN ? `\\nintake power ${r.intake_power}  speed ${r.intake_tps} t/s  ${r.intake_amps} A\\n` +
-              `transfer power ${r.transfer_power}  speed ${r.transfer_tps} t/s` : '') +
+              `transfer power ${r.transfer_power}  speed ${r.transfer_tps} t/s` +
+              (r.auto_eject ? '  AUTO EJECT' : '') : '') +
       (r.blocked ? `\\nBLOCKED: ${r.blocked}` : '');
     tip.style.display = 'block';
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';

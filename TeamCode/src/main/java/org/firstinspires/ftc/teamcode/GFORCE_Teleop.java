@@ -161,6 +161,10 @@ public class GFORCE_Teleop extends CommandOpMode {
     private boolean lastInitL1 = false;
     private boolean lastInitDpadLeft = false;
     private boolean turretZeroed = false;
+    // Touchpad + D-pad left after START: when the turret was last zeroed by hand (for the Home line).
+    private final ElapsedTime handZeroTimer = new ElapsedTime();
+    private boolean handZeroShown = false;
+    private static final double HAND_ZERO_SHOW_S = 5.0;
 
     /**
      * During init the scheduler doesn't run, so button bindings don't work yet.  L1 (Flower Intake)
@@ -209,6 +213,9 @@ public class GFORCE_Teleop extends CommandOpMode {
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Vel", "x %5.1f  y %5.1f  turn %5.2f", vel.vx, vel.vy, vel.omega);
         telemetry.addData("Log", robot.shooterLogStatus());
+        if (handZeroShown && handZeroTimer.seconds() < HAND_ZERO_SHOW_S) {
+            telemetry.addData("Home", "turret ZEROED here by hand (Touchpad + D-pad left)");
+        }
         // The shooter shows BLOCKED (with why) while R2 is held and it isn't ready; the one case it
         // can't see is being ready with nothing to shoot.
         if (robot.intake.isShooting() && robot.shooter.isReady() && robot.intake.isEmpty()) {
@@ -382,15 +389,19 @@ public class GFORCE_Teleop extends CommandOpMode {
         GamepadEx driverOp = new GamepadEx(gamepad1);
 
         // Home the pose (location and heading)
-        // Home Enable: hold Touchpad, then D-pad up homes the pose (HOME_POSE) and D-pad down re-zeroes
+        // Home Enable: hold Touchpad, then D-pad up homes the pose (HOME_POSE), D-pad down re-zeroes
         // the turret from its home sensor (it swings by itself to the sensor's edge, ~1-2 s; shooting
-        // waits until it is done).  While Touchpad is held D-pad up / down don't do their own jobs
-        // (Nectar Out / In, below).  During init D-pad left zeroes the turret by hand instead (see
+        // waits until it is done) and D-pad left zeroes the turret where it is now, no movement and
+        // no sensor (center it by hand first: zero = pointing straight backwards; it also stops a
+        // sensor re-zero that is running).  While Touchpad is held D-pad up / down don't do their own
+        // jobs (Nectar Out / In, below).  During init D-pad left alone does the same hand zero (see
         // initialize_loop()).
         new Trigger(() -> homeEnable() && gamepad1.dpad_up)
             .whenActive(new InstantCommand(() -> resetHeading()));
         new Trigger(() -> homeEnable() && gamepad1.dpad_down)
             .whenActive(robot.shooter.rezeroTurretCommand());
+        new Trigger(() -> homeEnable() && gamepad1.dpad_left)
+            .whenActive(new InstantCommand(() -> zeroTurretByHand()));
 
         // Select the alliance (vision cluster and shooter target): Share = blue, Options = red.
         // (With CLUSTER_AIM_ENABLED, holding R2 also points at the AprilTag cluster; see below.)
@@ -498,12 +509,12 @@ public class GFORCE_Teleop extends CommandOpMode {
         aimAtGoal = on;
     }
 
-    /** Nectar In while held.  TODO: not implemented yet (no mechanism or mode); does nothing. */
-    /** Home Enable: Touchpad held turns D-pad up / down into the pose / turret home buttons. */
+    /** Home Enable: Touchpad held turns D-pad up / down / left into the pose / turret home buttons. */
     private boolean homeEnable() {
         return gamepad1.touchpad;
     }
 
+    /** Nectar In while held.  TODO: not implemented yet (no mechanism or mode); does nothing. */
     private Command nectarInCommand() {
         return new StartEndCommand(() -> {}, () -> {});
     }
@@ -525,6 +536,19 @@ public class GFORCE_Teleop extends CommandOpMode {
      * Touchpad + D-pad up: set the pose to HOME_POSE (9, 57.75, 180 deg), a fixed home spot separate
      * from every auto routine, so place the robot there before pressing it.
      */
+    /**
+     * Touchpad + D-pad left: zero the turret where it is now (homeTurret(), as D-pad left does in
+     * init).  No sweep and no sensor, so the turret must have been centered by hand.  One rumble
+     * blip, and a Home telemetry line for HAND_ZERO_SHOW_S.
+     */
+    private void zeroTurretByHand() {
+        robot.shooter.homeTurret();
+        turretZeroed = true;
+        handZeroTimer.reset();
+        handZeroShown = true;
+        gamepad1.rumbleBlips(1);
+    }
+
     public void resetHeading () {
         robot.setStartPose(HOME_POSE);
         headingSetpoint = HOME_POSE.heading();

@@ -98,7 +98,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     // == Shot table ==========================================================
     // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).
-    public static final double SHOT_RPM_SCALE = 0.98;
+    public static final double SHOT_RPM_SCALE = 1.0;
 
     // == Field targets ========================================================
     // Goal locations in Pedro coordinates (inches, origin at a field corner, 0-144).
@@ -354,35 +354,35 @@ public class ShooterSubsystem extends SubsystemBase {
     // Rows sorted by distance: { distance (in), flywheel RPM, hood angle (deg), flight time (s) }
     // BEGIN GENERATED SHOT_TABLE
     private static final double[][] SHOT_TABLE = {
-        {   12.0,  4033,   0.0, 0.660 },   // extrapolated, hood -4.4 clamped
-        {   15.0,  4073,   0.0, 0.663 },   // extrapolated, hood -1.6 clamped
-        {   18.0,  4111,   0.9, 0.665 },   // extrapolated
-        {   21.0,  4148,   3.3, 0.668 },
-        {   24.0,  4184,   5.4, 0.671 },
-        {   27.0,  4219,   7.4, 0.674 },
-        {   30.0,  4254,   9.2, 0.676 },
-        {   33.0,  4288,  10.9, 0.679 },
-        {   36.0,  4323,  12.3, 0.682 },
-        {   39.0,  4357,  13.7, 0.685 },
-        {   42.0,  4393,  14.9, 0.687 },
-        {   45.0,  4429,  16.0, 0.690 },
-        {   48.0,  4466,  17.1, 0.693 },
-        {   51.0,  4505,  18.0, 0.695 },
-        {   54.0,  4545,  18.8, 0.698 },
-        {   57.0,  4588,  19.6, 0.701 },
-        {   60.0,  4632,  20.3, 0.704 },
-        {   63.0,  4679,  21.0, 0.706 },
-        {   66.0,  4728,  21.6, 0.709 },
-        {   69.0,  4781,  22.2, 0.712 },
-        {   72.0,  4836,  22.8, 0.715 },
-        {   75.0,  4895,  23.3, 0.717 },
-        {   78.0,  4958,  23.9, 0.720 },
-        {   81.0,  5025,  24.5, 0.723 },
-        {   84.0,  5096,  25.0, 0.725 },   // hood 25.2 clamped
-        {   87.0,  5172,  25.0, 0.728 },   // extrapolated, hood 25.9 clamped
-        {   90.0,  5253,  25.0, 0.731 },   // extrapolated, hood 26.6 clamped
-        {   93.0,  5338,  25.0, 0.734 },   // extrapolated, hood 27.4 clamped
-        {   96.0,  5429,  25.0, 0.736 },   // extrapolated, hood 28.3 clamped
+        {   12.0,  3934,   0.0, 0.660 },   // extrapolated, hood -3.6 clamped
+        {   15.0,  3950,   0.0, 0.663 },   // extrapolated, hood -1.3 clamped
+        {   18.0,  3969,   0.8, 0.665 },   // extrapolated
+        {   21.0,  3991,   2.9, 0.668 },   // extrapolated
+        {   24.0,  4016,   4.8, 0.671 },
+        {   27.0,  4043,   6.7, 0.674 },
+        {   30.0,  4073,   8.4, 0.676 },
+        {   33.0,  4105,  10.1, 0.679 },
+        {   36.0,  4140,  11.7, 0.682 },
+        {   39.0,  4178,  13.1, 0.685 },
+        {   42.0,  4219,  14.5, 0.687 },
+        {   45.0,  4262,  15.8, 0.690 },
+        {   48.0,  4308,  17.0, 0.693 },
+        {   51.0,  4356,  18.1, 0.695 },
+        {   54.0,  4407,  19.1, 0.698 },
+        {   57.0,  4461,  20.0, 0.701 },
+        {   60.0,  4518,  20.8, 0.704 },
+        {   63.0,  4577,  21.5, 0.706 },
+        {   66.0,  4639,  22.1, 0.709 },   // extrapolated
+        {   69.0,  4703,  22.7, 0.712 },   // extrapolated
+        {   72.0,  4770,  23.1, 0.715 },   // extrapolated
+        {   75.0,  4840,  23.4, 0.717 },   // extrapolated
+        {   78.0,  4912,  23.7, 0.720 },   // extrapolated
+        {   81.0,  4987,  23.8, 0.723 },   // extrapolated
+        {   84.0,  5065,  23.9, 0.725 },   // extrapolated
+        {   87.0,  5146,  23.8, 0.728 },   // extrapolated
+        {   90.0,  5229,  23.7, 0.731 },   // extrapolated
+        {   93.0,  5314,  23.5, 0.734 },   // extrapolated
+        {   96.0,  5403,  23.1, 0.736 },   // extrapolated
     };
     // END GENERATED SHOT_TABLE
 
@@ -844,6 +844,16 @@ public class ShooterSubsystem extends SubsystemBase {
     public double getDistance() {
         return distance;
     }
+
+    /**
+     * The shot table's flywheel RPM (with SHOT_RPM_SCALE) and hood angle for this loop's distance,
+     * exactly what TRACKING would set; worked out every loop in any mode (Shooter Calibration uses
+     * it as a starting point).  Beyond the table's ends it is the end row (see tableMin/MaxDist).
+     */
+    public double getTableRPM()     { return shot.rpm; }
+    public double getTableHoodDeg() { return shot.hoodDeg; }
+    public static double tableMinDist() { return SHOT_TABLE[0][0]; }
+    public static double tableMaxDist() { return SHOT_TABLE[SHOT_TABLE.length - 1][0]; }
 
     public Mode getMode() {
         return mode;

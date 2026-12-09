@@ -64,6 +64,8 @@ import java.util.Locale;
  *   Square              : drive to the selected point, then aim at the goal
  *   Circle              : flywheel on / off
  *   Triangle / Cross    : RPM +/- 50
+ *   PS                  : RPM and hood from SHOT_TABLE for the current distance (as teleop would
+ *                         shoot, SHOT_RPM_SCALE included): a starting point to adjust from
  *   R2 / L2             : hood +/- 1 degree
  *   R1 (hold)           : shoot
  *   L1                  : the ball went in (flight time of the last shot)
@@ -77,7 +79,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
 
     // == Setup ===============================================================
     // TODO placeholder: a known, easy-to-reproduce starting spot (the old auto start position; auto now starts from G1A_NT_start.turt).
-    private static final Pose CAL_START_POSE = new Pose(33.875, 7.125, Math.toRadians(180));
+    private static final Pose CAL_START_POSE = new Pose(9, 57.75, Math.toRadians(180));
 
     // Calibration points: distance from the goal (inches) x angle off the goal's front (degrees,
     // + is CCW seen from above).  0 is straight in front of the goal.
@@ -150,7 +152,8 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     private VoltageSensor battery;
     private Shot    lastShot;                   // null until the first shot
     private int     lastBallCount = 0;
-    private boolean lastRT, lastLT;
+    private boolean lastRT, lastLT, lastPS;
+    private String  tableNote = "";             // result of the last PS (table) press
 
     // Every row in the file (CSV fields), and the rows saved this session (for undo, newest last).
     private final List<String[]> saved = new ArrayList<>();
@@ -221,6 +224,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         robot.updatePose();
         super.run();
         hoodTriggers();
+        psButton();
         watchLaunches();
         drive();
         robot.update();
@@ -335,6 +339,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         rpm     = Range.clip(rpm + dRpm, 0, ShooterSubsystem.FLYWHEEL_MAX_RPM);   // flywheel RPM
         hoodDeg = Range.clip(hoodDeg + dHoodDeg, ShooterSubsystem.HOOD_MIN_DEG, ShooterSubsystem.HOOD_MAX_DEG);
         applyShooter();     // the last shot keeps the settings it was taken with
+        tableNote = "";     // no longer the table's values
     }
 
     private void applyShooter() {
@@ -347,6 +352,39 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         if (lt && !lastLT) adjust(0, -1);
         lastRT = rt;
         lastLT = lt;
+    }
+
+    /** PS has no SolversLib button, so it is edge-detected here, like the triggers. */
+    private void psButton() {
+        boolean ps = gamepad1.ps;
+        if (ps && !lastPS) setFromTable();
+        lastPS = ps;
+    }
+
+    /**
+     * PS: set RPM and hood to what the shot table gives for the distance the shooter is working out
+     * this loop (the same lookup teleop shoots with, SHOT_RPM_SCALE included).  Refused, settings
+     * unchanged, if there is no usable distance (pose not a number, or 0 before the first loop).
+     * Outside the table's range the end row is used, and the note says so.
+     */
+    private void setFromTable() {
+        Pose   pose = robot.drive.pose();
+        double dist = robot.shooter.getDistance();
+        double tRpm = robot.shooter.getTableRPM(), tHood = robot.shooter.getTableHoodDeg();
+        if (!Double.isFinite(pose.x()) || !Double.isFinite(pose.y()) || !Double.isFinite(dist) || dist <= 0
+                || !Double.isFinite(tRpm) || !Double.isFinite(tHood)) {
+            tableNote = "table: NO DISTANCE, unchanged";
+            gamepad1.rumbleBlips(3);
+            return;
+        }
+        rpm     = Range.clip((double) Math.round(tRpm), 0, ShooterSubsystem.FLYWHEEL_MAX_RPM);
+        hoodDeg = Range.clip(Math.round(tHood * 10) / 10.0, ShooterSubsystem.HOOD_MIN_DEG, ShooterSubsystem.HOOD_MAX_DEG);
+        applyShooter();
+        String end = dist < ShooterSubsystem.tableMinDist() ? " (below table, end row)"
+                   : dist > ShooterSubsystem.tableMaxDist() ? " (beyond table, end row)" : "";
+        tableNote = String.format(Locale.US, "table @ %.1f in%s", dist, end);
+        deleteArmed = false;
+        gamepad1.rumbleBlips(1);
     }
 
     // == Flight time =========================================================
@@ -566,10 +604,10 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         // The set speed is shown even while off (Triangle/Cross still change it; the Flywheel line
         // above then says 0), so a flywheel switched off with Circle doesn't look stuck at zero.
         double measured = robot.shooter.getMeasuredRPM();
-        telemetry.addData("Cal", "set %4.0f rpm  %s  aim %s", rpm,
+        telemetry.addData("Cal", "set %4.0f rpm  %s  aim %s  %s", rpm,
                 !flywheelOn ? "OFF (Circle to start)"
                         : Math.abs(measured - rpm) < AT_SPEED_RPM ? "AT SPEED" : "spinning up",
-                aiming ? "ON" : "off");
+                aiming ? "ON" : "off", tableNote);
         telemetry.addData("Point", "%.0f in @ %+.0f deg -> (%.1f, %.1f) %s",
                 DISTANCES[distIndex], ANGLES[angleIndex], target.x(), target.y(),
                 !onField(target) ? "OFF FIELD" : driving ? "DRIVING" : "");
