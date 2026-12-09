@@ -1,0 +1,269 @@
+{
+  "name": "C-Loading",
+  "version": 1,
+  "startPose": {
+    "point": "Loading start 1",
+    "pointId": "p10",
+    "x": 58,
+    "y": 134.1,
+    "headingDeg": 90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Loading shot 1",
+      "pointId": "p11",
+      "x": 58,
+      "y": 120,
+      "headingDeg": 90,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 2700,
+      "move": "m2",
+      "part": "goto"
+    },
+    {
+      "type": "flower",
+      "position": "down",
+      "move": "m2",
+      "part": "flower"
+    },
+    {
+      "type": "waitHiveUp",
+      "timeoutMs": 15000,
+      "move": "m2",
+      "part": "wait"
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false,
+          "move": "m2",
+          "part": "shoot"
+        }
+      ],
+      "ifTipped": [],
+      "move": "m2",
+      "part": "check"
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Top flower",
+          "pointId": "p8",
+          "x": 48,
+          "y": 129,
+          "headingDeg": 90,
+          "maxSpeed": 40,
+          "via": [
+            {
+              "x": 48,
+              "y": 119.5
+            }
+          ],
+          "timeoutMs": 2700,
+          "untilStopped": true,
+          "move": "m3",
+          "part": "in"
+        },
+        {
+          "type": "collect",
+          "timeoutMs": 2000,
+          "jiggleMs": 1000,
+          "move": "m3",
+          "part": "collect"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Top flower Shot",
+          "pointId": "p19",
+          "x": 48,
+          "y": 120,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [],
+          "timeoutMs": 2500,
+          "move": "m3",
+          "part": "out"
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 1500,
+          "transferOnly": false,
+          "move": "m3",
+          "part": "shoot"
+        },
+        {
+          "type": "flower",
+          "position": "up",
+          "move": "m3",
+          "part": "flower"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 11.5,
+          "y": 120,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [],
+          "timeoutMs": 3200,
+          "move": "m4",
+          "part": "goto"
+        }
+      ],
+      "ifTipped": [
+        {
+          "type": "flower",
+          "position": "up",
+          "move": "m9",
+          "part": "flower"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Garden shot 2",
+          "pointId": "p28",
+          "x": 48,
+          "y": 24.5,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 25.5,
+              "y": 123.5
+            },
+            {
+              "x": 26.5,
+              "y": 20.5
+            }
+          ],
+          "timeoutMs": 4600,
+          "move": "m6",
+          "part": "goto"
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false,
+          "move": "m6",
+          "part": "shoot"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 11.5,
+          "y": 120,
+          "headingDeg": -180,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 16,
+              "y": 45.5
+            },
+            {
+              "x": 53.5,
+              "y": 126.5
+            }
+          ],
+          "timeoutMs": 4500,
+          "move": "m10",
+          "part": "goto"
+        }
+      ],
+      "move": "m5",
+      "part": "check"
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "move": "start",
+      "at": "loading"
+    },
+    {
+      "move": "waitUpAt",
+      "at": "loadingShot1",
+      "waitMs": 15000,
+      "flowerDown": "atSpot",
+      "id": "m2",
+      "shot": [],
+      "timedOut": []
+    },
+    {
+      "move": "tipCheck",
+      "at": "here",
+      "up": [
+        {
+          "move": "topFlowerCycle",
+          "id": "m3"
+        },
+        {
+          "move": "park",
+          "at": "left",
+          "id": "m4",
+          "tune": {
+            "goto": {
+              "headingDeg": 90,
+              "timeoutMs": 3200
+            }
+          }
+        }
+      ],
+      "tipped": [
+        {
+          "move": "flower",
+          "position": "up",
+          "id": "m9"
+        },
+        {
+          "move": "shootAt",
+          "at": "gardenShot2",
+          "flowerUp": "no",
+          "id": "m6",
+          "tune": {
+            "goto": {
+              "via": [
+                {
+                  "x": 25.5,
+                  "y": 123.5
+                },
+                {
+                  "x": 26.5,
+                  "y": 20.5
+                }
+              ]
+            }
+          }
+        },
+        {
+          "move": "park",
+          "at": "left",
+          "id": "m10",
+          "tune": {
+            "goto": {
+              "timeoutMs": 4500
+            }
+          }
+        }
+      ],
+      "id": "m5",
+      "waitMs": 0
+    }
+  ]
+}

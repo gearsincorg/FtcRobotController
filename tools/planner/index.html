@@ -71,6 +71,8 @@
   #zoomPct { min-width: 44px; text-align: center; font-size: 12px; color: var(--muted); }
   button, select, input { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
   button { cursor: pointer; } button:hover { border-color: var(--accent); }
+  /* Save All (both) while anything is unsaved, Save points file while the points are: highlighted (2026-12-09) */
+  button.needsSave { background: var(--warn); border-color: var(--warn); color: var(--bg); font-weight: 600; }
   button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
   input[type=number] { width: 80px; } input[type=text] { width: 140px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
@@ -116,9 +118,11 @@
     <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
     <span id="dirtyMark" class="msg warn" style="visibility:hidden;margin:0" title="This plan has changes that are not saved to its file">● unsaved</span>
     <button id="btnNew">New</button>
-    <button id="btnUndo" disabled>↶ Undo</button><button id="btnRedo" disabled>↷ Redo</button>
-    <button id="btnLoad" title="Open a plan file from anywhere">Load…</button>
-    <a href="hive.html" target="_blank" class="hint" title="The Hive: run two saved plans together against a simulated hive (display only)">Open The Hive</a>
+    <!-- Undo / Redo / Load… buttons hidden 2026-12-09 (the user's choice); Ctrl+Z / Ctrl+Y still undo and redo -->
+    <button id="btnUndo" disabled hidden>↶ Undo</button><button id="btnRedo" disabled hidden>↷ Redo</button>
+    <button id="btnLoad" hidden title="Open a plan file from anywhere">Load…</button>
+    <button id="btnHive" onclick="window.open('hive.html', '_blank')" title="The Hive: run two saved plans together against a simulated hive (display only)">Open The Hive</button>
+    <button id="btnSheet" onclick="window.open('sheet.html', '_blank')" title="Path Sheet: every saved plan on one printable page, Loading plans left, Flower plans right">Path Sheet</button>
     <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </span>
@@ -279,6 +283,8 @@ function updateDirty() {
     el.textContent = '● unsaved' + (isDirty() && pd ? ' (plan + points)' : pd ? ' (points)' : '');
     el.title = 'Save writes: ' + [isDirty() ? 'the plan file' : '', pd ? 'the named points (points.js)' : ''].filter(Boolean).join(' and ');
   }   // always takes its space, so the header never resizes
+  for (const id of ['btnSave', 'btnSave2']) { const b = document.getElementById(id); if (b) b.classList.toggle('needsSave', d); }
+  const ps = document.getElementById('ptSave'); if (ps) ps.classList.toggle('needsSave', !!pd);
   if (typeof updateDeleteButton === 'function') updateDeleteButton();   // follows the plan's name
 }
 // ---------- undo / redo ----------
@@ -1045,13 +1051,17 @@ cv.addEventListener('pointerdown', e => {
     b.headingDeg = Math.round(Math.atan2(b.y - prev.y, b.x - prev.x) * 180 / Math.PI);   // facing the way it travels
     addBlock(b); setTool('sel'); return;
   }
-  {   // a named point's NAME wins over anything under it, so a point under a path end can still be grabbed
+  // named points only move with Ctrl held (2026-12-09: too easy to move one by accident); with Ctrl a point (or its
+  // NAME) wins over anything under it, so a point under a path end can still be grabbed
+  const ptOnly = e.ctrlKey || e.metaKey;
+  if (ptOnly) {
     const r = cv.getBoundingClientRect(), cxp = (e.clientX - r.left) * cv.width / r.width, cyp = (e.clientY - r.top) * cv.height / r.height;
     const lh = labelHits.find(l => cxp >= l.x1 && cxp <= l.x2 && cyp >= l.y1 && cyp <= l.y2);
     if (lh) { drag = { kind: 'point', p: lh.p, x: lh.p.x, y: lh.p.y, off: { x: p.x - lh.p.x, y: p.y - lh.p.y } }; cv.setPointerCapture(e.pointerId); return; }
   }
   let best = null, bd = 1e9; const tol = 9 / S * 1.6;
-  for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
+  for (const h of hits) { if ((h.kind === 'point') !== ptOnly) continue; const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
+  if (ptOnly && !best) return;   // Ctrl-click off any point: nothing
   if (best) { drag = best; if (best.b) pickBlock(best.b); else if (best.kind === 'start' || best.kind === 'starthead') pickBlock(START); cv.setPointerCapture(e.pointerId); renderAll(); }
   else {
     const s = pathAt(p);   // clicked on a path itself: select its goto and show it in the Blocks list
@@ -1167,7 +1177,7 @@ function setTool(t) {
   tool = t;
   if (t === 'goto') showTab('blocks'); else if (t === 'point' || t === 'keep') showTab('field');   // show the list the new item goes into
   for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolPoint', 'point'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
-  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', point: 'Click the field to add a named point there (rename it in the Named points card, Field tab).', keep: 'Drag a rectangle over where a partner will drive.' }[t];
+  document.getElementById('toolHint').textContent = { sel: 'Drag points: ● target, ■ via (curve), small dot = heading, big black = start. Ctrl + drag moves a named point ◇. Double-click a path to add a via point; right-click a ■ to remove it.', goto: 'Click the field to place the goto.', point: 'Click the field to add a named point there (rename it in the Named points card, Field tab).', keep: 'Drag a rectangle over where a partner will drive.' }[t];
 }
 document.getElementById('toolSel').onclick = () => setTool('sel');
 document.getElementById('toolGoto').onclick = () => setTool('goto');
@@ -1864,8 +1874,8 @@ function renderMoves() {
     const addMove = move => pbEdit(() => {
       const m = JSON.parse(JSON.stringify(move)); m.id = PLAYBOOK.nextMoveId(plan.moves);
       target.splice(at, 0, m); selMoveId = m.id;
-      const ls = (PLAYBOOK.KINDS[m.move] || {}).lists;
-      if (ls) moveAdd = { id: m.id, key: ls[0] };   // a branch: fill its first list next
+      const ls = PLAYBOOK.shownLists(m);
+      if (ls.length) moveAdd = { id: m.id, key: ls[0] };   // a branch: fill its first list next
     });
     let b;
     if (o.choices) {   // one move with a list of destinations: picking one adds it
@@ -1886,17 +1896,19 @@ function renderMoves() {
   const h = document.createElement('div'); h.innerHTML = `<b>${esc(PLAYBOOK.describe(sel))}</b>`; props.appendChild(h);
   const row = document.createElement('div'); row.className = 'row';
   for (const [name, type, def] of kind.params) {
-    if (sel.move === 'shootAt' && name === 'waitMs' && sel.at !== 'loadingShot1') continue;   // its wait for up: only at Loading shot 1
-    if (sel.move === 'shootAt' && name === 'flowerUp' && (sel.at === 'loadingShot1' || (sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay'))) continue;   // there the flower goes down
+    if (sel.move === 'cross' && name === 'end' && sel.to !== 'garden') continue;   // only the garden cross has a choice of end
+    if (sel.move === 'shootAt' && name === 'flowerUp' && sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay') continue;   // there the flower goes down
+    if (sel.move === 'waitUpAt' && name === 'flowerUp' && sel.flowerDown === 'atSpot') continue;   // the flower goes down there
     if (sel.move === 'shootAt' && name === 'flowerDown' && sel.at !== 'topFlowerShot') continue;   // only at Top flower Shot
     if (sel.move === 'shootAt' && name === 'flowerDelayMs' && !(sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay')) continue;
-    if (name === 'flowerUpDelayMs' && ((sel.flowerUp ?? 'auto') === 'no' || sel.flowerUp === 'yes' || (sel.move === 'shootAt' && (sel.at === 'loadingShot1' || (sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay'))))) continue;   // only with flower up on the way (or auto)
+    if (name === 'flowerUpDelayMs' && ((sel.flowerUp ?? 'auto') === 'no' || sel.flowerUp === 'yes' || (sel.move === 'shootAt' && sel.at === 'topFlowerShot' && sel.flowerDown === 'onTheWay') || (sel.move === 'waitUpAt' && sel.flowerDown === 'atSpot'))) continue;   // only with flower up on the way (or auto)
     const label = document.createElement('label'); label.textContent = name + ' ';
     let inp;
     if (Array.isArray(type)) {
       inp = document.createElement('select');
       const text = v => PLAYBOOK.OPT_LABEL[v] || v;
       for (const v of [...type].sort((a, b) => text(a).localeCompare(text(b)))) inp.appendChild(new Option(text(v), v));
+      if (sel[name] !== undefined && !type.includes(sel[name])) inp.appendChild(new Option(text(sel[name]), sel[name]));   // an old value no longer offered (e.g. park at Park Mid): keep showing it
       inp.value = sel[name] ?? def;
     } else {
       inp = document.createElement('input'); inp.type = type === 'ms' ? 'number' : 'text'; if (type === 'ms') inp.step = 100;
@@ -1999,8 +2011,8 @@ function mvListEl(list, name, owner, target, probs) {
     row.ondragleave = () => row.classList.remove('drop-before', 'drop-after');
     row.ondrop = e => { e.preventDefault(); row.classList.remove('drop-before', 'drop-after'); dropMove(list, after(e) ? i + 1 : i); };
     wrap.appendChild(row);
-    for (const k of (PLAYBOOK.KINDS[m.move] || {}).lists || []) {
-      if (!Array.isArray(m[k])) m[k] = [];
+    for (const k of (PLAYBOOK.KINDS[m.move] || {}).lists || []) if (!Array.isArray(m[k])) m[k] = [];
+    for (const k of PLAYBOOK.shownLists(m)) {
       const sub = document.createElement('div'); sub.className = 'sub';
       sub.appendChild(mvListEl(m[k], PLAYBOOK.LIST_LABEL[k], { id: m.id, key: k }, target, probs));
       wrap.appendChild(sub);

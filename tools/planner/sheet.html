@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Path Sheet</title>
+<style>
+  /* Printable autonomous path sheet (2026-12-09): every saved plan as a small field map, Loading plans on the left,
+     Flower plans on the right.  The best run (hive up at every check) is solid, the other branches (missed shots,
+     timed-out waits) dotted.  Black and white only (it is printed that way): solid = best, dotted = other branches. */
+  :root { --ink: #1d2129; --muted: #667085; --line: #d5d9e0; --accent: #2563eb; --bad: #b91c1c;
+          --field: #ffffff; --grid: #e3e6eb; --keepline: #dc2626;  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f5f7; color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--line); }
+  .bar b { color: var(--accent); font-size: 16px; }
+  .bar button, .bar select { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  .bar button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .bar .msg { color: var(--muted); font-size: 13px; }
+  .bar .msg.bad { color: var(--bad); }
+  #picks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+  .page { width: 8.5in; margin: 16px auto; padding: 0.4in; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  .page h1 { font-size: 17px; margin: 0; outline: none; }
+  .page .sub { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+  .legend { display: flex; gap: 14px; font-size: 10px; color: var(--muted); margin-bottom: 6px; align-items: center; }
+  .legend svg { vertical-align: middle; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.25in; }
+  .cols h2 { font-size: 14px; margin: 0 0 4px; padding-bottom: 3px; border-bottom: 2px solid var(--ink); }
+  .card { break-inside: avoid; page-break-inside: avoid; margin-bottom: 8px; }
+  .card .head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .card .name { font-weight: 700; font-size: 11px; }
+  .card .stats { color: var(--muted); font-size: 9px; }
+  .card canvas { width: 100%; display: block; border: 1px solid var(--ink); }
+  .card .notes { border-bottom: 1px solid var(--line); height: 16px; }
+  .other { margin-top: 6px; }
+  .empty { color: var(--muted); font-size: 12px; font-style: italic; }
+  @media print {
+    @page { size: letter portrait; margin: 0.35in; }
+    body { background: #fff; }
+    .bar { display: none; }
+    .page { width: auto; margin: 0; padding: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>Path Sheet</b>
+  <button id="btnFolder" title="Pick the FtcRobotController folder (the same one Stinger uses)">Set project folder</button>
+  <button id="btnReconnect" hidden>Reconnect project folder</button>
+  <button id="btnReload">Reload plans</button>
+  <label>Map <select id="orient"><option value="wide">landscape (red wall at bottom)</option><option value="tall">upright</option></select></label>
+  <label><input type="checkbox" id="notes"> note lines</label>
+  <button id="btnPrint" class="main">Print…</button>
+  <span id="status" class="msg"></span>
+  <div id="picks"></div>
+</div>
+<div class="page">
+  <h1 contenteditable="true" spellcheck="false">Autonomous paths</h1>
+  <div class="sub" id="sub"></div>
+  <div class="legend" style="flex-wrap:wrap">
+    <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="3"/></svg> best run (hive up every check)</span>
+    <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="2" stroke-dasharray="2 4"/></svg> missed shot / timed out</span>
+    <span>● shot</span><span>○ start</span><span><b>12s</b> estimated time at each stop (nearest second)</span>
+  </div>
+  <div class="cols">
+    <div><h2>Loading</h2><div id="colL"></div></div>
+    <div><h2>Flower</h2><div id="colR"></div></div>
+  </div>
+  <div class="other" id="otherWrap" hidden><h2 style="font-size:15px;margin:8px 0 6px;border-bottom:2px solid var(--ink)">Other plans</h2><div class="cols" id="colO"></div></div>
+</div>
+
+<script src="field.js"></script>
+<script src="points.js"></script>
+<script>
+"use strict";
+const FK = window.FIELDKIT, { FIELD, FIELD_W, pathPts, num } = FK;
+let POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
+const $ = id => document.getElementById(id);
+const status = (t, cls) => { $('status').textContent = t || ''; $('status').className = 'msg' + (cls ? ' ' + cls : ''); };
+const KEEP = 'pathSheet2';   // 2: landscape maps became the default (2026-12-09)
+const state = Object.assign({ orient: 'wide', notes: false, hidden: [] }, (() => { try { return JSON.parse(localStorage.getItem(KEEP)) || {}; } catch (e) { return {}; } })());
+const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify(state)); } catch (e) {} };
+
+// ---------- plans: the project folder (shared with Stinger / The Hive), else the HTTP directory listing ----------
+const idbOpen = () => new Promise((res, rej) => { const r = indexedDB.open('ftcPlanner', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idbGet(k) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+async function idbSet(k, v) { const db = await idbOpen(); return new Promise((res, rej) => { const q = db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); q.onsuccess = () => res(); q.onerror = () => rej(q.error); }); }
+let projectDir = null;
+const plansDir = async h => (await h.getDirectoryHandle('tools')).getDirectoryHandle('plans');
+async function connect(h, ask) {
+  let p = await h.queryPermission({ mode: 'read' });
+  if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'read' });
+  if (p !== 'granted') { $('btnReconnect').hidden = false; return false; }
+  try { await plansDir(h); } catch (e) { status('That folder has no tools/plans: pick the FtcRobotController folder.', 'bad'); return false; }
+  projectDir = h; $('btnReconnect').hidden = true; return true;
+}
+async function readPlans() {   // [{name, plan}]
+  const out = [];
+  if (projectDir) {
+    for await (const [name, h] of (await plansDir(projectDir)).entries())
+      if (h.kind === 'file' && name.endsWith('.json')) { try { out.push({ name: name.slice(0, -5), plan: JSON.parse(await (await h.getFile()).text()) }); } catch (e) {} }
+    return out;
+  }
+  if (location.protocol.startsWith('http')) {
+    try {
+      const html = await (await fetch('../plans/', { cache: 'no-store' })).text();
+      for (const m of html.matchAll(/href="([^"?#]+\.json)"/g)) {
+        const f = decodeURIComponent(m[1].split('/').pop());
+        try { out.push({ name: f.slice(0, -5), plan: await (await fetch('../plans/' + encodeURIComponent(f), { cache: 'no-store' })).json() }); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+  return out;
+}
+function applyPoints(plan) {   // linked gotos follow their named point, as in Stinger and The Hive
+  const p = JSON.parse(JSON.stringify(plan)), byId = new Map(POINTS.map(q => [q.id, q])), byName = new Map(POINTS.map(q => [q.name, q]));
+  (function w(n) {
+    if (Array.isArray(n)) { n.forEach(w); return; }
+    if (!n || typeof n !== 'object') return;
+    if ('x' in n && (n.pointId || n.point)) { const q = byId.get(n.pointId) || byName.get(n.point); if (q) { n.x = q.x; n.y = q.y; } }
+    for (const k of Object.keys(n)) if (n[k] && typeof n[k] === 'object') w(n[k]);
+  })(p);
+  return p;
+}
+
+// ---------- the paths: walk every branch; "best" = hive up at every check (so every wait for up ends in a shot) ----------
+// Times along the best run use Stinger's estimate (field.js gotoTime / pathTimes; shoot SHOOT_S or its minimum; wait,
+// collect and wait for up their full time, as Stinger counts them), so the numbers match its Check card.
+function walk(plan) {
+  const segs = [], shots = [], stops = [];   // segs: {pts, best}; shots: {x, y, best}; stops: {x, y, t} (best run only)
+  const sp = plan.startPose || { x: 0, y: 0 };
+  // each returns { pos, t }: t = seconds the block takes (meaningful on the best run)
+  function run(list, pos, best, flags, at) { let t = 0; for (const b of list || []) { const r = one(b, pos, best, flags, at + t); pos = r.pos; t += r.t; } return { pos, t }; }
+  function one(b, pos, best, flags, at) {
+    switch (b.type) {
+      case 'goto': {
+        const pts = pathPts(pos, { x: b.x, y: b.y, via: b.via }), t = FK.gotoTime(b, FK.plen(pts));
+        segs.push({ pts, best });
+        if (best) stops.push({ x: b.x, y: b.y, t: at + t });
+        return { pos: { x: b.x, y: b.y, h: num(b.headingDeg, pos.h) }, t };
+      }
+      case 'path': {   // one move: the robot only stops at the end
+        const legs = (b.blocks || []).filter(k => k.type === 'goto'); let p = pos; const all = [];
+        for (const k of legs) { const pts = pathPts(p, { x: k.x, y: k.y, via: k.via }); all.push(pts); p = { x: k.x, y: k.y, h: num(k.headingDeg, p.h) }; }
+        all.forEach(pts => segs.push({ pts, best }));
+        const t = FK.pathTimes(legs, all.map(FK.plen)).reduce((a, c) => a + c, 0);
+        if (best && legs.length) stops.push({ x: p.x, y: p.y, t: at + t });
+        return { pos: p, t };
+      }
+      case 'shoot': shots.push({ x: pos.x, y: pos.y, best }); return { pos, t: Math.max(FK.SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
+      case 'collect': case 'waitHiveUp': return { pos, t: (b.timeoutMs || 0) / 1000 };
+      case 'wait': case 'jiggle': return { pos, t: (b.ms || 0) / 1000 };
+      case 'prune': return { pos, t: 2 * (b.ms || 0) / 1000 };
+      case 'flower': return { pos, t: 0.2 };
+      case 'setFlag': if (b.flag) flags.add(String(b.flag).trim()); return { pos, t: 0 };
+      case 'checkHive': {   // best: up (a "remember" flag is only set when down)
+        const up = new Set(flags); if (b.remember) up.delete(String(b.remember).trim());
+        const dn = new Set(flags); if (b.remember) dn.add(String(b.remember).trim());
+        run(b.ifTipped, pos, false, dn, at);
+        const a = run(b.ifUp, pos, best, up, at);
+        if (best) { flags.clear(); for (const f of up) flags.add(f); }
+        return a;
+      }
+      case 'ifFlag': {
+        const set = flags.has(String(b.flag || '').trim());
+        const a = run(b.ifSet, pos, best && set, new Set(flags), at), c = run(b.ifNotSet, pos, best && !set, new Set(flags), at);
+        return set ? a : c;
+      }
+      case 'parallel': {
+        let np = pos, t = 0;
+        for (const k of b.blocks || []) { const r = one(k, pos, best, flags, at); t = Math.max(t, r.t); if (np === pos && (r.pos.x !== pos.x || r.pos.y !== pos.y)) np = r.pos; }
+        return { pos: np, t };
+      }
+      case 'sequence': return run(b.blocks, pos, best, flags, at);
+    }
+    return { pos, t: 0 };
+  }
+  const r = run(plan.blocks, { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, true, new Set(), 0);
+  return { segs, shots, stops, start: sp, end: r.pos, time: r.t };
+}
+
+// ---------- drawing ----------
+function drawPlan(cv, plan, wide) {
+  const S = 6, W = wide ? FIELD : FIELD_W, H = wide ? FIELD_W : FIELD;   // px per inch (prints sharp)
+  cv.width = W * S; cv.height = H * S;
+  const cx = cv.getContext('2d');
+  const px = x => x * S, py = y => (FIELD - y) * S;
+  if (wide) cx.setTransform(0, -1, 1, 0, 0, cv.height);   // red wall at bottom, as The Hive's option
+  const DH = wide ? cv.width : cv.height;
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, px(FIELD_W), DH);
+  cx.strokeStyle = '#e3e6eb'; cx.lineWidth = 1;
+  for (let v = 24; v < FIELD_W; v += 24) { cx.beginPath(); cx.moveTo(px(v), 0); cx.lineTo(px(v), DH); cx.stroke(); }
+  for (let v = 24; v < FIELD; v += 24) { cx.beginPath(); cx.moveTo(0, py(v)); cx.lineTo(px(FIELD_W), py(v)); cx.stroke(); }
+  const textProto = cx.fillText;
+  cx.fillText = () => {};   // no field labels on the small maps
+  cx.save(); cx.filter = 'grayscale(1) opacity(0.55)';   // printed in black and white: the field stays light grey behind the paths
+  FK.drawArtifacts({ cx, px, py, DH, red: '#888', mute: '#aaa' });
+  cx.restore();
+  cx.fillText = textProto;
+  const p = walk(plan);
+  const line = (pts, col, w, dash) => { cx.save(); cx.strokeStyle = col; cx.lineWidth = w; cx.setLineDash(dash); cx.lineJoin = cx.lineCap = 'round';
+    cx.beginPath(); pts.forEach((q, i) => i ? cx.lineTo(px(q.x), py(q.y)) : cx.moveTo(px(q.x), py(q.y))); cx.stroke(); cx.restore(); };
+  for (const s of p.segs) if (!s.best) line(s.pts, '#000', 2.5, [3, 7]);   // dotted
+  for (const s of p.segs) if (s.best) line(s.pts, '#000', 5, []);
+  const dotR = wide ? 14 : 9;   // shot dots (bigger 2026-12-09); the wide map prints at about half scale
+  for (const s of p.shots) { cx.beginPath(); cx.arc(px(s.x), py(s.y), dotR, 0, 7); cx.fillStyle = s.best ? '#000' : '#fff'; cx.strokeStyle = '#000'; cx.lineWidth = wide ? 4 : 3; cx.fill(); cx.stroke(); }
+  cx.beginPath(); cx.arc(px(p.start.x), py(p.start.y), 8, 0, 7); cx.fillStyle = '#fff'; cx.strokeStyle = '#1d2129'; cx.lineWidth = 3; cx.fill(); cx.stroke();
+  cx.strokeStyle = '#1d2129'; cx.lineWidth = 3; cx.strokeRect(px(0) + 1.5, 1.5, px(FIELD_W) - 3, DH - 3);
+  // the estimated time at each stop of the best run (several stops at one spot: one label, the times joined)
+  const spots = [];
+  for (const q of p.stops) { const o = spots.find(z => Math.hypot(z.x - q.x, z.y - q.y) < 2); if (o) o.ts.push(q.t); else spots.push({ x: q.x, y: q.y, ts: [q.t] }); }
+  // labels: tried right-above, right-below, left-above, left-below of the stop; the first that overlaps no earlier
+  // label (or stop dot) and stays on the map wins
+  const fs = wide ? 24 : 16;   // canvas px; the wide map is shown at about half the scale (prints ~8 pt)
+  cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.font = `600 ${fs}px system-ui`; cx.textBaseline = 'middle'; cx.lineJoin = 'round';
+  const T = q => { const m = wide ? new DOMMatrix([0, -1, 1, 0, 0, cv.height]) : new DOMMatrix(); return m.transformPoint(new DOMPoint(px(q.x), py(q.y))); };
+  const boxes = spots.map(z => { const A = T(z); return { x1: A.x - dotR, x2: A.x + dotR, y1: A.y - dotR, y2: A.y + dotR }; });
+  const hitsAny = b => boxes.some(o => b.x1 < o.x2 && b.x2 > o.x1 && b.y1 < o.y2 && b.y2 > o.y1);
+  for (const z of spots) {
+    const A = T(z), txt = z.ts.map(t => Math.round(t)).join('/') + 's', w = cx.measureText(txt).width, h = fs;
+    const g = dotR + 4, tries = [[g, -h], [g, h], [-g - w, -h], [-g - w, h], [g, -2.2 * h], [-g - w, 2.2 * h]];
+    let pick = null;
+    for (const [dx, dy] of tries) {
+      const b = { x1: A.x + dx, x2: A.x + dx + w, y1: A.y + dy - h / 2, y2: A.y + dy + h / 2 };
+      if (b.x1 < 2 || b.x2 > cv.width - 2 || b.y1 < 2 || b.y2 > cv.height - 2) continue;
+      if (!hitsAny(b)) { pick = b; break; }
+      if (!pick) pick = b;   // nothing free: the first one on the map
+    }
+    if (!pick) pick = { x1: Math.max(2, Math.min(A.x + 10, cv.width - w - 2)), y1: Math.max(2, A.y - 1.5 * h), x2: 0, y2: 0 };
+    pick.x2 = pick.x1 + w; pick.y2 = pick.y1 + h; boxes.push(pick);
+    cx.strokeStyle = '#fff'; cx.lineWidth = Math.max(3, fs / 4); cx.strokeText(txt, pick.x1, pick.y1 + h / 2);
+    cx.fillStyle = '#000'; cx.fillText(txt, pick.x1, pick.y1 + h / 2);
+  }
+  cx.restore();
+  return p;
+}
+
+let plans = [];
+const sideOf = name => /load/i.test(name) ? 'L' : /flower/i.test(name) ? 'R' : 'O';
+function render() {
+  $('orient').value = state.orient; $('notes').checked = state.notes;
+  const wide = state.orient === 'wide';
+  $('picks').innerHTML = '';
+  for (const { name } of plans) {
+    const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = !state.hidden.includes(name);
+    c.onchange = () => { state.hidden = state.hidden.filter(n => n !== name); if (!c.checked) state.hidden.push(name); keep(); render(); };
+    l.append(c, ' ' + name); $('picks').appendChild(l);
+  }
+  const cols = { L: $('colL'), R: $('colR'), O: $('colO') };
+  for (const c of Object.values(cols)) c.innerHTML = '';
+  for (const { name, plan } of plans) {
+    if (state.hidden.includes(name)) continue;
+    const card = document.createElement('div'); card.className = 'card';
+    const head = document.createElement('div'); head.className = 'name'; head.textContent = name;
+    const cv = document.createElement('canvas');
+    const stats = document.createElement('div'); stats.className = 'stats';
+    const row = document.createElement('div'); row.className = 'head'; row.append(head, stats);
+    card.append(row, cv);
+    if (state.notes) for (let i = 0; i < 2; i++) { const n = document.createElement('div'); n.className = 'notes'; card.appendChild(n); }
+    cols[sideOf(name)].appendChild(card);
+    let p; try { p = drawPlan(cv, applyPoints(plan), wide); } catch (e) { stats.textContent = 'could not draw: ' + e.message; continue; }
+    const best = p.shots.filter(s => s.best).length, alt = p.segs.filter(s => !s.best).length;
+    stats.textContent = `best run ${Math.round(p.time)} s, ${best} shot${best === 1 ? '' : 's'}` + (alt ? ` · ${alt} other path${alt === 1 ? '' : 's'}` : ' · no other branches');
+  }
+  for (const [k, c] of Object.entries(cols)) if (!c.children.length && k !== 'O') c.innerHTML = '<div class="empty">no plans with “' + (k === 'L' ? 'Loading' : 'Flower') + '” in the name</div>';
+  $('otherWrap').hidden = !cols.O.children.length;
+  $('sub').textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + ' · RED side · plans from tools/plans';
+}
+async function reload() {
+  status('Reading plans…');
+  plans = (await readPlans()).sort((a, b) => a.name.localeCompare(b.name));
+  status(plans.length ? `${plans.length} plans` + (projectDir ? ' (project folder)' : ' (served)') : 'No plans found: Set project folder (or open this page through the planner\'s web server).', plans.length ? '' : 'bad');
+  render();
+}
+$('btnFolder').onclick = async () => {
+  if (!('showDirectoryPicker' in window)) { status('Picking a folder needs Chrome or Edge.', 'bad'); return; }
+  let h; try { h = await showDirectoryPicker({ id: 'ftc-project', mode: 'read' }); } catch (e) { return; }
+  if (await connect(h, true)) { try { await idbSet('projectDir', h); } catch (e) {} await reload(); }
+};
+$('btnReconnect').onclick = async () => { let h = null; try { h = await idbGet('projectDir'); } catch (e) {} if (h && await connect(h, true)) await reload(); };
+$('btnReload').onclick = reload;
+$('orient').onchange = () => { state.orient = $('orient').value; keep(); render(); };
+$('notes').onchange = () => { state.notes = $('notes').checked; keep(); render(); };
+$('btnPrint').onclick = () => window.print();
+(async () => {
+  let h = null; try { h = (await idbGet('projectDir')) || (await idbGet('hiveDir')); } catch (e) {}
+  if (h) await connect(h, false);
+  await reload();
+})();
+</script>
+</body>
+</html>

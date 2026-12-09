@@ -200,16 +200,25 @@
         },
         {
           "type": "waitHiveUp",
-          "timeoutMs": 0,
+          "timeoutMs": 17,
           "move": "m7",
           "part": "wait"
         },
         {
-          "type": "shoot",
-          "minShootTimeMs": 0,
-          "transferOnly": false,
+          "type": "checkHive",
+          "remember": "",
+          "ifUp": [
+            {
+              "type": "shoot",
+              "minShootTimeMs": 0,
+              "transferOnly": false,
+              "move": "m7",
+              "part": "shoot"
+            }
+          ],
+          "ifTipped": [],
           "move": "m7",
-          "part": "shoot"
+          "part": "check"
         }
       ],
       "ifTipped": [
@@ -229,16 +238,25 @@
         },
         {
           "type": "waitHiveUp",
-          "timeoutMs": 0,
+          "timeoutMs": 18000,
           "move": "m8",
           "part": "wait"
         },
         {
-          "type": "shoot",
-          "minShootTimeMs": 0,
-          "transferOnly": false,
+          "type": "checkHive",
+          "remember": "",
+          "ifUp": [
+            {
+              "type": "shoot",
+              "minShootTimeMs": 0,
+              "transferOnly": false,
+              "move": "m8",
+              "part": "shoot"
+            }
+          ],
+          "ifTipped": [],
           "move": "m8",
-          "part": "shoot"
+          "part": "check"
         }
       ],
       "move": "m4",
@@ -249,18 +267,18 @@
       "label": "",
       "point": "Park left",
       "pointId": "p9",
-      "x": 13.5,
+      "x": 11.5,
       "y": 120,
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [
         {
-          "x": 69.5,
-          "y": 127
+          "x": 67,
+          "y": 124.5
         },
         {
-          "x": 58.5,
-          "y": 119.5
+          "x": 55,
+          "y": 129.5
         }
       ],
       "timeoutMs": 5100,
@@ -308,16 +326,20 @@
         {
           "move": "waitUpAt",
           "at": "gardenShot",
-          "waitMs": 0,
-          "id": "m7"
+          "waitMs": 17,
+          "id": "m7",
+          "shot": [],
+          "timedOut": []
         }
       ],
       "tipped": [
         {
           "move": "waitUpAt",
           "at": "gardenShot",
-          "waitMs": 0,
-          "id": "m8"
+          "waitMs": 18000,
+          "id": "m8",
+          "shot": [],
+          "timedOut": []
         }
       ],
       "id": "m4"
@@ -325,7 +347,21 @@
     {
       "move": "park",
       "at": "left",
-      "id": "m9"
+      "id": "m9",
+      "tune": {
+        "goto": {
+          "via": [
+            {
+              "x": 67,
+              "y": 124.5
+            },
+            {
+              "x": 55,
+              "y": 129.5
+            }
+          ]
+        }
+      }
     }
   ]
 }

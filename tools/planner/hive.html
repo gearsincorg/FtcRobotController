@@ -100,7 +100,7 @@
       <span id="time" class="hint" style="min-width:96px;text-align:right">0.0 / 0.0 s</span>
       <select id="speed" title="Playback speed"><option value="0.5">×0.5</option><option value="1" selected>×1</option><option value="2">×2</option><option value="4">×4</option></select>
     </div>
-    <div class="hint">Display only: nothing here changes a plan. Timing is the planner's rough estimate (as in Stinger). Both robots are RED-side plans; the opponents are not simulated. Dots by a robot are its balls; a red cross marks a harvest spot already taken. The hive model is not yet checked against the real field.</div>
+    <div class="hint">Display only: nothing here changes a plan. Timing is the planner's rough estimate (as in Stinger). Both robots are RED-side plans; the opponents are not simulated. Dots by a robot are its balls; the balls by each flower and along the garden tape disappear when that spot is harvested, and a red cross marks the harvest spot. The hive model is not yet checked against the real field.</div>
   </section>
   <div id="splitter" title="Drag to resize the map (double-click: back to the default width)"></div>
   <section>
@@ -418,8 +418,9 @@ function drawHive(h) {
     cx.fillStyle = css('--warn'); cx.fillRect(px(x1), py(y) - 4, w * h.tip.f, 8);
   }
 }
-// A robot in a volley: a pulsing ring, and balls flying to the goal at its end of the field (they grow mid-flight, for
-// height).  The last ball lands as the volley ends, which is when the hive counts it.  A Miss flies wide and turns red.
+// One ball's radius on screen: the same for the balls on board, at the harvest spots and in flight (2026-12-09).
+const ballR = () => Math.max(2.5, S * 1.1);
+// A robot in a volley: a pulsing ring, and balls flying to the goal at its end of the field.  The last ball lands as the volley ends, which is when the hive counts it.  A Miss flies wide and turns red.
 // Everything follows anim.t, so it works paused and while scrubbing.
 const BALLS = 4, FLIGHT_S = 0.6;
 function drawShooting(r, pose) {
@@ -440,19 +441,45 @@ function drawShooting(r, pose) {
       if (f < 0 || f > 1) continue;
       const x = pose.x + (end.x - pose.x) * f, y = pose.y + (end.y - pose.y) * f;
       cx.fillStyle = !v.good && f > 0.6 ? css('--bad') : '#f7c600'; cx.strokeStyle = '#5c4a00'; cx.lineWidth = 1;
-      cx.beginPath(); cx.arc(px(x), py(y), (1.4 + 1.2 * Math.sin(Math.PI * f)) * S, 0, 7); cx.fill(); cx.stroke();
+      cx.beginPath(); cx.arc(px(x), py(y), ballR(), 0, 7); cx.fill(); cx.stroke();
     }
     cx.restore();
   }
 }
 // The balls on board: a row of CAPACITY dots under the robot's centre, filled for each ball.
 function drawLoad(n, p) {
-  const rad = Math.max(2.5, S * 1.1), step = rad * 2.4, x0 = px(p.x) - step * (HS.CAPACITY - 1) / 2, y = py(p.y) + rad * 3.2;
+  const rad = ballR(), step = rad * 2.4, x0 = px(p.x) - step * (HS.CAPACITY - 1) / 2, y = py(p.y) + rad * 3.2;
   cx.save(); cx.lineWidth = 1;
   for (let i = 0; i < HS.CAPACITY; i++) {
     cx.fillStyle = i < n ? '#f7c600' : css('--panel'); cx.strokeStyle = '#5c4a00';
     cx.beginPath(); cx.arc(x0 + i * step, y, rad, 0, 7); cx.fill(); cx.stroke();
   }
+  cx.restore();
+}
+// The balls waiting at each harvest spot, drawn where they sit on the field (2026-12-09): a 2 x 2 cluster in front of
+// each flower housing (Left flower, Top flower) and one tight row of CAPACITY on the red garden tape, from the alliance wall (Garden corner).
+// They are gone once that spot is harvested.
+function spotBallPos(name) {   // [{x, y}] in field inches
+  const A = FK.ART, r = ballR() / S, step = r * 2.2, out = [];
+  const flower = wall => A.flowers.find(f => f.wall === wall);
+  if (name === 'Garden corner') {
+    // a tight row on top of the red tape, the first ball against the alliance wall (x = 0)
+    const g = A.garden, y = (g.y1 + g.y2) / 2;
+    for (let i = 0; i < HS.CAPACITY; i++) out.push({ x: g.x1 + r * (1 + 2 * i), y });
+    return out;
+  }
+  const f = flower(name === 'Left flower' ? 'left' : name === 'Top flower' ? 'top' : '');
+  if (!f) return out;
+  const off = 2.15 + 0.3 + step;   // past the housing, toward the field
+  const c = f.wall === 'left' ? { x: f.x + off, y: f.y } : { x: f.x, y: f.y - off };
+  for (let i = 0; i < HS.CAPACITY; i++) out.push({ x: c.x + (i % 2 - 0.5) * step, y: c.y + (Math.floor(i / 2) - 0.5) * step });
+  return out;
+}
+function drawSpotBalls(taken) {
+  const rad = ballR();
+  cx.save(); cx.lineWidth = 1; cx.fillStyle = '#f7c600'; cx.strokeStyle = '#5c4a00';
+  for (const s of res.spots) if (!taken.includes(s.name))
+    for (const b of spotBallPos(s.name)) { cx.beginPath(); cx.arc(px(b.x), py(b.y), rad, 0, 7); cx.fill(); cx.stroke(); }
   cx.restore();
 }
 // A harvest spot that has been taken: crossed out.
@@ -484,6 +511,7 @@ function draw() {
   const f = HS.frameAt(res, anim.t);
   drawHive(f.hive);
   drawTipCount();
+  drawSpotBalls(f.taken);
   [0, 1].forEach(r => {
     if (!res.present[r]) return;
     const col = css(COLORS[r]);
