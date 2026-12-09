@@ -24,6 +24,9 @@
             <goBILDA5202SeriesMotor name="intake" port="0" />
             <goBILDA5202SeriesMotor name="transfer" port="3" />
 
+            <!-- Turret home: magnet sensor on the frame, magnet on the turret (active-low) -->
+            <DigitalDevice name="turretHome" port="1" />
+
             <Servo name="hood" port="0" />
             <Servo name="gate" port="3" />
             <Servo name="flower" port="4" />

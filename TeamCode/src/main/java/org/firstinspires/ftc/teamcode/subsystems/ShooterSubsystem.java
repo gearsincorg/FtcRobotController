@@ -8,11 +8,13 @@ import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 import com.seattlesolvers.solverslib.command.Command;
+import com.seattlesolvers.solverslib.command.FunctionalCommand;
 import com.seattlesolvers.solverslib.command.InstantCommand;
 import com.seattlesolvers.solverslib.command.StartEndCommand;
 import com.seattlesolvers.solverslib.command.SubsystemBase;
@@ -33,7 +35,11 @@ import java.util.function.BooleanSupplier;
  *   - The turret angle (from its zero, + is CCW) points at the virtual target, with a
  *     feedforward that counter-rotates the turret while the chassis turns.
  *
- * Homing: the turret has no home sensor, so homeTurret() zeroes the encoder where the turret is
+ * Re-zero mid-match: a magnet sensor (TURRET_HOME_NAME) sees a magnet on the turret over a band of
+ * angles; rezeroTurret() / rezeroTurretCommand() finds the band's edge and moves the zero so the edge
+ * reads its calibrated angle (TURRET_HOME_EDGE_*_DEG, from Turret Home Cal).
+ *
+ * Homing: homeTurret() zeroes the encoder where the turret is
  * now, and the turret MUST be centered by hand first (its zero, the middle of its travel, where the
  * shooter points TURRET_ZERO_RAD from robot forward: straight backwards).  Auto homes at every
  * init; other opmodes home only if nothing has since the app started (turretHomed), so teleop keeps
@@ -125,6 +131,44 @@ public class ShooterSubsystem extends SubsystemBase {
     private static final double TURRET_TICKS_PER_RAD  = TURRET_MOTOR_TICKS_PER_REV * TURRET_GEAR_RATIO / (2 * Math.PI);
     private static final double TURRET_MIN_RAD        = Math.toRadians(-260);
     private static final double TURRET_MAX_RAD        = Math.toRadians( 260);
+
+    // == Turret home sensor ====================================================
+    // A magnet sensor on the frame (config name TURRET_HOME_NAME, Expansion Hub digital 1) and a
+    // magnet on the turret, so the zero can be found again mid-match without centering by hand
+    // (rezeroTurret()).  The magnet is not at the turret's zero and the sensor sees it over a wide
+    // band, so what is used is the EDGE of that band: the turret angle where the sensor turns on,
+    // which differs with the direction of approach (the band's two ends, plus any hysteresis).
+    // Both are measured by "Turret Home Cal" (Util/TurretHomeCalOpMode) with the turret centered by
+    // hand, then pasted below.  Every edge is taken approaching at HOME_MEASURE_RAD_S, in calibration
+    // and in use alike, so the sensor's delay is the same both times and cancels.
+    public static final String  TURRET_HOME_NAME       = "turretHome";
+    // getState() while the magnet is in range (magnetic limit switches pull the line low).
+    public static final boolean TURRET_HOME_SEEN_STATE = false;
+    // Turret angle (deg from the true zero, + CCW) where the sensor turns on while the turret moves
+    // + (EDGE_UP) or - (EDGE_DOWN).  NaN = not calibrated: rezeroTurret() refuses.  Not final, so
+    // Turret Home Cal can use what it just measured without a redeploy.
+    public static double TURRET_HOME_EDGE_UP_DEG   = -19.72;
+    public static double TURRET_HOME_EDGE_DOWN_DEG = 5.7;
+    // The search can't trust the zero (after a reset it may be anywhere in the travel), so it
+    // ignores the soft limits and uses the cable as the stop: it turns clockwise (-) first with no
+    // angle limit, at most HOME_MAX_POWER, and a turret that hasn't moved HOME_STALL_RAD in
+    // HOME_STALL_S is at the end of the cable; then it searches counter-clockwise (+) the same way.
+    private static final double HOME_SEEK_RAD_S     = Math.toRadians(60);  // looking for the band
+    private static final double HOME_MEASURE_RAD_S  = Math.toRadians(20);  // the slow run onto the edge
+    private static final double HOME_BACKOFF_RAD    = Math.toRadians(8);   // past the edge before the slow run
+    private static final double HOME_EXIT_MAX_RAD   = Math.toRadians(200); // a band wider than this = sensor fault
+    private static final double HOME_MAX_POWER      = 0.35;  // turret power limit while homing (low: it may meet the cable)
+    private static final double HOME_STALL_RAD      = Math.toRadians(2);   // moved less than this ...
+    private static final double HOME_STALL_S        = 0.4;                 // ... for this long = stalled
+    private static final double HOME_TIMEOUT_S      = 40;
+    // Where the clockwise cable stop is (deg from the true zero, roughly).  A re-zero that stalls there
+    // without seeing the magnet takes this as a rough zero and moves back at HOME_FAST_RAD_S (full
+    // power: away from the stop) to HOME_FAST_MARGIN_DEG clockwise of the UP edge, then seeks + onto
+    // the magnet.  The margin covers how roughly the stop is known.
+    public static double HOME_CW_STOP_DEG           = -280;
+    private static final double HOME_FAST_RAD_S     = Math.toRadians(180);
+    private static final double HOME_FAST_MARGIN_DEG = 45;
+    public  static final int    HOME_CAL_PAIRS      = 3;   // calibration measures each edge this many times
     // Turret loop gains (the defaults; the loop uses the instance fields below, which TurretTuneOpMode
     // can change live through turretParams()).  First tuned with Turret Tune, 2026-11-24, 12.4 V
     // (Kp 1.2, Ki 1.0, Kd 0.11, Ks 0.14) on 10 and 20 deg steps.  2026-11-27, 12.6 V: on 45-90 deg
@@ -410,6 +454,33 @@ public class ShooterSubsystem extends SubsystemBase {
     // Static: the hub keeps the encoder count between opmodes, so one homing lasts until the app
     // restarts (power cycle or new deploy).  See homeTurret().
     private static boolean turretHomed = false;
+    // Subtracted from the encoder angle (radians): rezeroTurret() moves the zero by changing this
+    // instead of resetting the encoder.  Static for the same reason as turretHomed.
+    private static double  turretOffsetRad = 0;
+
+    // Home sensor and the homing state machine (see TURRET_HOME_NAME and updateHoming()).
+    public enum HomeJob { NONE, REZERO, CALIBRATE }
+    private enum HomeStep { SEEK, FAST, EXIT, BACKOFF, APPROACH }
+    private DigitalChannel homeSensor;           // null if not in the config
+    private boolean homeSeen       = false;      // this loop's reading
+    private HomeJob  homeJob       = HomeJob.NONE;
+    private HomeStep homeStep      = HomeStep.SEEK;
+    private int     homeDir        = 1;          // +1 / -1: the way the turret is moving this step
+    private double  homeStepStartRad = 0;        // angle where this step started
+    private boolean homeSeekReversed = false;
+    private double  homeFastEndRad   = 0;        // FAST: where the quick move back from the cable stop ends
+    private double  homeStartOffsetRad = 0;      // turretOffsetRad when the job started    // SEEK: already turned round once (after a stall)
+    private double  homeStallRefRad  = 0;        // stall check: angle when homeStallTimer last restarted
+    private double  homeBackoffEndRad = 0;
+    private double  homeLastRad    = 0;          // last loop's angle (to interpolate the edge)
+    private boolean homeLastSeen   = false;
+    private final ElapsedTime homeTimer       = new ElapsedTime();
+    private final ElapsedTime homeLoopTimer   = new ElapsedTime();
+    private final ElapsedTime homeStallTimer  = new ElapsedTime();
+    private final ElapsedTime homeStatusTimer = new ElapsedTime();
+    private String  homeStatus     = "";
+    private final java.util.List<Double> calUp   = new java.util.ArrayList<>();   // calibration samples (deg)
+    private final java.util.List<Double> calDown = new java.util.ArrayList<>();
 
     // Latest solution (also computed when not tracking, for telemetry and tuning)
     private double distance         = 0;
@@ -433,6 +504,8 @@ public class ShooterSubsystem extends SubsystemBase {
 
         turret.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         turret.setDirection(DcMotorSimple.Direction.REVERSE);   // before any encoder read: it sets the count's sign
+        homeSensor = opMode.hardwareMap.tryGet(DigitalChannel.class, TURRET_HOME_NAME);
+        if (homeSensor != null) homeSensor.setMode(DigitalChannel.Mode.INPUT);
         if (turretHomed) {
             // Keep the count from the last opmode (e.g. auto -> teleop); just read where it is.
             turret.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
@@ -472,6 +545,7 @@ public class ShooterSubsystem extends SubsystemBase {
         long readStart = System.nanoTime();   // the first hardware read of the loop is the hub bulk read
         actualRPM       = SHOOTER_SIMULATED ? commandRPM : ticksPerSecToRpm(flywheel.getVelocity());
         actualTurretRad = readTurretRad();
+        homeSeen        = readHomeSensor();
         if (voltsTimer.seconds() >= VOLTS_PERIOD_S) readVolts();
         org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
                 org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.SH_READ, readStart);
@@ -481,7 +555,9 @@ public class ShooterSubsystem extends SubsystemBase {
         if (mode == Mode.TRACKING) {
             targetRPM       = flywheelInhibited ? 0 : shot.rpm;
             targetHoodDeg   = shot.hoodDeg;
-            if (TURRET_ENABLED) {
+            if (isHoming()) {
+                // updateHoming() below drives the turret
+            } else if (TURRET_ENABLED) {
                 updateTurretTarget();
             } else {
                 targetTurretRad = turretWantRad = turretOverflowRad = 0;
@@ -492,6 +568,7 @@ public class ShooterSubsystem extends SubsystemBase {
             turretWantRad = targetTurretRad;
             turretOverflowRad = 0;
         }
+        if (isHoming()) updateHoming();
         if (turretFlipping && Math.abs(targetTurretRad - actualTurretRad) < TURRET_TOLERANCE_RAD) {
             turretFlipping = false;
         }
@@ -535,6 +612,10 @@ public class ShooterSubsystem extends SubsystemBase {
             opMode.telemetry.addData("Turret", "%4.1f T/A %4.1f  aim %4.1f  CHASSIS aims",
                     Math.toDegrees(targetTurretRad), Math.toDegrees(getactualTurretRad()),
                     Math.toDegrees(getAimError()));
+        }
+        // Homing: while it runs and for 5 s after (the result).
+        if (isHoming() || (!homeStatus.isEmpty() && homeStatusTimer.seconds() < 5)) {
+            opMode.telemetry.addData("Home", homeStatus);
         }
         // Distance to each alliance goal, and the Pedro field direction to the aim point.
         opMode.telemetry.addData("Goals", "aud %4.1f  far %4.1f  field hdg %4.0f",
@@ -696,6 +777,7 @@ public class ShooterSubsystem extends SubsystemBase {
         boolean onTarget = TURRET_ENABLED ? isTurretOnTarget()
                                           : !chassisAimRequired() || isAimed();
         return mode != Mode.IDLE
+                && !isHoming()
                 && targetRPM > 0
                 && isAtSpeed()
                 && onTarget;
@@ -710,6 +792,7 @@ public class ShooterSubsystem extends SubsystemBase {
         if (isReady()) return null;
         StringBuilder sb = new StringBuilder();
         if (mode == Mode.IDLE) sb.append("shooter IDLE  ");
+        if (isHoming()) sb.append("turret HOMING  ");
         if (targetRPM <= 0) sb.append("no target rpm  ");
         if (!isAtSpeed()) {
             double err = getActualRPM() - targetRPM;
@@ -857,7 +940,9 @@ public class ShooterSubsystem extends SubsystemBase {
     public void homeTurret() {
         turret.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         turret.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        homeJob           = HomeJob.NONE;
         turretHomed       = true;
+        turretOffsetRad   = 0;
         actualTurretRad   = 0;
         targetTurretRad   = 0;
         turretWantRad     = 0;
@@ -871,9 +956,272 @@ public class ShooterSubsystem extends SubsystemBase {
         lastAimNs = 0;
     }
 
+    // == Turret homing from the magnet sensor ====================================
+    //
+    // A job is a series of steps, each moving the turret one way at a steady speed:
+    //   SEEK      look for the band at HOME_SEEK_RAD_S, clockwise (-) first until the magnet or a
+    //             stall (the end of the cable), then counter-clockwise; soft limits are ignored
+    //   EXIT      move until the sensor turns off (out of the band)
+    //   BACKOFF   HOME_BACKOFF_RAD further the same way
+    //   APPROACH  back the other way at HOME_MEASURE_RAD_S until it turns on: that is the edge
+    // Found while seeking: EXIT back the way it came, BACKOFF, APPROACH the way it was seeking.
+    // Starting in the band: EXIT going - (going + instead if it stalls first), BACKOFF, APPROACH back.
+    // REZERO stops at the first edge and moves the zero so that edge reads its calibrated angle.
+    // CALIBRATE carries on through the band (EXIT the same way), BACKOFF, APPROACH the other way,
+    // until it has HOME_CAL_PAIRS of each edge.
+
+    private boolean readHomeSensor() {
+        return homeSensor != null && homeSensor.getState() == TURRET_HOME_SEEN_STATE;
+    }
+
+    public boolean hasHomeSensor()      { return homeSensor != null; }
+    /** The home sensor as read in this loop's periodic() (true = magnet in range). */
+    public boolean isHomeSeen()         { return homeSeen; }
+    /** Reads the home sensor now (outside the scheduler, e.g. init_loop: clear the bulk cache first). */
+    public boolean readHomeSensorNow()  { return readHomeSensor(); }
+    public boolean isHoming()           { return homeJob != HomeJob.NONE; }
+    public HomeJob getHomeJob()         { return homeJob; }
+    /** What homing is doing, or how the last job ended. */
+    public String  getHomeStatus()      { return homeStatus; }
+    /** Degrees the zero has been moved by rezeroTurret() since the last homeTurret(). */
+    public static double getTurretOffsetDeg() { return Math.toDegrees(turretOffsetRad); }
+    public static boolean isHomeCalibrated() {
+        return !Double.isNaN(TURRET_HOME_EDGE_UP_DEG) && !Double.isNaN(TURRET_HOME_EDGE_DOWN_DEG);
+    }
+    /** Calibration samples so far (deg): edge found moving + and moving -. */
+    public java.util.List<Double> getCalUpDeg()   { return calUp; }
+    public java.util.List<Double> getCalDownDeg() { return calDown; }
+
+    /**
+     * Find the turret's zero again from the home sensor (mid-match, no hand centering): the turret
+     * moves by itself to the nearer edge of the sensor's band and the zero is shifted so that edge
+     * reads its calibrated angle.  Shooting waits (isReady() is false) until it is done.  Returns
+     * false, with the reason in getHomeStatus(), if it can't start.
+     */
+    public boolean rezeroTurret() {
+        if (homeSensor == null)   return homeRefused("no '" + TURRET_HOME_NAME + "' sensor in the config");
+        if (!isHomeCalibrated())  return homeRefused("not calibrated: run Turret Home Cal");
+        if (TURRET_SIMULATED)     return homeRefused("turret simulated");
+        startHoming(HomeJob.REZERO);
+        return true;
+    }
+
+    /**
+     * Measure the home sensor's edges (Turret Home Cal).  The turret must have just been centered
+     * by hand and homed (homeTurret()).  The results go into TURRET_HOME_EDGE_UP/DOWN_DEG for this
+     * run, to be pasted into the constants.
+     */
+    public boolean calibrateTurretHome() {
+        if (homeSensor == null)   return homeRefused("no '" + TURRET_HOME_NAME + "' sensor in the config");
+        if (TURRET_SIMULATED)     return homeRefused("turret simulated");
+        calUp.clear();
+        calDown.clear();
+        startHoming(HomeJob.CALIBRATE);
+        return true;
+    }
+
+    /** Stop a homing job where the turret is (the zero is left as it was). */
+    public void cancelHoming() {
+        if (isHoming()) endHoming("cancelled");
+    }
+
+    private boolean homeRefused(String why) {
+        setHomeStatus("can't home: " + why);
+        return false;
+    }
+
+    private void setHomeStatus(String status) {
+        homeStatus = status;
+        homeStatusTimer.reset();
+    }
+
+    private void startHoming(HomeJob job) {
+        homeJob = job;
+        homeStartOffsetRad = turretOffsetRad;
+        homeTimer.reset();
+        turretOverflowRad = 0;
+        turretFlipping    = false;
+        homeLastRad  = actualTurretRad;
+        homeLastSeen = homeSeen;
+        homeSeekReversed = false;
+        if (homeSeen) {
+            beginHomeStep(HomeStep.EXIT, -1);
+        } else {
+            beginHomeStep(HomeStep.SEEK, -1);     // clockwise first, until the magnet or the cable
+        }
+    }
+
+    private void beginHomeStep(HomeStep step, int dir) {
+        homeStep         = step;
+        homeDir          = dir;
+        homeStepStartRad = actualTurretRad;
+        homeBackoffEndRad = actualTurretRad + dir * HOME_BACKOFF_RAD;
+        targetTurretRad  = actualTurretRad;   // the moving target starts from where the turret is
+        turretIntegral   = 0;
+        homeStallRefRad  = actualTurretRad;
+        homeStallTimer.reset();
+    }
+
+    /** One loop of the homing job (periodic(), after the sensor and the turret angle are read). */
+    private void updateHoming() {
+        double angle = actualTurretRad;
+        boolean seen = homeSeen;
+        double dt = Math.min(homeLoopTimer.seconds(), 0.1);
+        homeLoopTimer.reset();
+
+        if (homeTimer.seconds() > HOME_TIMEOUT_S) { failHoming("timed out"); return; }
+        // Stalled: no real progress for HOME_STALL_S (the end of the cable, or jammed).
+        if (Math.abs(angle - homeStallRefRad) >= HOME_STALL_RAD) {
+            homeStallRefRad = angle;
+            homeStallTimer.reset();
+        }
+        boolean stalled = homeStallTimer.seconds() > HOME_STALL_S;
+
+        double speed = HOME_SEEK_RAD_S;
+        switch (homeStep) {
+            case SEEK:
+                if (seen) {
+                    beginHomeStep(HomeStep.EXIT, -homeDir);   // found it: back out the way it came
+                } else if (stalled) {
+                    if (homeSeekReversed) { failHoming("sensor not found (stalled both ways)"); return; }
+                    homeSeekReversed = true;
+                    if (homeJob == HomeJob.REZERO && homeDir < 0) {
+                        // At the clockwise cable stop: that is roughly HOME_CW_STOP_DEG, so take it as a
+                        // rough zero and go quickly back to just clockwise of the magnet.
+                        shiftTurretZero(angle - Math.toRadians(HOME_CW_STOP_DEG));
+                        angle = actualTurretRad;
+                        homeFastEndRad = Math.toRadians(TURRET_HOME_EDGE_UP_DEG - HOME_FAST_MARGIN_DEG);
+                        beginHomeStep(HomeStep.FAST, 1);
+                    } else {
+                        // The end of the cable without seeing the magnet: search the other way.
+                        beginHomeStep(HomeStep.SEEK, -homeDir);
+                    }
+                }
+                break;
+            case FAST:
+                speed = HOME_FAST_RAD_S;
+                if (seen) {
+                    beginHomeStep(HomeStep.EXIT, -homeDir);   // the stop was further off than thought
+                    speed = HOME_SEEK_RAD_S;
+                } else if (stalled) {
+                    failHoming("stalled moving back from the cable stop"); return;
+                } else if ((angle - homeFastEndRad) * homeDir >= 0) {
+                    beginHomeStep(HomeStep.SEEK, homeDir);    // the rest of the way slowly
+                    speed = HOME_SEEK_RAD_S;
+                }
+                break;
+            case EXIT:
+                if (!seen) {
+                    beginHomeStep(HomeStep.BACKOFF, homeDir);
+                } else if (stalled && !homeSeekReversed && homeDir < 0) {
+                    // Hit the cable going clockwise without leaving the band: leave it the other way.
+                    homeSeekReversed = true;
+                    beginHomeStep(HomeStep.EXIT, 1);
+                } else if (stalled) {
+                    failHoming("stalled in the sensor band"); return;
+                } else if (Math.abs(angle - homeStepStartRad) > HOME_EXIT_MAX_RAD) {
+                    failHoming("sensor never turns off"); return;
+                }
+                break;
+            case BACKOFF:
+                if (stalled) {
+                    failHoming("stalled backing off"); return;
+                } else if ((angle - homeBackoffEndRad) * homeDir >= 0) {
+                    beginHomeStep(HomeStep.APPROACH, -homeDir);
+                    speed = HOME_MEASURE_RAD_S;
+                }
+                break;
+            case APPROACH:
+                speed = HOME_MEASURE_RAD_S;
+                if (seen) {
+                    // The edge was crossed between last loop's reading and this one: take the middle.
+                    homeEdgeFound((homeLastRad + angle) / 2, homeDir);
+                    if (!isHoming()) return;
+                } else if (stalled) {
+                    failHoming("stalled coming back to the edge"); return;
+                } else if (Math.abs(angle - homeStepStartRad) > HOME_BACKOFF_RAD + Math.toRadians(20)) {
+                    failHoming("edge not found coming back"); return;
+                }
+                break;
+        }
+
+        // Move the target at the step's speed (Kv feedforward on the rate), never far ahead of the turret.
+        double lead = Math.toRadians(10);
+        targetTurretRad = Range.clip(targetTurretRad + homeDir * speed * dt, angle - lead, angle + lead);
+        turretHoldRate  = homeDir * speed;
+        homeLastRad  = angle;
+        homeLastSeen = seen;
+        setHomeStatus(String.format(Locale.US, "%s %s %s  at %.1f deg  sensor %s",
+                homeJob, homeStep, homeDir > 0 ? "+" : "-", Math.toDegrees(angle), seen ? "ON" : "off"));
+    }
+
+    private void homeEdgeFound(double edgeRad, int dir) {
+        if (homeJob == HomeJob.REZERO) {
+            double calRad = Math.toRadians(dir > 0 ? TURRET_HOME_EDGE_UP_DEG : TURRET_HOME_EDGE_DOWN_DEG);
+            double delta  = edgeRad - calRad;    // how far the old zero was off; every angle drops by it
+            shiftTurretZero(delta);
+            delta = turretOffsetRad - homeStartOffsetRad;   // the whole change, including any rough zero
+            endHoming(String.format(Locale.US, "re-zeroed: moved %+.1f deg (edge going %s)",
+                    Math.toDegrees(delta), dir > 0 ? "+" : "-"));
+            com.qualcomm.robotcore.util.RobotLog.ii("Turret", "home: %s", homeStatus);
+            return;
+        }
+        // CALIBRATE
+        (dir > 0 ? calUp : calDown).add(Math.toDegrees(edgeRad));
+        if (calUp.size() >= HOME_CAL_PAIRS && calDown.size() >= HOME_CAL_PAIRS) {
+            TURRET_HOME_EDGE_UP_DEG   = mean(calUp);
+            TURRET_HOME_EDGE_DOWN_DEG = mean(calDown);
+            endHoming(String.format(Locale.US, "calibrated: UP %.2f (spread %.2f)  DOWN %.2f (spread %.2f)",
+                    TURRET_HOME_EDGE_UP_DEG, spread(calUp), TURRET_HOME_EDGE_DOWN_DEG, spread(calDown)));
+            com.qualcomm.robotcore.util.RobotLog.ii("Turret", "home: %s  up %s  down %s", homeStatus, calUp, calDown);
+            return;
+        }
+        beginHomeStep(HomeStep.EXIT, dir);   // carry on through the band, then measure the other edge
+    }
+
+    /** Move the zero by delta (radians): every turret angle drops by it. */
+    private void shiftTurretZero(double delta) {
+        turretOffsetRad += delta;
+        actualTurretRad -= delta;
+        lastTurretRad   -= delta;            // so the D term sees no jump
+        targetTurretRad -= delta;
+        homeLastRad     -= delta;
+        homeStallRefRad -= delta;
+        homeStepStartRad -= delta;
+        homeBackoffEndRad -= delta;
+    }
+
+    private void failHoming(String why) {
+        boolean rough = turretOffsetRad != homeStartOffsetRad;
+        endHoming("FAILED: " + why + (rough ? " (kept the rough zero from the cable stop)" : " (zero unchanged)"));
+        com.qualcomm.robotcore.util.RobotLog.ww("Turret", "home: %s", homeStatus);
+    }
+
+    private void endHoming(String status) {
+        homeJob         = HomeJob.NONE;
+        turretHoldRate  = 0;
+        targetTurretRad = actualTurretRad;   // hold where it is; tracking (if on) takes over next loop
+        turretWantRad   = targetTurretRad;
+        turretIntegral  = 0;
+        setHomeStatus(status);
+    }
+
+    private static double mean(java.util.List<Double> v) {
+        double sum = 0;
+        for (double x : v) sum += x;
+        return sum / v.size();
+    }
+
+    private static double spread(java.util.List<Double> v) {
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (double x : v) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+        return hi - lo;
+    }
+
     /** Turret angle from the encoder (radians from its zero, + CCW); the target while TURRET_SIMULATED. */
     private double readTurretRad() {
-        return TURRET_SIMULATED ? targetTurretRad : turret.getCurrentPosition() / TURRET_TICKS_PER_RAD;
+        return TURRET_SIMULATED ? targetTurretRad
+                                : turret.getCurrentPosition() / TURRET_TICKS_PER_RAD - turretOffsetRad;
     }
 
     /**
@@ -1073,7 +1421,8 @@ public class ShooterSubsystem extends SubsystemBase {
             }
             // Kv on how fast the target moves: tracking the goal, a tuning trajectory, or (Kv test)
             // the chassis turning.
-            double rate = mode == Mode.TRACKING && TURRET_ENABLED
+            double rate = isHoming() ? turretHoldRate
+                    : mode == Mode.TRACKING && TURRET_ENABLED
                     ? tp.kvTrans * turretTransRate + tp.kvLead * turretLeadRate - drive.velocity().omega
                     : turretHoldRate - (turretKvAlways ? drive.velocity().omega : 0);
             turretFfTerm = tp.kv * rate;
@@ -1085,8 +1434,12 @@ public class ShooterSubsystem extends SubsystemBase {
             power = turretPTerm + turretITerm + turretDTerm + turretFfTerm + turretKsTerm;
         }
         lastTurretRad = angle;
-        // Never drive past the soft limits.
-        if ((angle >= TURRET_MAX_RAD && power > 0) || (angle <= TURRET_MIN_RAD && power < 0)) {
+        // Never drive past the soft limits, except while homing (the zero can't be trusted then; homing
+        // runs at low power with the cable as its stop).
+        if (isHoming()) {
+            // Low power while it may meet the cable; FAST moves away from the stop, so not then.
+            if (homeStep != HomeStep.FAST) power = Range.clip(power, -HOME_MAX_POWER, HOME_MAX_POWER);
+        } else if ((angle >= TURRET_MAX_RAD && power > 0) || (angle <= TURRET_MIN_RAD && power < 0)) {
             power = 0;
         }
         turretPower = Range.clip(power, -tp.maxPower, tp.maxPower);   // the loop's power, at tp.nominalVolts
@@ -1150,6 +1503,15 @@ public class ShooterSubsystem extends SubsystemBase {
 
     public Command manualCommand(double rpm, double hoodDeg, double turretRad) {
         return new InstantCommand(() -> setManual(rpm, hoodDeg, turretRad), this);
+    }
+
+    /**
+     * Re-zero the turret from the home sensor (rezeroTurret()); ends when it is done or failed
+     * (see getHomeStatus()).  Interrupted: stops where it is, zero unchanged.
+     */
+    public Command rezeroTurretCommand() {
+        return new FunctionalCommand(this::rezeroTurret, () -> { },
+                interrupted -> { if (interrupted) cancelHoming(); }, () -> !isHoming());
     }
 
     /** Finishes when ready to shoot, or after timeoutMs. Use before the transfer's feed command. */

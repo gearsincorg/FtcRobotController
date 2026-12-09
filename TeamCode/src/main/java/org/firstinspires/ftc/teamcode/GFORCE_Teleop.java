@@ -110,7 +110,7 @@ public class GFORCE_Teleop extends CommandOpMode {
     // Pedro field direction that "stick forward" means to the driver (away from the driver station).
     private static final double DRIVER_FORWARD = Math.toRadians(0);
 
-    // Touchpad home pose (Pedro coordinates, heading 180 deg). Its own spot, not tied to any auto start.
+    // Touchpad + D-pad up home pose (Pedro coordinates, heading 180 deg). Its own spot, not tied to any auto start.
     public static final Pose HOME_POSE = new Pose(9, 57.75, Math.toRadians(180));
 
     // class Methods
@@ -140,7 +140,7 @@ public class GFORCE_Teleop extends CommandOpMode {
         // Odometry: the OctoQuad was just reset to (0, 0, 0), so put back the pose auto ended at
         // (saved every loop, see BiobuzzRobot.savedPose); field-centric driving needs the real
         // heading.  If nothing has saved one since the app started, e.g. testing teleop on its own,
-        // start from the auto start pose, as if the driver had pressed Touchpad.
+        // start from the auto start pose, as if the driver had pressed Touchpad + D-pad up.
         poseAutoReset = !robot.restoreSavedPose();
         if (poseAutoReset) resetHeading();
         else headingSetpoint = robot.drive.pose().heading();
@@ -192,7 +192,7 @@ public class GFORCE_Teleop extends CommandOpMode {
 
         telemetry.addData("Flower", "%s  (L1 toggles)", robot.intake.getFlower());
         telemetry.addData("Turret", turretZeroed ? "ZEROED here  (D-pad left again to redo)"
-                                                 : "center by hand, D-pad left zeroes");
+                                                 : "center by hand, D-pad left zeroes (after START: Touchpad + D-pad down re-zeroes from the sensor)");
         telemetry.addData("Start pose", poseAutoReset
                 ? "none saved (no auto run): reset to the auto start"
                 : String.format(java.util.Locale.US, "from last run: x %.1f  y %.1f  hdg %.0f",
@@ -382,8 +382,15 @@ public class GFORCE_Teleop extends CommandOpMode {
         GamepadEx driverOp = new GamepadEx(gamepad1);
 
         // Home the pose (location and heading)
-        driverOp.getGamepadButton(GamepadKeys.Button.TOUCHPAD)
-            .whenPressed(new InstantCommand(() -> resetHeading()));
+        // Home Enable: hold Touchpad, then D-pad up homes the pose (HOME_POSE) and D-pad down re-zeroes
+        // the turret from its home sensor (it swings by itself to the sensor's edge, ~1-2 s; shooting
+        // waits until it is done).  While Touchpad is held D-pad up / down don't do their own jobs
+        // (Nectar Out / In, below).  During init D-pad left zeroes the turret by hand instead (see
+        // initialize_loop()).
+        new Trigger(() -> homeEnable() && gamepad1.dpad_up)
+            .whenActive(new InstantCommand(() -> resetHeading()));
+        new Trigger(() -> homeEnable() && gamepad1.dpad_down)
+            .whenActive(robot.shooter.rezeroTurretCommand());
 
         // Select the alliance (vision cluster and shooter target): Share = blue, Options = red.
         // (With CLUSTER_AIM_ENABLED, holding R2 also points at the AprilTag cluster; see below.)
@@ -423,12 +430,13 @@ public class GFORCE_Teleop extends CommandOpMode {
             }))
             .whileActiveOnce(robot.intake.shootWhileHeldCommand());
 
-        // D-pad down: Nectar In, D-pad up: Nectar Out, while held.  Placeholders: not implemented yet,
-        // so they do nothing (see nectarInCommand() / nectarOutCommand()).
-        driverOp.getGamepadButton(GamepadKeys.Button.DPAD_DOWN)
-            .whileHeld(nectarInCommand());
-        driverOp.getGamepadButton(GamepadKeys.Button.DPAD_UP)
-            .whileHeld(nectarOutCommand());
+        // D-pad down: Nectar In, D-pad up: Nectar Out, while held (not while Touchpad is held: then
+        // they are the home buttons, above).  Placeholders: not implemented yet, so they do nothing
+        // (see nectarInCommand() / nectarOutCommand()).
+        new Trigger(() -> gamepad1.dpad_down && !homeEnable())
+            .whileActiveContinuous(nectarInCommand());
+        new Trigger(() -> gamepad1.dpad_up && !homeEnable())
+            .whileActiveContinuous(nectarOutCommand());
 
         // L1: Flower Intake: each press toggles the flower servo between UP and DOWN.
         driverOp.getGamepadButton(GamepadKeys.Button.LEFT_BUMPER)
@@ -491,6 +499,11 @@ public class GFORCE_Teleop extends CommandOpMode {
     }
 
     /** Nectar In while held.  TODO: not implemented yet (no mechanism or mode); does nothing. */
+    /** Home Enable: Touchpad held turns D-pad up / down into the pose / turret home buttons. */
+    private boolean homeEnable() {
+        return gamepad1.touchpad;
+    }
+
     private Command nectarInCommand() {
         return new StartEndCommand(() -> {}, () -> {});
     }
@@ -509,7 +522,7 @@ public class GFORCE_Teleop extends CommandOpMode {
     }
 
     /**
-     * Touchpad: set the pose to HOME_POSE (9, 57.75, 180 deg), a fixed home spot separate
+     * Touchpad + D-pad up: set the pose to HOME_POSE (9, 57.75, 180 deg), a fixed home spot separate
      * from every auto routine, so place the robot there before pressing it.
      */
     public void resetHeading () {
