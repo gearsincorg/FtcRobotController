@@ -43,7 +43,7 @@ import java.util.function.BooleanSupplier;
  *              gate closed; while not full, intake and transfer as INTAKING (keeps collecting),
  *              else (or in a transfer-only volley) both stopped.  While shoot is held (SHOOTING or SPINUP), pass and eject are ignored.
  *   PASS       pass held: intake out, transfer reversed, every ball goes out the intake.
- *   EJECTING   eject held: intake out, transfer holds the column.  Also AUTO EJECT (see below).
+ *   EJECTING   eject held: intake out, transfer holds the column.  (AUTO EJECT does NOT use this mode.)
  *   FULL       four balls: intake holds gently (INTAKE_HOLD_POWER), transfer at TRANSFER_PACKED_POWER.
  *   INTAKING   otherwise: intake in.  With no balls the transfer runs slowly (TRANSFER_EMPTY_POWER);
  *              with balls it runs at TRANSFER_POWER until they are
@@ -51,11 +51,19 @@ import java.util.function.BooleanSupplier;
  *              it doesn't stall against the closed gate.  A new ball at slot1 makes a gap and
  *              starts it again.
  *
- * AUTO EJECT (2026-12-09, NOT yet run on the robot): a nectar jammed in the intake stalls it.  While
- * the mode is INTAKING (any ball count from 0 to 3; at 4 the mode is FULL and it never arms), if the
- * intake is commanded in (> AUTO_EJECT_MIN_POWER) but turns slower than AUTO_EJECT_MAX_TPS while drawing
- * more than AUTO_EJECT_MIN_AMPS for AUTO_EJECT_HOLD_MS, the intake ejects by itself for AUTO_EJECT_RUN_MS,
- * exactly like the manual eject (EJECTING: intake out, transfer holds).  Shoot or pass cancel it.  It
+ * AUTO EJECT (2026-12-09; first robot run 17:47 that day, as an EJECTING mode: 15 ejects in one
+ * teleop, one jam needed three in a row, the rest one each): a nectar jammed in the intake stalls it.  While the mode is INTAKING,
+ * SPINUP or SHOOTING (any ball count from 0 to 3; at 4 the mode is FULL and it never arms; not in
+ * CLEARING, PASS, EJECTING or a transfer-only volley), if the intake is commanded in
+ * (> AUTO_EJECT_MIN_POWER) but turns slower than AUTO_EJECT_MAX_TPS while drawing more than
+ * AUTO_EJECT_MIN_AMPS for AUTO_EJECT_HOLD_MS, the intake runs out at INTAKE_REJECT_POWER for
+ * AUTO_EJECT_RUN_MS.  It overrides ONLY the intake power (in set()): the mode, gate and transfer stay
+ * as the mode sets them, so a volley carries on with the gate open (Mr Phil, 2026-12-09: don't close
+ * the gate when rejecting; the first version switched to EJECTING, which closed the gate, so it was
+ * kept out of SPINUP and SHOOTING).  Shoot no longer cancels it; pass and the manual eject do.
+ * False-trigger check for SPINUP / SHOOTING (2026-12-09, 13 logs with intake current, 87 SHOOTING and
+ * 71 SPINUP stretches, about 51 s and 18 s, mostly Shooter Calibration one-ball shots, 14 teleop
+ * volleys): no stall of 350 ms or more in either; the longest in SHOOTING was 0.11 s, none in SPINUP.  It
  * ignores the first AUTO_EJECT_START_IGNORE_MS after the intake starts pulling in (spin-up, including
  * after any eject or pass), and won't fire again for AUTO_EJECT_COOLDOWN_MS after one ends.
  * Why 350 ms: in the 2026-12-09 teleop logs the longest stall that was NOT a jam was 0.19 s, picking up
@@ -100,9 +108,10 @@ public class IntakeSubsystem extends SubsystemBase {
     public static final boolean READ_INTAKE_CURRENT = true;
 
     // ---- AUTO_EJECT -------------------------------------------- Match: true
-    //  true  : a stalled intake (a jammed nectar) is ejected automatically,
-    //          the same way as the manual eject (see AUTO EJECT in the class
-    //          comment and the AUTO_EJECT_* constants).
+    //  true  : a stalled intake (a jammed nectar) is reversed automatically
+    //          for a moment, also while spinning up or shooting; only the
+    //          intake power changes, never the gate or transfer (see AUTO EJECT
+    //          in the class comment and the AUTO_EJECT_* constants).
     //  false : only the driver's manual eject.
     public static final boolean AUTO_EJECT = true;
 
@@ -172,7 +181,8 @@ public class IntakeSubsystem extends SubsystemBase {
 
     public  static final double COUNT_DEBOUNCE_MS  =  100;   // sensor pattern must hold this long
 
-    // Auto eject (2026-12-09, see AUTO EJECT in the class comment; not yet run on the robot)
+    // Auto eject (2026-12-09, see AUTO EJECT in the class comment; since the 2026-12-09 evening change an
+    // intake-only override, also in SPINUP and SHOOTING; that version not yet run on the robot)
     private static final double AUTO_EJECT_HOLD_MS         = 350;  // the stall must last this long (4th-ball pickup stalls ~190 ms, jams 440 ms+)
     private static final double AUTO_EJECT_START_IGNORE_MS = 300;  // ignore this long after the intake starts pulling in
     // How long the eject runs.  First guess was 500; 250 at Mr Phil's request 2026-12-09 (the manual L2
@@ -316,7 +326,7 @@ public class IntakeSubsystem extends SubsystemBase {
         }
         // Balls : 3  [ - X X X ]  INTAKING  PACKED  flwr UP   (UP / DN / BMP)
         opMode.telemetry.addData("Balls", "%d  [ %s]  %s%s  flwr %s", ballCount, pattern,
-                autoEjecting ? "AUTO EJECT" : mode.toString(),
+                autoEjecting ? mode + " +AUTO EJECT" : mode.toString(),
                 isPacked() ? "  PACKED" : "", flowerPosition.shortName);
         if (showPowers) {
             opMode.telemetry.addData("Intake : Transfer : Gate", "%4.2f : %4.2f : %4.2f",
@@ -496,8 +506,9 @@ public class IntakeSubsystem extends SubsystemBase {
      */
     private void updateAutoEject() {
         if (autoEjecting) {
-            // Shoot or pass take over (and the driver's own eject).  Otherwise it runs AUTO_EJECT_RUN_MS.
-            if (shootHeld || passHeld || ejectHeld || autoEjectTimer.milliseconds() >= AUTO_EJECT_RUN_MS) {
+            // Pass and the driver's own eject take over.  Otherwise it runs AUTO_EJECT_RUN_MS, whatever
+            // shoot does (it only reverses the intake, so a volley carries on around it).
+            if (passHeld || ejectHeld || autoEjectTimer.milliseconds() >= AUTO_EJECT_RUN_MS) {
                 autoEjecting = false;
                 autoEjectTimer.reset();   // now the cooldown
                 stallTimer.reset();
@@ -505,8 +516,9 @@ public class IntakeSubsystem extends SubsystemBase {
             return;
         }
         boolean stalled = AUTO_EJECT && intake != null
-                && mode == Mode.INTAKING                         // last loop's mode: not shooting, clearing, full ...
-                && !shootHeld && !passHeld && !ejectHeld && !isFull()
+                // last loop's mode: collecting, spinning up or shooting (not CLEARING, PASS, EJECTING, FULL)
+                && (mode == Mode.INTAKING || mode == Mode.SPINUP || mode == Mode.SHOOTING)
+                && !passHeld && !ejectHeld && !isFull() && !shootIntakeOff
                 && autoEjectTimer.milliseconds() >= AUTO_EJECT_COOLDOWN_MS
                 && intakeInTimer.milliseconds() > AUTO_EJECT_START_IGNORE_MS
                 && intakePower > AUTO_EJECT_MIN_POWER
@@ -532,8 +544,8 @@ public class IntakeSubsystem extends SubsystemBase {
             newMode = shooterReady.getAsBoolean() ? Mode.SHOOTING : Mode.SPINUP;
         } else if (passHeld) {
             newMode = Mode.PASS;
-        } else if (ejectHeld || autoEjecting) {
-            newMode = Mode.EJECTING;   // auto eject runs the intake exactly as the manual eject
+        } else if (ejectHeld) {
+            newMode = Mode.EJECTING;
         } else if (isFull()) {
             newMode = Mode.FULL;
         } else {
@@ -644,6 +656,8 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     private void set(double intakePower, double transferPower, double gatePosition) {
+        // Auto eject: only the intake is reversed; the gate and transfer stay as the mode set them.
+        if (autoEjecting) intakePower = INTAKE_REJECT_POWER;
         // Auto eject: the intake is starting to pull in (from stopped or out, e.g. after an eject), so
         // the stall check waits AUTO_EJECT_START_IGNORE_MS while it spins up.
         if (intakePower > AUTO_EJECT_MIN_POWER && this.intakePower <= AUTO_EJECT_MIN_POWER) intakeInTimer.reset();
