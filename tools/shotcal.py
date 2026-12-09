@@ -10,7 +10,7 @@ to /sdcard/FIRST/shooter_cal.csv on the Control Hub.  This tool:
      kept), wherever it was taken from;
   3. groups the shots by measured distance to the goal into BIN_IN-inch bins and makes one table row
      per bin: the mean distance, RPM and hood angle of its shots (flight time
-     comes from a straight-line fit of MEASURED_TOF; the CSV's flight times are ignored);
+     comes from a fit of MEASURED_TOF, see TOF_DEGREE; the CSV's flight times are ignored);
   4. prints the table and the spread within each bin, and rewrites the lines between
      "// BEGIN GENERATED SHOT_TABLE" and "// END GENERATED SHOT_TABLE" in ShooterSubsystem.java.
 
@@ -49,8 +49,14 @@ BIN_IN = 3.0        # shots whose distances round to the same multiple of this m
 # Flight times timed by hand (stopwatch / video) at a distance, not tied to a saved shot:
 # (distance in, seconds).  These are the ONLY flight-time data: the tof_s column of the CSV is
 # ignored (timing with the gamepad was too hard), and every table row's flight time is a
-# straight-line fit through these (one point: scaled from it).  2026-11-29: 45 in 0.69 s, 78 in 0.72 s.
-MEASURED_TOF = [(45.0, 0.69), (78.0, 0.72)]
+# fit through these (TOF_DEGREE; one point: scaled from it).  Rows outside the timed distances are marked
+# "tof extrapolated".  2026-12-09 (replaces 2026-11-29's 45 in 0.69 s, 78 in 0.72 s): ground range to
+# the goal, timed by hand.
+MEASURED_TOF = [(24.0, 0.65), (45.0, 0.58), (83.0, 0.73)]
+# Degree of the flight-time fit (2 = quadratic: the flight is longest close in, where the shot is a
+# lob, and far out), lowered to (number of timed distances - 1) when there are fewer points.  Kept
+# separate from --degree so a straight-line RPM / hood fit doesn't flatten the flight times.
+TOF_DEGREE = 2
 
 COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "dist", "rpm", "hood_deg",
            "tof_s", "tof_n", "kind", "rpm_meas", "volts"]
@@ -184,18 +190,15 @@ def build_table(points, current):
             "points": sorted(ps, key=lambda p: p["dist"]),
         })
 
-    # Fill in untimed distances: straight-line fit of tof vs distance over the timed rows.
+    # Fill in untimed distances: fit of tof vs distance over the timed points (TOF_DEGREE).
     timed = list(MEASURED_TOF)
+    c_tof = tof_coeffs()
     for r in rows:
         if r["tof"] is not None:
             r["tof_note"] = "measured"
         elif len(timed) >= 2:
-            n = len(timed)
-            mx, my = mean([d for d, _ in timed]), mean([t for _, t in timed])
-            sxx = sum((d - mx) ** 2 for d, _ in timed)
-            slope = sum((d - mx) * (t - my) for d, t in timed) / sxx if sxx else 0
-            r["tof"] = max(0.0, my + slope * (r["dist"] - mx))
-            r["tof_note"] = f"fit of {n} timed"
+            r["tof"] = max(0.0, poly(c_tof, r["dist"]))
+            r["tof_note"] = f"fit of {len(timed)} timed"
         elif len(timed) == 1:
             r["tof"] = timed[0][1] * r["dist"] / timed[0][0]
             r["tof_note"] = "scaled from 1 timed"
@@ -250,6 +253,18 @@ def poly(c, x):
     return sum(ci * x ** i for i, ci in enumerate(c))
 
 
+def tof_coeffs():
+    """Fit of MEASURED_TOF (degree TOF_DEGREE, or less with few points); None with fewer than 2 points."""
+    ds = {round(d, 1) for d, _ in MEASURED_TOF}
+    if len(ds) < 2:
+        return None
+    return polyfit([d for d, _ in MEASURED_TOF], [t for _, t in MEASURED_TOF], min(TOF_DEGREE, len(ds) - 1))
+
+
+def tof_extrapolated(d):
+    return bool(MEASURED_TOF) and not min(t for t, _ in MEASURED_TOF) <= d <= max(t for t, _ in MEASURED_TOF)
+
+
 def java_const(text, name):
     # A number, or simple arithmetic on numbers (e.g. FLYWHEEL_GEAR_RATIO = 4.0 / 3.0).
     m = re.search(r"\b" + name + r"\s*=\s*([-0-9.+*/() ]+?)\s*;", text)
@@ -270,8 +285,7 @@ def fit_table(points, text, degree):
     c_rpm = polyfit(xs, [p["rpm"] for p in points], degree)
     c_hood = polyfit(xs, [p["hood"] for p in points], degree)
     timed = list(MEASURED_TOF)   # CSV flight times are ignored
-    tdeg = min(degree, len({round(d, 1) for d, _ in timed}) - 1)
-    c_tof = polyfit([d for d, _ in timed], [t for _, t in timed], tdeg) if tdeg >= 0 else None
+    c_tof = tof_coeffs()
 
     print(f"\nFit (degree {degree}) of {len(points)} shots, {len(timed)} hand-timed flight times:")
     for p in sorted(points, key=lambda p: p["dist"]):
@@ -292,6 +306,8 @@ def fit_table(points, text, degree):
             notes.append(f"rpm {rpm:.0f} clamped")
             rpm = min(max(rpm, 0.0), rpm_hi)
         tof = max(0.0, poly(c_tof, d)) if c_tof else interpolate(read_current_table(text), d)
+        if c_tof and tof_extrapolated(d):
+            notes.append("tof extrapolated")
         rows.append({"dist": d, "rpm": rpm, "hood": hood, "tof": tof, "note": ", ".join(notes)})
         d += FIT_STEP
     print(f"\nMeasured {lo:.1f}-{hi:.1f} in; rows outside that are extrapolated:")
