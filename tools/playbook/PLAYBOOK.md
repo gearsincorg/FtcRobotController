@@ -111,16 +111,16 @@ The start pose:
 
 The flower is UP from init.
 
-### `shootAt(at, flowerUp, waitMs)`: drive to a shooting spot and shoot
-- `goto [at]`, then `shoot`. The goto's via points, heading and timeout come from the route (from where the robot is)
+### `shootAt(at, flowerUp)`: drive to a shooting spot and shoot
+- `goto [at]`, then `shoot`. It never waits for up (that is **wait for up, shoot at**). The goto's via points, heading and timeout come from the route (from where the robot is)
   and the recipe's Tuned values. The preload shot is just the first `shootAt` (a separate `preload` move was merged
   into it 2026-12-07: it built the same blocks; the planner reads an old `preload` move as `shootAt`).
 - `gardenClose` (from the start): `goto [Garden close](12.5,14,h270) via 23.5,14;19,13.5 max40`, then `shoot`.
 - `gardenShot`: `goto [Garden shot]`, then `shoot` (no standard route yet). `betterShot` is gone with its point.
-- `loadingShot1` (from the loading start): `goto [Loading shot 1](58,120,h90) max55`, then `flower down`, then
-  `waitHiveUp waitMs` (the partner's tip; default 6000, never 0: rule W1), then `checkHive { up: shoot }` (no shot if
-  the wait timed out). The flower goes down here
-  because the next move is the Top flower.
+- `gardenShot2` (2026-12-09): `goto [Garden shot 2](48,24.5)`, then `shoot` (no standard route yet).
+- `loadingShot1`: `goto [Loading shot 1]`, then `shoot`, like every other spot. (Until 2026-12-09 it also put the
+  flower down and waited for up; that is now `waitForUp(loadingShot1, 6000, flowerDown = atSpot)`, below, and the
+  planner reads an old `shootAt loadingShot1` that has a `waitMs` as that.)
 - `flowerLane`: `goto [Flower lane]`, then `shoot` (the loading-end shot).
 - In the planner, one **shoot at…** list adds it: every spot can be picked from anywhere. With no standard route from where the robot is, the goto is straight and the
   planner warns.
@@ -172,6 +172,8 @@ Built-in flower rules (F1–F4):
 - **`tipCheck afterShot { up: … | tipped: … }`** is a tip check right after a first-tip shot: `wait 750`, then
   `checkHive` here. The 750 ms covers the last ball still in flight (about 0.7 s). This is an estimate; shorten it
   if the logs show the tilt settles sooner.
+  Since 2026-12-09 Stinger no longer offers **hive check after the shot**: use **hive check here** (waitMs 0 by default)
+  and set its waitMs (e.g. 750) after a shot. Old plans with `afterShot` still load and build as before.
 - **`afterGardenShot(check, retry)`** is what follows a first-tip (garden-side) shot. **Both settings are the
   recipe's choice** (rule H1 is optional):
   - `check`: yes (the default) adds a `tipCheck afterShot`; no adds nothing.
@@ -195,6 +197,14 @@ Built-in flower rules (F1–F4):
 - **W1 is only a note** (2026-12-08): no timeout is allowed, and then the auto stops here if the hive never comes up.
   With a timeout, the fallback says what to do when it runs out. A typical fallback:
   shoot anyway, or go and do the first tip yourself.
+- **if shot / if timed out** (2026-12-09): with a timeout the move has two branches. They go inside the `checkHive`
+  after the wait: `checkHive { up: shoot, <if shot moves> | tipped: <if timed out moves> }`, so the robot code is
+  unchanged. Stinger shows them only when waitMs is above 0; without a timeout, moves left in "if shot" run after the
+  shot and "if timed out" never runs (warned). Old plans have both empty and build the same blocks.
+- `flowerDown = atSpot` (2026-12-09): `goto at`, then `flower down`, then the wait and the shot (no flower up on the
+  way). The usual use is the loading-end preload: `goto [Loading shot 1](58,120,h90)`, `flower down`,
+  `waitHiveUp 6000` (the partner's tip), `checkHive { up: shoot }`, so a `topFlowerCycle` can follow. Stinger's
+  **wait for up, shoot at…** list has it as "Loading shot 1, flower down (for a top flower cycle)"; every entry of that list starts with the timeout off (0), so set one if the plan should go on without the shot.
 
 ### `cross(direction, from)`: change ends on the x ≈ 32 lane (between the alliance wall and the hive legs)
 - **`toLoading` from `leftFlower`** (flower bump on the way):
@@ -249,6 +259,9 @@ Built-in flower rules (F1–F4):
   ```
 
 ### `park(at, from)`
+- In Stinger, one **park at…** list (2026-12-09) offers Park left and Park right only (also the move's `at`
+  pulldown); with no standard route from where the robot is, the goto is driven straight and the planner warns. `mid`
+  and `wall` still build, for old plans.
 - `left`: Park left (15, 120)
 - `mid`: Park Mid (15, 110). It straddles the loading-zone halves, so avoid it (rule K2).
 - `right`: Park right (13, 96.5)
