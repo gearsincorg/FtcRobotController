@@ -58,6 +58,8 @@ TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i",
           "drive_limit", "drive_target", "drive_braking",
           "sched_ms", "drive_ms", "shooter_ms", "intake_ms", "vision_ms", "tel_ms", "sh_read_ms", "sh_out_ms", "in_read_ms", "in_out_ms", "cpu_c", "cpu_mhz", "gc_n", "gc_ms",
           "cam_fps"]
+# Intake and transfer motor columns (2026-12-09, looking for nectar jams): older logs lack them and get no intake panel.
+INTAKE = ["intake_power", "intake_tps", "intake_amps", "transfer_power", "transfer_tps"]
 
 
 def fail(msg):
@@ -152,7 +154,7 @@ def read_rows(path):
                     raise ValueError("short row")
                 for k in NUMERIC:
                     row[k] = float(row[k]) if k in row else 0.0   # older logs lack newer columns
-                for k in TURRET:
+                for k in TURRET + INTAKE:
                     if k in row:
                         row[k] = float(row[k])
                 rows.append(row)
@@ -359,6 +361,7 @@ PAGE = """<!doctype html>
   <span><b style="background:var(--boost)"></b>boost</span>
   <span><b style="background:var(--ramp)"></b>ramp</span>
   <span><i style="background:var(--volts)"></i>battery volts (lower panel)</span>
+  <span><i style="background:var(--actual)"></i>intake speed, <i style="background:var(--command)"></i>intake power x max speed, <i style="background:var(--boost)"></i>intake amps (intake panel, newer logs)</span>
   <span><i style="background:var(--target)"></i>/<i style="background:var(--actual);margin-left:5px"></i>turret target / actual, <i style="background:var(--boost)"></i>error (bottom panels, newer logs)</span>
 </div>
 <div class="ctl">Zoom: <input id="zoom" type="range" min="20" max="400" value="80"> <span id="zl"></span> px per second</div>
@@ -379,7 +382,9 @@ const VT = H1 + 22, VB = VT + 90; // volts panel top / bottom
 const R_TUR = R.length > 0 && 'tur_target' in R[0];
 const TT = VB + 30, TB = TT + 150;  // turret angle panel
 const ET = TB + 30, EB = ET + 100;  // turret error panel (+-10 deg, clipped)
-const BOT = R_TUR ? EB : VB;        // bottom of the lowest panel
+const R_IN = R.length > 0 && 'intake_tps' in R[0];
+const IT = (R_TUR ? EB : VB) + 30, IB = IT + 150;  // intake panel: speed (left axis), amps (right axis)
+const BOT = R_IN ? IB : R_TUR ? EB : VB;            // bottom of the lowest panel
 const H = BOT + 30;               // total (time labels below)
 const svg = document.getElementById('plot'), tip = document.getElementById('tip');
 const axL = document.getElementById('axL'), axR = document.getElementById('axR');
@@ -400,6 +405,16 @@ if (R_TUR) {
   tMin = Math.floor(tMin / 45) * 45; tMax = Math.ceil(tMax / 45) * 45;
 }
 const YT = v => TT + (TB - TT) * (1 - (v - tMin) / (tMax - tMin));
+// Intake panel: speed in ticks/s, symmetric about 0 (out is negative); the commanded power is drawn
+// scaled to the fastest speed seen, so a jam shows as the red speed falling away from the blue power.
+let inMax = 100, ampMax = 1;
+if (R_IN) {
+  for (const r of R) { inMax = Math.max(inMax, Math.abs(r.intake_tps)); ampMax = Math.max(ampMax, r.intake_amps); }
+  inMax = Math.ceil(inMax * 1.1 / 500) * 500; ampMax = Math.ceil(ampMax);
+  for (const r of R) r.intake_cmd = r.intake_power * inMax / 1.1;
+}
+const YI = v => IT + (IB - IT) * (0.5 - v / (2 * inMax));
+const YA = v => IB - (IB - IT) * Math.max(0, v) / ampMax;
 const YE = v => ET + (EB - ET) * (0.5 - Math.max(-10, Math.min(10, v)) / 20);
 let pxs = 80, X;
 const Y  = v => M.t + (H1 - M.t) * (1 - v / rpmMax);
@@ -480,6 +495,19 @@ function draw() {
     txt(axL, 4, ET - 8, 'error');
   }
 
+  // Intake panel
+  if (R_IN) {
+    bands('gate_open', IT, IB - IT, c('--gate'));
+    for (const f of [-1, -0.5, 0, 0.5, 1]) {
+      const v = f * inMax;
+      svg.appendChild(el('line', {x1: 0, x2: W, y1: YI(v), y2: YI(v), stroke: c('--grid')}));
+      txt(axL, M.l - 6, YI(v) + 4, v.toFixed(0), 'end');
+    }
+    txt(axL, 4, IT - 8, 'intake t/s');
+    for (const f of [0, 0.5, 1]) txt(axR, 6, YA(f * ampMax) + 4, (f * ampMax).toFixed(1), 'start', c('--boost'));
+    txt(axR, 2, IT - 8, 'amps', 'start', c('--boost'));
+  }
+
   // Time axis
   const step = pxs >= 150 ? 0.5 : pxs >= 60 ? 1 : 5;
   for (let s = Math.ceil(t0 / step) * step; s <= tEnd; s += step) {
@@ -496,6 +524,11 @@ function draw() {
     line('tur_target', c('--target'), 1.5, YT, false);
     line('tur_actual', c('--actual'), 1.5, YT, false);
     line('tur_err', c('--boost'), 1.5, YE, false);
+  }
+  if (R_IN) {
+    line('intake_cmd', c('--command'), 1.5, YI, true);
+    line('intake_tps', c('--actual'), 2, YI, false);
+    if (R.some(r => r.intake_amps >= 0)) line('intake_amps', c('--boost'), 1.5, YA, false);
   }
 
   const cursor = el('line', {y1: M.t, y2: BOT, stroke: c('--muted'), 'stroke-dasharray': '3 3', visibility: 'hidden'});
@@ -520,6 +553,8 @@ function draw() {
                `  target rate: driving ${r.tur_rate_trans}  turning ${r.tur_rate_rot} rad/s\\n` +
                `robot vx ${r.vx}  vy ${r.vy} in/s  turn ${r.omega} rad/s` +
                (r.pose_age_ms ? `\\npose age ${r.pose_age_ms} ms  update ${r.pose_update_ms} ms` : '') : '') +
+      (R_IN ? `\\nintake power ${r.intake_power}  speed ${r.intake_tps} t/s  ${r.intake_amps} A\\n` +
+              `transfer power ${r.transfer_power}  speed ${r.transfer_tps} t/s` : '') +
       (r.blocked ? `\\nBLOCKED: ${r.blocked}` : '');
     tip.style.display = 'block';
     tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
@@ -543,7 +578,7 @@ def write_html(rows, src, quiet=False):
     data = []
     for r in rows:
         d = {k: r[k] for k in keep}
-        d.update((k, r[k]) for k in TURRET if k in r)
+        d.update((k, r[k]) for k in TURRET + INTAKE if k in r)
         d["boost_on"] = r["boosting"]
         d["ramp_on"] = r["ramping"]
         data.append(d)

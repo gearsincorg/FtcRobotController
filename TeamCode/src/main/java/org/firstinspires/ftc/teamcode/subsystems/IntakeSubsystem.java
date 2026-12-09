@@ -7,6 +7,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.DigitalChannel;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import com.seattlesolvers.solverslib.command.Command;
 import com.seattlesolvers.solverslib.command.FunctionalCommand;
 import com.seattlesolvers.solverslib.command.InstantCommand;
@@ -72,6 +74,16 @@ public class IntakeSubsystem extends SubsystemBase {
     //          TEST ONLY.
     //  false : the real intake, transfer, gate and sensors are used.
     public static final boolean SIMULATE_INTAKE_MOTORS = false;
+
+    // ---- READ_INTAKE_CURRENT ----------------------------------- Match: false
+    //  true  : read the intake motor's current (amps) every loop, for the
+    //          shooter log's intake_amps column and the "Intake speed"
+    //          telemetry line (looking for nectar jams, 2026-12-09).  Current
+    //          is NOT in the hub bulk read, so this is one extra hub command
+    //          per loop (roughly 1 to 2 ms; not measured).
+    //  false : intake_amps is logged as -1.  The intake and transfer encoder
+    //          speeds are still logged (they come free with the bulk read).
+    public static final boolean READ_INTAKE_CURRENT = true;
 
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
@@ -179,6 +191,11 @@ public class IntakeSubsystem extends SubsystemBase {
     private double  transferPower  = 0;
     private double  gatePosition   = GATE_CLOSED;
 
+    // Measured (read each loop in readSensors, for the shooter log and telemetry; jam detection, 2026-12-09)
+    private double  intakeTps      = 0;    // intake motor encoder ticks/s (+ = pulling in, same sign as intakePower)
+    private double  transferTps    = 0;    // transfer motor encoder ticks/s (+ = up toward the gate)
+    private double  intakeAmps     = -1;   // intake motor current; -1 = not read (READ_INTAKE_CURRENT false)
+
     private final ElapsedTime countTimer = new ElapsedTime();   // time the raw pattern has been stable
     private final ElapsedTime volleyTimer = new ElapsedTime();  // time since this press first reached SHOOTING
     private final ElapsedTime emptyTimer = new ElapsedTime();   // time the count has read empty
@@ -265,6 +282,11 @@ public class IntakeSubsystem extends SubsystemBase {
             opMode.telemetry.addData("Intake : Transfer : Gate", "%4.2f : %4.2f : %4.2f",
                     intakePower, transferPower, gatePosition);
         }
+        if (READ_INTAKE_CURRENT && !SIMULATE_INTAKE_MOTORS) {
+            // Intake speed : pwr 1.00  1840 t/s  2.31 A   (looking for nectar jams)
+            opMode.telemetry.addData("Intake speed", "pwr %4.2f  %5.0f t/s  %4.2f A",
+                    intakePower, intakeTps, intakeAmps);
+        }
     }
 
     private boolean showPowers = false;
@@ -340,6 +362,16 @@ public class IntakeSubsystem extends SubsystemBase {
 
     public double getGatePosition() { return gatePosition; }
 
+    // For the shooter log (jam detection data, 2026-12-09)
+    public double getIntakePower()    { return intakePower; }
+    public double getTransferPower()  { return transferPower; }
+    /** Intake motor encoder ticks/s, + = pulling in (0 when simulated). */
+    public double getIntakeTps()      { return intakeTps; }
+    /** Transfer motor encoder ticks/s, + = up toward the gate (0 when simulated). */
+    public double getTransferTps()    { return transferTps; }
+    /** Intake motor current in amps; -1 when not read (READ_INTAKE_CURRENT false, or simulated). */
+    public double getIntakeAmps()     { return intakeAmps; }
+
     /**
      * An auto volley is done: the volley has run at least minShootTimeMs since feeding first
      * started, and the column has read empty long enough or we've fed too long.
@@ -356,6 +388,13 @@ public class IntakeSubsystem extends SubsystemBase {
     // == Sensors ==============================================================
 
     private void readSensors() {
+        // Motor speeds come from the hub bulk read (cheap); current is an extra hub command.
+        if (intake != null) {
+            intakeTps   = intake.getVelocity();
+            transferTps = transfer.getVelocity();
+            intakeAmps  = READ_INTAKE_CURRENT ? intake.getCurrent(CurrentUnit.AMPS) : -1;
+        }
+
         boolean[] raw;
         if (sim != null) {
             sim.update(intakePower, transferPower, isGateOpen());

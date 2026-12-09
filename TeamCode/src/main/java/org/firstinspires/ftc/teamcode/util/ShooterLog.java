@@ -72,6 +72,11 @@ import java.util.Locale;
  *   cpu_c, cpu_mhz, gc_n, gc_ms, cam_fps   hub temperature, CPU clock, garbage collections and their total
  *                     ms so far, camera frames per second; read once a second on a background thread
  *                     (HubHealth), so they repeat; -1 = couldn't be read
+ *   intake_power      intake motor power commanded (+ = in)
+ *   intake_tps        intake motor encoder speed, ticks/s (+ = in; its encoder cable must be plugged in)
+ *   intake_amps       intake motor current, amps (IntakeSubsystem.READ_INTAKE_CURRENT; -1 = not read)
+ *   transfer_power, transfer_tps   the same for the transfer (a fraction of top speed: it runs on its encoder)
+ *                     (these five are in both TINY_LOG and FULL_LOG, after cam_fps; added 2026-12-09 to see nectar jams)
  *   hive_tilt_deg     vision.getTiltAngleDeg() (90 = no cluster)
  *   hive_up           isHiveUp(): tilt below the threshold (0 with no cluster)
  *   hive_seen         hasTarget(): the alliance cluster is seen (with its hold window)
@@ -93,7 +98,8 @@ public class ShooterLog {
     private static final String HEADER_TINY = "t_s,dt_ms,shooter_mode,target_rpm,command_rpm,actual_rpm,rpm_err,"
             + "ramping,boosting,at_speed,ready,blocked,intake_mode,gate_pos,gate_open,balls,shoot_held,"
             + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power,"
-            + "sched_ms,drive_ms,shooter_ms,intake_ms,vision_ms,tel_ms,sh_read_ms,sh_out_ms,in_read_ms,in_out_ms,cpu_c,cpu_mhz,gc_n,gc_ms,cam_fps";
+            + "sched_ms,drive_ms,shooter_ms,intake_ms,vision_ms,tel_ms,sh_read_ms,sh_out_ms,in_read_ms,in_out_ms,cpu_c,cpu_mhz,gc_n,gc_ms,cam_fps,"
+            + "intake_power,intake_tps,intake_amps,transfer_power,transfer_tps";
     private static final String HEADER_FULL = HEADER_TINY + ","
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
             + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms,"
@@ -163,6 +169,9 @@ public class ShooterLog {
                 LoopProfiler.get(LoopProfiler.Phase.SH_READ), LoopProfiler.get(LoopProfiler.Phase.SH_OUT),
                 LoopProfiler.get(LoopProfiler.Phase.IN_READ), LoopProfiler.get(LoopProfiler.Phase.IN_OUT),
                 health.cpuC(), health.cpuMhz(), health.gcCount(), health.gcMs(), health.camFps());
+        line += String.format(Locale.US, ",%.2f,%.0f,%.2f,%.2f,%.0f",
+                intake.getIntakePower(), intake.getIntakeTps(), intake.getIntakeAmps(),
+                intake.getTransferPower(), intake.getTransferTps());
         if (mode == Mode.FULL_LOG) line += fullColumns(shooter, drive, vision);
         try {
             out.write(line);
