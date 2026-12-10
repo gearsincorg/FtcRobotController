@@ -99,6 +99,20 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
   const full = HS.run({ robots: [{ name: 'A', plan: plan(at('p6'), [collect]) }], points: POINTS });
   ok((ev(full, 'harvest', 0)[0] || {}).got === 0 && full.frames[full.frames.length - 1].taken.length === 0, 'a full robot takes nothing and leaves the spot');
 }
+// 8b. The P/L preloads (2026-12-10): a goto that ends on Preload harvest / Corner harvest takes the 4 balls, no collect.
+{
+  const pt = id => POINTS.find(q => q.id === id);
+  const go = (id, h) => ({ type: 'goto', x: pt(id).x, y: pt(id).y, headingDeg: h, pointId: id, timeoutMs: 5000 });
+  const a = plan({ x: pt('p31').x, y: pt('p31').y, headingDeg: 180 }, [shoot(), go('p32', 180), shoot()]);
+  const b = plan({ x: pt('p33').x, y: pt('p33').y, headingDeg: 90 }, [shoot(), go('p34', 90), shoot(), go('p33', 90), go('p34', 90)]);
+  const res = HS.run({ robots: [{ name: 'A', plan: a }, { name: 'B', plan: b }], points: POINTS });
+  const hA = ev(res, 'harvest', 0), hB = ev(res, 'harvest', 1);
+  ok(hA.length === 1 && hA[0].got === 4 && hA[0].spot === 'Alliance preload', 'A drives onto Preload harvest: +4 from the Alliance preload');
+  ok(hB.length === 2 && hB[0].got === 4 && hB[0].spot === 'Corner preload' && hB[1].got === 0, 'B drives onto Corner harvest: +4, then nothing the second time');
+  ok(ev(res, 'volley', 0).concat(ev(res, 'volley', 1)).every(e => e.result !== 'empty'), 'both shoot full after the P/L harvest');
+  const approachOnly = HS.run({ robots: [{ name: 'A', plan: plan({ x: 40, y: 71, headingDeg: 180 }, [shoot(), go('p31', 180)]) }], points: POINTS });
+  ok(ev(approachOnly, 'harvest', 0).length === 0, 'stopping at Preload approach takes nothing');
+}
 // 9. Every pair of real plans runs.
 {
   const dir = path.join(__dirname, '..', 'plans');

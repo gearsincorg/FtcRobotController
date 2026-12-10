@@ -2,7 +2,7 @@
   "name": "A-Flower",
   "version": 1,
   "startPose": {
-    "point": "Garden start 1",
+    "point": "G1",
     "pointId": "p1",
     "x": 31,
     "y": 10,

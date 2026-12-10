@@ -1,17 +1,29 @@
 window.PLAN_POINTS = {
-  "nextId": 31,
+  "nextId": 35,
   "points": [
     {
       "id": "p22",
-      "name": "Alliance Wall",
+      "name": "PR",
       "x": 10,
       "y": 78.5
     },
     {
       "id": "p23",
-      "name": "Corner",
+      "name": "PL",
       "x": 18,
       "y": 134
+    },
+    {
+      "id": "p33",
+      "name": "Corner approach",
+      "x": 27.5,
+      "y": 123
+    },
+    {
+      "id": "p34",
+      "name": "Corner harvest",
+      "x": 25.5,
+      "y": 134.5
     },
     {
       "id": "p7",
@@ -51,13 +63,13 @@ window.PLAN_POINTS = {
     },
     {
       "id": "p1",
-      "name": "Garden start 1",
+      "name": "G1",
       "x": 31,
       "y": 10
     },
     {
       "id": "p29",
-      "name": "Garden start 2",
+      "name": "G2",
       "x": 54.5,
       "y": 10
     },
@@ -81,7 +93,7 @@ window.PLAN_POINTS = {
     },
     {
       "id": "p10",
-      "name": "Loading start 1",
+      "name": "L1",
       "x": 58,
       "y": 134.1
     },
@@ -96,6 +108,18 @@ window.PLAN_POINTS = {
       "name": "Park right",
       "x": 11.5,
       "y": 96
+    },
+    {
+      "id": "p31",
+      "name": "Preload approach",
+      "x": 22,
+      "y": 73.5
+    },
+    {
+      "id": "p32",
+      "name": "Preload harvest",
+      "x": 9.5,
+      "y": 70.5
     },
     {
       "id": "p3",

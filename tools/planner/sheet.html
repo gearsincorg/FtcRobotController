@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Path Sheet</title>
 <style>
-  /* Printable autonomous path sheet (2026-12-09): every saved plan as a small field map, Loading plans on the left,
-     Flower plans on the right.  The best run (hive up at every check) is solid, the other branches (missed shots,
+  /* Printable autonomous path sheet (2026-12-09): every saved plan as a small field map, two per row in the fixed
+     order of SHEET_ORDER (2026-12-10).  The best run (hive up at every check, unless the plan sets a check's Sim to down in Stinger, 2026-12-10) is solid, the other branches (missed shots,
      timed-out waits) dotted.  Black and white only (it is printed that way): solid = best, dotted = other branches. */
   :root { --ink: #1d2129; --muted: #667085; --line: #d5d9e0; --accent: #2563eb; --bad: #b91c1c;
           --field: #ffffff; --grid: #e3e6eb; --keepline: #dc2626;  }
@@ -31,6 +31,9 @@
   .card .name { font-weight: 700; font-size: 11px; }
   .card .stats { color: var(--muted); font-size: 9px; }
   .card canvas { width: 100%; display: block; border: 1px solid var(--ink); }
+  .startimg { grid-column: 1 / -1; }
+  .startimg .head { justify-content: center; }
+  .startimg img { width: calc(50% - 0.125in); display: block; margin: 0 auto; border: 1px solid var(--ink); }
   .card .notes { border-bottom: 1px solid var(--line); height: 16px; }
   .other { margin-top: 6px; }
   .empty { color: var(--muted); font-size: 12px; font-style: italic; }
@@ -50,7 +53,8 @@
   <button id="btnReload">Reload plans</button>
   <label>Map <select id="orient"><option value="wide">landscape (red wall at bottom)</option><option value="tall">upright</option></select></label>
   <label><input type="checkbox" id="notes"> note lines</label>
-  <button id="btnPrint" class="main">Print…</button>
+  <button id="btnPdf" class="main" title="Save this sheet as doc/AutonomousPaths.pdf in the project folder (replaces the old one)">Save PDF</button>
+  <button id="btnPrint">Print…</button>
   <span id="status" class="msg"></span>
   <div id="picks"></div>
 </div>
@@ -58,15 +62,11 @@
   <h1 contenteditable="true" spellcheck="false">Autonomous paths</h1>
   <div class="sub" id="sub"></div>
   <div class="legend" style="flex-wrap:wrap">
-    <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="3"/></svg> best run (hive up every check)</span>
+    <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="3"/></svg> best run (hive up unless set down)</span>
     <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="2" stroke-dasharray="2 4"/></svg> missed shot / timed out</span>
     <span>● shot</span><span>○ start</span><span><b>12s</b> estimated time at each stop (nearest second)</span>
   </div>
-  <div class="cols">
-    <div><h2>Loading</h2><div id="colL"></div></div>
-    <div><h2>Flower</h2><div id="colR"></div></div>
-  </div>
-  <div class="other" id="otherWrap" hidden><h2 style="font-size:15px;margin:8px 0 6px;border-bottom:2px solid var(--ink)">Other plans</h2><div class="cols" id="colO"></div></div>
+  <div class="cols" id="grid"></div>
 </div>
 
 <script src="field.js"></script>
@@ -123,7 +123,8 @@ function applyPoints(plan) {   // linked gotos follow their named point, as in S
   return p;
 }
 
-// ---------- the paths: walk every branch; "best" = hive up at every check (so every wait for up ends in a shot) ----------
+// ---------- the paths: walk every branch; "best" = hive up at every check (so every wait for up ends in a shot), except a
+// check whose Sim is set to down in Stinger (simDown: true on the block, saved in the plan): its best run goes down ----------
 // Times along the best run use Stinger's estimate (field.js gotoTime / pathTimes; shoot SHOOT_S or its minimum; wait,
 // collect and wait for up their full time, as Stinger counts them), so the numbers match its Check card.
 function walk(plan) {
@@ -153,13 +154,14 @@ function walk(plan) {
       case 'prune': return { pos, t: 2 * (b.ms || 0) / 1000 };
       case 'flower': return { pos, t: 0.2 };
       case 'setFlag': if (b.flag) flags.add(String(b.flag).trim()); return { pos, t: 0 };
-      case 'checkHive': {   // best: up (a "remember" flag is only set when down)
+      case 'checkHive': {   // best: up, or down where the plan says so (a "remember" flag is only set when down)
+        const down = !!b.simDown;
         const up = new Set(flags); if (b.remember) up.delete(String(b.remember).trim());
         const dn = new Set(flags); if (b.remember) dn.add(String(b.remember).trim());
-        run(b.ifTipped, pos, false, dn, at);
-        const a = run(b.ifUp, pos, best, up, at);
-        if (best) { flags.clear(); for (const f of up) flags.add(f); }
-        return a;
+        const c = run(b.ifTipped, pos, best && down, dn, at);
+        const a = run(b.ifUp, pos, best && !down, up, at);
+        if (best) { flags.clear(); for (const f of (down ? dn : up)) flags.add(f); }
+        return down ? c : a;
       }
       case 'ifFlag': {
         const set = flags.has(String(b.flag || '').trim());
@@ -197,9 +199,16 @@ function drawPlan(cv, plan, wide) {
   FK.drawArtifacts({ cx, px, py, DH, red: '#888', mute: '#aaa' });
   cx.restore();
   cx.fillText = textProto;
+  if (!plan) { cx.strokeStyle = '#1d2129'; cx.lineWidth = 3; cx.strokeRect(px(0) + 1.5, 1.5, px(FIELD_W) - 3, DH - 3); return null; }   // blank field for a hand-drawn plan
   const p = walk(plan);
   const line = (pts, col, w, dash) => { cx.save(); cx.strokeStyle = col; cx.lineWidth = w; cx.setLineDash(dash); cx.lineJoin = cx.lineCap = 'round';
     cx.beginPath(); pts.forEach((q, i) => i ? cx.lineTo(px(q.x), py(q.y)) : cx.moveTo(px(q.x), py(q.y))); cx.stroke(); cx.restore(); };
+  // the robot at the start pose and the best run's end, drawn as Stinger does (frame outline, line from the spin center to the front, and a
+  // line across 3 in behind the front edge), under the paths; size from tools/planner/settings.json (2026-12-10)
+  FK.drawRobot({ cx, px, py }, ROBOT, p.start.x, p.start.y, num(p.start.headingDeg, 0), '#000', wide ? 4 : 3);
+  // and where the best run leaves it (2026-12-10)
+  if (Math.hypot(p.end.x - p.start.x, p.end.y - p.start.y) > 0.5 || Math.abs(num(p.end.h, 0) - num(p.start.headingDeg, 0)) > 1)
+    FK.drawRobot({ cx, px, py }, ROBOT, p.end.x, p.end.y, num(p.end.h, 0), '#000', wide ? 4 : 3);
   for (const s of p.segs) if (!s.best) line(s.pts, '#000', 2.5, [3, 7]);   // dotted
   for (const s of p.segs) if (s.best) line(s.pts, '#000', 5, []);
   const dotR = wide ? 14 : 9;   // shot dots (bigger 2026-12-09); the wide map prints at about half scale
@@ -236,7 +245,38 @@ function drawPlan(cv, plan, wide) {
 }
 
 let plans = [];
-const sideOf = name => /load/i.test(name) ? 'L' : /flower/i.test(name) ? 'R' : 'O';
+// The plan starting locations picture (doc/Auto_Start_Locations.png, 2026-12-10), shown as the first row, one map wide
+// and centered.  Read from the project folder, else fetched from the server; left out if it can't be found.
+const START_IMG_PATH = ['doc', 'Auto_Start_Locations.png'];
+let startImg = null;
+async function readStartImg() {
+  let url = null;
+  try {
+    if (projectDir) url = URL.createObjectURL(await (await (await projectDir.getDirectoryHandle(START_IMG_PATH[0])).getFileHandle(START_IMG_PATH[1])).getFile());
+    else if (location.protocol.startsWith('http')) { const r = await fetch('../../' + START_IMG_PATH.join('/'), { cache: 'no-store' }); if (r.ok) url = URL.createObjectURL(await r.blob()); }
+  } catch (e) {}
+  if (startImg) URL.revokeObjectURL(startImg.src);
+  startImg = null;
+  if (!url) return;
+  const im = new Image(); im.src = url;
+  try { await im.decode(); startImg = im; } catch (e) { URL.revokeObjectURL(url); }
+}
+let ROBOT = { ...FK.DEFAULT_ROBOT };   // robot size, as Stinger's Field tab (tools/planner/settings.json)
+async function readRobot() {
+  let st = null;
+  try {
+    if (projectDir) st = JSON.parse(await (await (await (await (await projectDir.getDirectoryHandle('tools')).getDirectoryHandle('planner')).getFileHandle('settings.json')).getFile()).text());
+    else if (location.protocol.startsWith('http')) st = await (await fetch('settings.json', { cache: 'no-store' })).json();
+  } catch (e) {}
+  const n = (v, d) => typeof v === 'number' && isFinite(v) ? v : d, D = FK.DEFAULT_ROBOT;
+  ROBOT = st ? { L: n(st.robotLengthIn, D.L), W: n(st.robotWidthIn, D.W), C: n(st.robotClearanceIn, D.C), O: n(st.robotCenterAheadIn, D.O) } : { ...D };
+}
+// Fixed sheet order (Mr Phil, 2026-12-10), filled left-right then top to bottom, two per row.  'spare' is an empty
+// field map with a name line, for drawing a plan by hand.  Names match ignoring case and - _ spaces; a listed plan that is missing or unticked leaves its cell empty so
+// the rows below stay paired.  Plans not listed go after these, in name order.
+const SHEET_ORDER = ['Garden-Solo-PL', 'Garden-Solo-PR', 'Garden-Corner-Preload', 'Garden-Alliance-Preload', 'Park-Left', 'Park-Right',
+  'A-Loading', 'A-Garden', 'B-Garden-Center', 'B-Garden-Garden', 'C-Loading', 'C-Garden', 'Garden-1Tip-PR', 'spare'];
+const normName = n => n.toLowerCase().replace(/[-_\s]+/g, '');
 function render() {
   $('orient').value = state.orient; $('notes').checked = state.notes;
   const wide = state.orient === 'wide';
@@ -246,35 +286,55 @@ function render() {
     c.onchange = () => { state.hidden = state.hidden.filter(n => n !== name); if (!c.checked) state.hidden.push(name); keep(); render(); };
     l.append(c, ' ' + name); $('picks').appendChild(l);
   }
-  const cols = { L: $('colL'), R: $('colR'), O: $('colO') };
-  for (const c of Object.values(cols)) c.innerHTML = '';
-  for (const { name, plan } of plans) {
-    if (state.hidden.includes(name)) continue;
+  const grid = $('grid'); grid.innerHTML = '';
+  if (startImg) {
+    const card = document.createElement('div'); card.className = 'card startimg';
+    const head = document.createElement('div'); head.className = 'head'; head.innerHTML = '<div class="name">Plan starting locations</div>';
+    const im = startImg.cloneNode(); card.append(head, im); grid.appendChild(card);
+  }
+  const byName = new Map(plans.map(p => [normName(p.name), p]));
+  const listed = new Set(SHEET_ORDER.map(normName));
+  const order = [...SHEET_ORDER.map(n => byName.get(normName(n)) || null),
+    ...plans.filter(p => !listed.has(normName(p.name)))];
+  for (const [i, entry] of order.entries()) {
+    if (SHEET_ORDER[i] === 'spare') {
+      const card = document.createElement('div'); card.className = 'card';
+      const head = document.createElement('div'); head.className = 'head';
+      head.innerHTML = '<div class="name">Plan: ____________________</div>';
+      const cv = document.createElement('canvas'); card.append(head, cv);
+      if (state.notes) for (let k = 0; k < 2; k++) { const n = document.createElement('div'); n.className = 'notes'; card.appendChild(n); }
+      grid.appendChild(card); drawPlan(cv, null, wide); continue;
+    }
+    if (!entry || state.hidden.includes(entry.name)) { const gap = document.createElement('div'); gap.className = 'card'; grid.appendChild(gap); continue; }
+    const { name, plan } = entry;
     const card = document.createElement('div'); card.className = 'card';
-    const head = document.createElement('div'); head.className = 'name'; head.textContent = name;
+    // after the name, where it starts: the start pose's named point (current name from points.js), e.g. "( Start at G1 )" (2026-12-10)
+    const sp = plan.startPose || {}, spq = POINTS.find(q => q.id === sp.pointId) || POINTS.find(q => q.name === sp.point);
+    const startAt = (spq && spq.name) || sp.point || '';
+    const head = document.createElement('div'); head.className = 'name'; head.textContent = name + (startAt ? `  ( Start at ${startAt} )` : '');
     const cv = document.createElement('canvas');
     const stats = document.createElement('div'); stats.className = 'stats';
     const row = document.createElement('div'); row.className = 'head'; row.append(head, stats);
     card.append(row, cv);
     if (state.notes) for (let i = 0; i < 2; i++) { const n = document.createElement('div'); n.className = 'notes'; card.appendChild(n); }
-    cols[sideOf(name)].appendChild(card);
+    grid.appendChild(card);
     let p; try { p = drawPlan(cv, applyPoints(plan), wide); } catch (e) { stats.textContent = 'could not draw: ' + e.message; continue; }
     const best = p.shots.filter(s => s.best).length, alt = p.segs.filter(s => !s.best).length;
     stats.textContent = `best run ${Math.round(p.time)} s, ${best} shot${best === 1 ? '' : 's'}` + (alt ? ` · ${alt} other path${alt === 1 ? '' : 's'}` : ' · no other branches');
   }
-  for (const [k, c] of Object.entries(cols)) if (!c.children.length && k !== 'O') c.innerHTML = '<div class="empty">no plans with “' + (k === 'L' ? 'Loading' : 'Flower') + '” in the name</div>';
-  $('otherWrap').hidden = !cols.O.children.length;
   $('sub').textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + ' · RED side · plans from tools/plans';
 }
 async function reload() {
   status('Reading plans…');
+  await readRobot();
+  await readStartImg();
   plans = (await readPlans()).sort((a, b) => a.name.localeCompare(b.name));
   status(plans.length ? `${plans.length} plans` + (projectDir ? ' (project folder)' : ' (served)') : 'No plans found: Set project folder (or open this page through the planner\'s web server).', plans.length ? '' : 'bad');
   render();
 }
 $('btnFolder').onclick = async () => {
   if (!('showDirectoryPicker' in window)) { status('Picking a folder needs Chrome or Edge.', 'bad'); return; }
-  let h; try { h = await showDirectoryPicker({ id: 'ftc-project', mode: 'read' }); } catch (e) { return; }
+  let h; try { h = await showDirectoryPicker({ id: 'ftc-project', mode: 'readwrite' }); } catch (e) { return; }
   if (await connect(h, true)) { try { await idbSet('projectDir', h); } catch (e) {} await reload(); }
 };
 $('btnReconnect').onclick = async () => { let h = null; try { h = await idbGet('projectDir'); } catch (e) {} if (h && await connect(h, true)) await reload(); };
@@ -282,6 +342,115 @@ $('btnReload').onclick = reload;
 $('orient').onchange = () => { state.orient = $('orient').value; keep(); render(); };
 $('notes').onchange = () => { state.notes = $('notes').checked; keep(); render(); };
 $('btnPrint').onclick = () => window.print();
+
+// ---------- Save PDF (2026-12-10): the sheet as doc/AutonomousPaths.pdf in the project folder ----------
+// Built here (no library): each map goes in as a JPEG of its canvas, the names, stats and legend as Helvetica text,
+// Letter portrait, two maps per row, a new page when the next row does not fit.
+const PDF_W = 612, PDF_H = 792, PDF_M = 25, PDF_GAP = 18, PDF_NAME = 'AutonomousPaths.pdf';
+const pf = n => String(+n.toFixed(2));
+const mctx = document.createElement('canvas').getContext('2d');
+const textW = (t, size, bold) => { mctx.font = (bold ? 'bold ' : '') + '100px Helvetica, Arial, sans-serif'; return mctx.measureText(t).width / 100 * size; };
+const WIN = { '·': 0xB7, '“': 0x93, '”': 0x94, '‘': 0x91, '’': 0x92, '–': 0x96, '—': 0x97, '…': 0x85, '°': 0xB0 };
+const pdfStr = t => '(' + Array.from(t, ch => { let c = WIN[ch] || ch.charCodeAt(0); if (c > 255) c = 63;
+  return (c === 40 || c === 41 || c === 92 ? '\\' : '') + String.fromCharCode(c); }).join('') + ')';
+function buildPdf(pages, images) {
+  const enc = s => Uint8Array.from(s, c => c.charCodeAt(0) & 255);
+  const chunks = [], offs = []; let len = 0;
+  const put = b => { if (typeof b === 'string') b = enc(b); chunks.push(b); len += b.length; };
+  const nImg = images.length, nPg = pages.length;
+  const imgId = i => 5 + i, pageId = i => 5 + nImg + 2 * i, total = 4 + nImg + 2 * nPg;
+  const obj = (id, parts) => { offs[id] = len; put(id + ' 0 obj\n'); for (const b of [].concat(parts)) put(b); put('\nendobj\n'); };
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Count ${nPg} /Kids [${pages.map((_, i) => pageId(i) + ' 0 R').join(' ')}] >>`);
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  images.forEach((im, i) => obj(imgId(i), [`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`, im.bytes, '\nendstream']));
+  const xo = images.map((_, i) => `/Im${i} ${imgId(i)} 0 R`).join(' ');
+  pages.forEach((ops, i) => {
+    obj(pageId(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PDF_W} ${PDF_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ${xo} >> >> /Contents ${pageId(i) + 1} 0 R >>`);
+    const b = enc(ops);
+    obj(pageId(i) + 1, [`<< /Length ${b.length} >>\nstream\n`, b, '\nendstream']);
+  });
+  const xref = len;
+  put(`xref\n0 ${total + 1}\n0000000000 65535 f \n`);
+  for (let id = 1; id <= total; id++) put(String(offs[id]).padStart(10, '0') + ' 00000 n \n');
+  put(`trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+function sheetPdf() {
+  const pages = [], images = []; let ops = '', y = PDF_M;   // y: points down from the top of the page
+  const Y = t => pf(PDF_H - t);
+  const text = (t, x, base, size, o = {}) => { ops += `BT /${o.bold ? 'F2' : 'F1'} ${size} Tf ${o.grey ? '0.4' : '0'} g ${pf(x)} ${Y(base)} Td ${pdfStr(t)} Tj ET\n`; return textW(t, size, o.bold); };
+  const circle = (x, yt, r, fill) => { const k = 0.5523 * r, X = x, Yc = PDF_H - yt;
+    ops += `0 G 0.8 w ${pf(X + r)} ${pf(Yc)} m ${pf(X + r)} ${pf(Yc + k)} ${pf(X + k)} ${pf(Yc + r)} ${pf(X)} ${pf(Yc + r)} c ${pf(X - k)} ${pf(Yc + r)} ${pf(X - r)} ${pf(Yc + k)} ${pf(X - r)} ${pf(Yc)} c ` +
+      `${pf(X - r)} ${pf(Yc - k)} ${pf(X - k)} ${pf(Yc - r)} ${pf(X)} ${pf(Yc - r)} c ${pf(X + k)} ${pf(Yc - r)} ${pf(X + r)} ${pf(Yc - k)} ${pf(X + r)} ${pf(Yc)} c ${fill ? '0 g B' : 'S'}\n`; };
+  // header: title, date line, legend
+  text(document.querySelector('.page h1').textContent.trim(), PDF_M, y + 13, 14, { bold: true }); y += 19;
+  text($('sub').textContent, PDF_M, y + 8, 8, { grey: true }); y += 13;
+  let x = PDF_M; const lb = y + 7, lm = PDF_H - (lb - 2.5);
+  ops += `0 G 2 w [] 0 d ${pf(x)} ${pf(lm)} m ${pf(x + 22)} ${pf(lm)} l S\n`; x += 26; x += text('best run (hive up unless set down)', x, lb, 7, { grey: true }) + 12;
+  ops += `0 G 1.2 w 1 J [0.5 2.5] 0 d ${pf(x)} ${pf(lm)} m ${pf(x + 22)} ${pf(lm)} l S [] 0 d 0 J\n`; x += 26; x += text('missed shot / timed out', x, lb, 7, { grey: true }) + 12;
+  circle(x + 2.5, lb - 2.5, 2.5, true); x += 8; x += text('shot', x, lb, 7, { grey: true }) + 10;
+  circle(x + 2.5, lb - 2.5, 2.5, false); x += 8; x += text('start', x, lb, 7, { grey: true }) + 10;
+  x += text('12s', x, lb, 7, { bold: true }) + 3; text('estimated time at each stop (nearest second)', x, lb, 7, { grey: true });
+  y += 16;
+  // the maps, two per row as on screen (an empty cell keeps its place)
+  const colW = (PDF_W - 2 * PDF_M - PDF_GAP) / 2, cells = [...$('grid').children], rows = [];
+  for (let i = 0; i < cells.length;) {
+    if (cells[i].classList.contains('startimg')) rows.push([cells[i++]]);
+    else { rows.push(cells.slice(i, i + 2).filter(c => !c.classList.contains('startimg'))); i += rows[rows.length - 1].length; }
+  }
+  const jpeg = (src, w, h) => { const flat = document.createElement('canvas'); flat.width = w; flat.height = h;
+    const fx = flat.getContext('2d'); fx.fillStyle = '#fff'; fx.fillRect(0, 0, w, h); fx.drawImage(src, 0, 0, w, h);
+    images.push({ w, h, bytes: Uint8Array.from(atob(flat.toDataURL('image/jpeg', 0.92).split(',')[1]), ch => ch.charCodeAt(0)) }); return images.length - 1; };
+  const picture = (n, x0, top, w, h) => { ops += `q ${pf(w)} 0 0 ${pf(h)} ${pf(x0)} ${Y(top + h)} cm /Im${n} Do Q\n0 G 0.75 w [] 0 d ${pf(x0)} ${Y(top + h)} ${pf(w)} ${pf(h)} re S\n`; };
+  const hOf = c => { const cv = c.querySelector('canvas'); return cv ? 12 + colW * cv.height / cv.width + c.querySelectorAll('.notes').length * 12 + 9 : 0; };
+  for (const row of rows) {
+    const im = row[0] && row[0].classList.contains('startimg') ? row[0].querySelector('img') : null;
+    const rh = im ? 12 + colW * im.naturalHeight / im.naturalWidth + 9 : Math.max(0, ...row.map(hOf));
+    if (!rh) { y += 12; continue; }
+    if (y + rh > PDF_H - PDF_M && y > PDF_M + 1) { pages.push(ops); ops = ''; y = PDF_M; }
+    if (im) {   // the starting locations picture: one map wide, centered
+      const t = 'Plan starting locations', ih = colW * im.naturalHeight / im.naturalWidth, x0 = (PDF_W - colW) / 2;
+      text(t, (PDF_W - textW(t, 8.5, true)) / 2, y + 8.5, 8.5, { bold: true });
+      picture(jpeg(im, im.naturalWidth, im.naturalHeight), x0, y + 12, colW, ih);
+      y += rh; continue;
+    }
+    row.forEach((c, k) => {
+      const cv = c.querySelector('canvas'); if (!cv) return;
+      const x0 = PDF_M + k * (colW + PDF_GAP), name = (c.querySelector('.name') || {}).textContent || '', stats = (c.querySelector('.stats') || {}).textContent || '';
+      // a long name (with its start point) squeezes the stats smaller rather than running into them
+      let ns = 8.5, ss = 6.5;
+      if (stats) { ss = Math.min(6.5, (colW - textW(name, ns, true) - 8) / textW(stats, 1)); if (ss < 5) { ss = 5; ns = Math.min(8.5, (colW - textW(stats, ss) - 8) / textW(name, 1, true)); } }
+      text(name, x0, y + 8.5, ns, { bold: true });
+      if (stats) text(stats, x0 + colW - textW(stats, ss), y + 8.5, ss, { grey: true });
+      const top = y + 12, ih = colW * cv.height / cv.width;
+      picture(jpeg(cv, cv.width, cv.height), x0, top, colW, ih);
+      let ny = top + ih;
+      c.querySelectorAll('.notes').forEach(() => { ny += 12; ops += `0.75 G 0.5 w ${pf(x0)} ${Y(ny)} m ${pf(x0 + colW)} ${Y(ny)} l S\n`; });
+    });
+    y += rh;
+  }
+  pages.push(ops);
+  return buildPdf(pages, images);
+}
+$('btnPdf').onclick = async () => {
+  let dir = projectDir;
+  if (dir) {
+    try { if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = null; } catch (e) { dir = null; }
+  }
+  let blob; try { blob = sheetPdf(); } catch (e) { status('Could not make the PDF: ' + e.message, 'bad'); return; }
+  if (dir) {
+    try {
+      const w = await (await (await dir.getDirectoryHandle('doc', { create: true })).getFileHandle(PDF_NAME, { create: true })).createWritable();
+      await w.write(blob); await w.close();
+      status('Saved doc/' + PDF_NAME + ' (' + new Date().toLocaleTimeString() + ')'); return;
+    } catch (e) { status('Could not save into doc/: ' + e.message + ' (downloaded it instead)', 'bad'); }
+  } else status('No write access to the project folder (Set project folder to save into doc/): downloaded ' + PDF_NAME + ' instead.', 'bad');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = PDF_NAME; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
 (async () => {
   let h = null; try { h = (await idbGet('projectDir')) || (await idbGet('hiveDir')); } catch (e) {}
   if (h) await connect(h, false);

@@ -5,6 +5,12 @@ window.PLAN_ROUTES = {
     "betterShot": {
       "gardenStart": {"h":180,"via":[[28.5,14]]}
     },
+    "cornerPL": {
+      "cornerPLApproach": {"h":90}
+    },
+    "cornerPLApproach": {
+      "topFlowerShot": {"h":100,"via":[[37.5,116.5],[30,111]]}
+    },
     "flowerLane": {
       "allianceWall": {"h":90,"via":[[29.5,89.5]]},
       "corner": {"h":-180},
@@ -16,6 +22,10 @@ window.PLAN_ROUTES = {
     "gardenCorner": {
       "gardenClose": {"h":-90,"mx":40},
       "tiltCheck": {"h":-90,"via":[[8.5,15]],"mx":40}
+    },
+    "gardenLane": {
+      "cornerPL": {"h":90,"via":[[33.5,90.5]]},
+      "preload": {"h":90}
     },
     "gardenShot": {
       "gardenStart2": {"h":-90},
@@ -37,7 +47,14 @@ window.PLAN_ROUTES = {
     "parkRight": {
       "allianceWall": {"h":-180}
     },
+    "preload": {
+      "preloadApproach": {"h":90}
+    },
+    "preloadApproach": {
+      "topFlowerShot": {"h":-170,"via":[[31,111],[38,79.5]]}
+    },
     "tiltCheck": {
+      "cornerPL": {"h":90},
       "flowerLane": {"h":-90,"via":[[37,90.5],[39,30]]},
       "gardenCorner": {"h":100,"via":[[19.5,14]]},
       "gardenStart": {"h":-90},
@@ -45,6 +62,7 @@ window.PLAN_ROUTES = {
       "leftStage": {"h":90},
       "loadingShot1": {"h":90,"via":[[22.5,114],[29,61.5]]},
       "parkRight": {"h":-90,"via":[[24,76.5]]},
+      "preload": {"h":90,"via":[[13.5,58.5]]},
       "tiltCheck": {"h":90}
     },
     "topFlowerShot": {
@@ -65,10 +83,13 @@ window.PLAN_ROUTES = {
       "topFlowerShot": {"h":180}
     },
     "parkRight": {
+      "allianceWall": {"h":-180,"via":[[15,88.5]]},
+      "cornerPL": {"h":90,"via":[[26.5,92]]},
       "flowerLane": {"h":90,"via":[[27.5,95]]},
       "gardenShot": {"h":90,"via":[[30,45],[24,92]]},
       "leftStage": {"h":90,"via":[[9,53],[19.5,94]]},
-      "tiltCheck": {"h":90,"via":[[13.5,34],[20,89]]},
+      "preload": {"h":90,"via":[[20,81.5]]},
+      "tiltCheck": {"h":90,"via":[[18.5,36],[20,89]]},
       "topFlowerShot": {"h":180,"via":[[49,118.5],[32.5,99.5]]}
     }
   }

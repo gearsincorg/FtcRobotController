@@ -56,6 +56,7 @@
   .tree .blk.mv { border-left: 4px solid var(--mv); background: color-mix(in srgb, var(--mv) 9%, transparent); margin-top: 1px; }
   .tree .blk.mv.sel { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .tree .blk.mvsel { outline: 1px dashed var(--mv); }
+  .tree .blk.mv.playing { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--mv) 24%, transparent); }   /* the move the animation is in (as the Blocks tab's marker) */
   .tree .mvhead { font-size: 11px; font-weight: 600; color: var(--mv); margin: 6px 0 0 2px; }
   .tree .blk .err { color: var(--bad); font-weight: 700; }
   .tree .blk .wrn { color: var(--warn); font-weight: 700; }
@@ -123,7 +124,7 @@
     <button id="btnUndo" disabled hidden>↶ Undo</button><button id="btnRedo" disabled hidden>↷ Redo</button>
     <button id="btnLoad" hidden title="Open a plan file from anywhere">Load…</button>
     <button id="btnHive" onclick="window.open('hive.html', '_blank')" title="The Hive: run two saved plans together against a simulated hive (display only)">Open The Hive</button>
-    <button id="btnSheet" onclick="window.open('sheet.html', '_blank')" title="Path Sheet: every saved plan on one printable page, Loading plans left, Flower plans right">Path Sheet</button>
+    <button id="btnSheet" onclick="window.open('sheet.html', '_blank')" title="Path Sheet: every saved plan as a small map, in a fixed order, to print or save as doc/AutonomousPaths.pdf">Path Sheet</button>
     <span id="projStatus" class="msg" style="flex-basis:100%;margin:0"></span>
     <input type="file" id="fileIn" accept=".json,application/json" hidden>
   </span>
@@ -615,7 +616,24 @@ function hitsRobot(pts, h0, h1, k) {
 function drawRobot(x, y, hDeg, col, w) { FIELDKIT.drawRobot({ cx, px, py }, robotSize(), x, y, hDeg, col, w); }
 
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
-const simTip = new WeakSet();   // check hive blocks previewed as TIPPED (view only: never saved, never sent to the robot; reset by reload / undo that rebuilds blocks)
+// Which way each check hive goes for the map, estimate, Play and the Path Sheet's solid "best run" (2026-12-10).
+// Saved in the plan as simDown: true on the checkHive block (and in its move's tune, so a rebuild keeps it); the robot
+// ignores it.  simFlip: checks flipped for preview only on a LOCKED plan (never saved; reset by reload).
+const simFlip = new WeakSet();
+const simDown = b => !!b.simDown !== simFlip.has(b);
+function toggleSim(b) {
+  if (plan.locked) { if (simFlip.has(b)) simFlip.delete(b); else simFlip.add(b); flash('\u{1F512} Locked plan: this Sim choice is a preview only and is not saved. Unlock to save it as the plan\u2019s best route.'); }
+  else {
+    if (b.simDown) delete b.simDown; else b.simDown = true;
+    const m = b.move && plan.moves && PLAYBOOK.findMove(plan.moves, b.move);
+    if (m) {   // the move's tune holds it too, so a rebuild from the moves keeps it
+      if (b.simDown) { m.tune = m.tune || {}; m.tune[b.part] = m.tune[b.part] || {}; m.tune[b.part].simDown = true; }
+      else if (m.tune && m.tune[b.part]) { delete m.tune[b.part].simDown; if (!Object.keys(m.tune[b.part]).length) delete m.tune[b.part]; if (!Object.keys(m.tune).length) delete m.tune; }
+    }
+    save();
+  }
+  lastSim = simulate(); anim.t = 0; renderAll();
+}
 function simulate() {
   const out = { segs: [], warn: [], time: 0, worst: 0, moves: [], spans: [], start: null };
   let flags = new Set();   // flags set so far along the expected path (the one the estimate and the animation follow)
@@ -685,9 +703,9 @@ function simulate() {
       case 'waitHiveUp': return { pos, time: (b.timeoutMs || 0) / 1000 };
       case 'flower': return { pos, time: 0.2 };
       case 'checkHive': {
-        // Preview only: simTip (the Up / Tipped button on the block's row) picks the branch the map, estimate and animation follow.
+        // simDown (the Sim: up / down button on the block's row, saved in the plan) picks the branch the map, estimate and animation follow.
         const f0 = flags, fl = String(b.remember || '').trim();
-        const tipped = simTip.has(b), takenAlt = alt === 2 ? 2 : 1;
+        const tipped = simDown(b), takenAlt = alt === 2 ? 2 : 1;
         if (fl) ever.add(fl);
         const fTip = new Set(f0); if (fl) fTip.add(fl);
         const a = run(b.ifUp, pos, tipped ? 2 : takenAlt, out, at, tipped ? [] : gh), fUp = flags;
@@ -944,13 +962,14 @@ function animPose(sim, t) {   // where the robot is t seconds into the plan
   }
   return q;
 }
-function updateAnimMarker() {   // a subtle marker on the Blocks row(s) active at the playhead
+function updateAnimMarker() {   // a subtle marker on the Blocks row(s), and their Playbook move(s), active at the playhead
   for (const r of rowOf.values()) r.classList.remove('playing');
+  for (const r of mvRowOf.values()) r.classList.remove('playing');
   if (!anim.show || !lastSim) return;
   const total = lastSim.time, end = anim.t >= total - 1e-9;
   for (const sp of lastSim.spans) {
     if (!(sp.t1 > sp.t0)) continue;
-    if (end ? sp.t1 >= total - 1e-9 : (anim.t >= sp.t0 && anim.t < sp.t1)) { const r = rowOf.get(sp.b); if (r) r.classList.add('playing'); }
+    if (end ? sp.t1 >= total - 1e-9 : (anim.t >= sp.t0 && anim.t < sp.t1)) { const r = rowOf.get(sp.b); if (r) r.classList.add('playing'); const mr = sp.b && sp.b.move && mvRowOf.get(sp.b.move); if (mr) mr.classList.add('playing'); }
   }
 }
 function animUI() {
@@ -1219,6 +1238,7 @@ function summary(b) {
   }
 }
 const rowOf = new Map();   // block -> its row in the Blocks list (for the animation marker)
+const mvRowOf = new Map();   // move id -> its row in the Playbook list (for the animation marker)
 function renderTree() {
   const root = document.getElementById('tree'); root.innerHTML = ''; rowOf.clear(); treeMovesSeen.clear();
   root.appendChild(listEl(plan.blocks, 'main sequence', true));
@@ -1303,10 +1323,10 @@ function listEl(list, name, isRoot) {
     }
     if (b.type === 'checkHive') {   // preview which way the hive goes, for Play and the map only
       const sb = document.createElement('button'); sb.className = 'small simbtn';
-      const tp = simTip.has(b);
+      const tp = simDown(b);
       sb.textContent = tp ? 'Sim: down' : 'Sim: up';
-      sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check. Click to switch between hive up and hive down.';
-      sb.onclick = e => { e.stopPropagation(); if (simTip.has(b)) simTip.delete(b); else simTip.add(b); lastSim = simulate(); anim.t = 0; renderAll(); };
+      sb.title = 'Which branch the map, time estimate, Play and the Path Sheet\'s solid best run follow for this check (saved in the plan; the robot ignores it). Click to switch between hive up and hive down.';
+      sb.onclick = e => { e.stopPropagation(); toggleSim(b); };
       row.insertBefore(sb, row.children[1]);
     }
     wrap.appendChild(row);
@@ -1758,12 +1778,12 @@ function pbFill() {   // make the blocks from the moves (no questions; for a new
   if (!plan.moves) return;
   const r = PLAYBOOK.build(plan, POINTS); plan.startPose = r.startPose; plan.blocks = r.blocks; pbHand = false;
 }
-function pbApply() {   // rebuild the blocks after a move edit, keeping the Sim choices of tip checks
+function pbApply() {   // rebuild the blocks after a move edit, keeping the preview-only Sim flips of tip checks (saved ones are in the moves' tune)
   const keep = new Set();
-  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && simTip.has(b) && b.move) keep.add(b.move + '|' + b.part); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && simFlip.has(b) && b.move) keep.add(b.move + '|' + b.part); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
   pbBusy = true;
   try { pbFill(); } finally { pbBusy = false; }
-  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && keep.has(b.move + '|' + b.part)) simTip.add(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && keep.has(b.move + '|' + b.part)) simFlip.add(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
   selected = null; save(); renderAll();
 }
 function pbEdit(fn) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks
@@ -1848,7 +1868,7 @@ async function saveRoute(b, k, spec, name) {
 }
 function renderMoves() {
   const tree = document.getElementById('mvTree'), banner = document.getElementById('pbBanner'), add = document.getElementById('mvAdd'), props = document.getElementById('mvProps');
-  tree.innerHTML = ''; add.innerHTML = ''; props.innerHTML = '';
+  tree.innerHTML = ''; add.innerHTML = ''; props.innerHTML = ''; mvRowOf.clear();
   if (!plan.moves) {
     pbResult = null;
     banner.innerHTML = '<div class="hint">This plan was made block by block: it has no moves. It can still be edited on the Blocks tab.</div>';
@@ -2004,15 +2024,16 @@ function mvListEl(list, name, owner, target, probs) {
     const row = document.createElement('div');
     row.className = 'blk mv' + (m.id === selMoveId ? ' sel' : '');
     row.style.setProperty('--mv', mvColor(m.id));
+    mvRowOf.set(m.id, row);
     const pr = probs.get(m.id) || [], bad = pr.some(p => p.bad);
     row.innerHTML = `<div class="t">${pr.length ? `<span class="${bad ? 'err' : 'wrn'}" title="${esc(pr.map(p => p.text).join('\n'))}">${bad ? '⛔' : '⚠'}</span> ` : ''}<b>${esc(PLAYBOOK.describe(m))}</b></div>`;
     row.onclick = e => { if (e.target.tagName === 'BUTTON') return; selMoveId = m.id; const bl = blocksOfMove(m.id); selected = m.move === 'start' ? START : bl.find(b => b.type === 'goto') || null; renderAll(); };
     if (m.move === 'tipCheck') {   // preview which way the hive goes (as on the Blocks tab)
       const cb = blocksOfMove(m.id).find(b => b.type === 'checkHive');
       if (cb) {
-        const sb = document.createElement('button'); sb.className = 'small simbtn'; sb.textContent = simTip.has(cb) ? 'Sim: down' : 'Sim: up';
-        sb.title = 'Preview only (not saved): which branch the map, time estimate and Play follow for this check.';
-        sb.onclick = e => { e.stopPropagation(); if (simTip.has(cb)) simTip.delete(cb); else simTip.add(cb); lastSim = simulate(); anim.t = 0; renderAll(); };
+        const sb = document.createElement('button'); sb.className = 'small simbtn'; sb.textContent = simDown(cb) ? 'Sim: down' : 'Sim: up';
+        sb.title = 'Which branch the map, time estimate, Play and the Path Sheet\'s solid best run follow for this check (saved in the plan; the robot ignores it).';
+        sb.onclick = e => { e.stopPropagation(); toggleSim(cb); };
         row.appendChild(sb);
       }
     }

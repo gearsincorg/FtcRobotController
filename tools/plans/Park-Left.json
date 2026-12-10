@@ -2,7 +2,7 @@
   "name": "Park-Left",
   "version": 1,
   "startPose": {
-    "point": "Corner",
+    "point": "PL",
     "pointId": "p23",
     "x": 18,
     "y": 134,
