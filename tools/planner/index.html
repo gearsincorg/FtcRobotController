@@ -104,6 +104,7 @@
   /* locked plan: the parts that edit it are inert and dimmed (selecting a block or point to look at it still works) */
   body.locked .lockable { opacity: .55; }
   body.locked .tree .blk button:not(.simbtn) { display: none; }
+  body.locked .lockdim { opacity: .55; }
   #btnLock.on { background: var(--warn); color: #000; border-color: var(--warn); }
 </style>
 </head>
@@ -1040,7 +1041,7 @@ cv.addEventListener('pointerdown', e => {
     let lb = null, ld = 1e9; const lt = 9 / S * 1.6;
     for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); const o = h.b || (h.kind === 'start' || h.kind === 'starthead' ? START : null); if (o && d < lt && d < ld) { lb = o; ld = d; } }
     if (!lb) { const ps = pathAt(p); if (ps) lb = ps.b; }
-    selected = lb; renderAll();
+    selected = lb; renderAll(); lockedTip('\u{1F512} This plan is locked: you can click blocks on the map to look at them, but not move or add. Unlock it (the Locked button under the map) to edit.');
     return;
   }
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
@@ -1130,7 +1131,8 @@ function viaAt(p) {   // the via handle under field position p, or null
 }
 function removeVia(h) { h.b.via.splice(h.i, 1); selected = h.b; save(); renderAll(); }
 cv.addEventListener('dblclick', e => {   // double-click a path to add a via point there; double-click a ■ to remove it
-  if (tool !== 'sel' || plan.locked) return;
+  if (plan.locked) { lockedTip(); return; }
+  if (tool !== 'sel') return;
   const p = fieldPt(e), v = viaAt(p);
   if (v) { removeVia(v); return; }
   const best = pathAt(p);
@@ -1149,7 +1151,7 @@ function pathAt(p) {   // the drawn goto path within 3 in of field position p (t
   return best;
 }
 cv.addEventListener('contextmenu', e => {   // right-click a ■ to remove it
-  if (plan.locked) return;
+  if (plan.locked) { if (viaAt(fieldPt(e))) { e.preventDefault(); lockedTip(); } return; }
   const v = viaAt(fieldPt(e));
   if (v) { e.preventDefault(); removeVia(v); }
 });
@@ -1174,7 +1176,7 @@ try { showTab(localStorage.getItem('plannerTab') || 'playbook'); } catch (e) { s
 
 // ---------- tools ----------
 function setTool(t) {
-  if (plan && plan.locked && t !== 'sel') { flash('This plan is locked: unlock it to add or draw.'); t = 'sel'; }
+  if (plan && plan.locked && t !== 'sel') { lockedTip(); t = 'sel'; }
   tool = t;
   if (t === 'goto') showTab('blocks'); else if (t === 'point' || t === 'keep') showTab('field');   // show the list the new item goes into
   for (const [id, n] of [['toolSel', 'sel'], ['toolGoto', 'goto'], ['toolPoint', 'point'], ['toolKeep', 'keep']]) document.getElementById(id).classList.toggle('on', n === t);
@@ -1187,7 +1189,7 @@ document.getElementById('toolKeep').onclick = () => setTool('keep');
 
 // ---------- block list ----------
 function addBlock(b) {
-  if (plan.locked) return;
+  if (plan.locked) { lockedTip(); return; }
   const list = addList || plan.blocks;
   const owner = ownerBlock(list);
   if (owner && owner.type === 'path' && b.type !== 'goto') { flash('A path only holds gotos: click “main sequence” (or another list) first, or wrap the path in a parallel.'); return; }
@@ -1275,8 +1277,8 @@ function listEl(list, name, isRoot) {
     }
     row.onclick = e => { if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'INPUT') { selected = b; renderAll(); } };
     // Drag a row onto the top half of another row (goes before it) or the bottom half (after it).
-    row.draggable = !plan.locked;
-    row.ondragstart = e => { dragBlock = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.type); row.classList.add('dragging'); e.stopPropagation(); };
+    row.draggable = true;
+    row.ondragstart = e => { if (plan.locked) { e.preventDefault(); e.stopPropagation(); lockedTip(); return; } dragBlock = b; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', b.type); row.classList.add('dragging'); e.stopPropagation(); };
     row.ondragend = () => { dragBlock = null; renderTree(); };
     row.ondragover = e => {
       if (!dragBlock || dragBlock === b || !canDrop(dragBlock, list)) return;
@@ -1328,7 +1330,7 @@ function canDrop(b, targetList) {
   return !inside(b);
 }
 function dropBlock(targetList, index) {
-  if (plan.locked) return;
+  if (plan.locked) { lockedTip(); return; }
   const b = dragBlock; dragBlock = null;
   if (!b || !canDrop(b, targetList)) { renderTree(); return; }
   const from = findParent(plan.blocks, b), i = from.indexOf(b);
@@ -1338,7 +1340,7 @@ function dropBlock(targetList, index) {
   selected = b; save(); renderAll();
 }
 function move(list, i, d) {
-  if (plan.locked) return;
+  if (plan.locked) { lockedTip(); return; }
   const j = i + d; if (j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]]; save(); renderAll();
 }
@@ -1360,7 +1362,7 @@ function updateClipUI() {
   let have = 0; try { have = JSON.parse(clipGet()).blocks.length; } catch (e) {}
   info.textContent = (n ? n + ' ticked' : 'none ticked') + (have ? ' · ' + have + ' copied' : '');
   document.getElementById('clipCopy').disabled = !n;
-  document.getElementById('clipPaste').disabled = !!(plan && plan.locked);
+  document.getElementById('clipPaste').classList.add('lockdim');   // dimmed when locked; a click explains
 }
 function cleanBlock(b) {   // a pasted block: known type, every list present (throws on junk)
   if (!b || !SCHEMA[b.type]) throw new Error('unknown block type ' + (b && b.type));
@@ -1377,7 +1379,7 @@ document.getElementById('clipCopy').onclick = () => {
 };
 document.getElementById('clipClear').onclick = () => { clipSel.clear(); renderTree(); updateClipUI(); };
 document.getElementById('clipPaste').onclick = async () => {
-  if (plan.locked) { flash('This plan is locked: unlock it to paste.'); return; }
+  if (plan.locked) { lockedTip('\u{1F512} This plan is locked: unlock it to paste.'); return; }
   let text = null;
   try { const t = await navigator.clipboard.readText(); if (t && t.includes('plannerBlocks')) text = t; } catch (e) {}
   if (!text) text = clipGet();
@@ -1536,6 +1538,22 @@ const projStatus = (text, cls) => { const el = document.getElementById('projStat
 // movement seen yet they use the bottom-right corner (the CSS default).
 let lastPtr = null;
 for (const ev of ['pointermove', 'pointerdown']) document.addEventListener(ev, e => { lastPtr = { x: e.clientX, y: e.clientY }; }, true);
+// A locked plan explains itself: any try to change it (map click, a dimmed card, a move or block edit, dragging a
+// row) pops up this tip. Debounced so a burst of clicks or a drag shows it once.
+let lockTipAt = 0;
+function lockedTip(text) {
+  const now = Date.now(); if (now - lockTipAt < 2500) return; lockTipAt = now;
+  flash(text || '\u{1F512} This plan is locked: unlock it (the Locked button under the map) to change it.');
+}
+// Clicks on the dimmed (inert) parts of a locked plan never reach them, so look for them by position here.
+document.addEventListener('pointerdown', e => {
+  if (!plan || !plan.locked || e.button !== 0) return;
+  for (const el of document.querySelectorAll('.lockable')) {
+    if (!el.offsetParent) continue;   // hidden (another tab)
+    const r = el.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { lockedTip(); return; }
+  }
+}, true);
 function flash(text) {
   const el = document.getElementById('saveMsg'); el.textContent = text;
   if (lastPtr) {
@@ -1713,7 +1731,7 @@ function updateLockUI() {
   if (bh) { if (bh.dataset.orig === undefined) bh.dataset.orig = bh.innerHTML; bh.innerHTML = L ? '<b>🔒 This plan is locked: blocks cannot be modified. Click the Locked button under the map to unlock it.</b>' : bh.dataset.orig; bh.style.color = L ? 'var(--warn)' : ''; }
   b.classList.toggle('on', L); b.textContent = L ? '🔒 Locked' : '🔓 Lock';
   document.querySelectorAll('.lockable').forEach(el => { if (L) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
-  for (const id of ['toolGoto', 'toolPoint', 'toolKeep']) document.getElementById(id).disabled = L;
+  for (const id of ['toolGoto', 'toolPoint', 'toolKeep']) document.getElementById(id).classList.add('lockdim');   // dimmed when locked; a click explains
   if (L && tool !== 'sel') setTool('sel');
 }
 document.getElementById('btnLock').onclick = () => {
@@ -1749,7 +1767,7 @@ function pbApply() {   // rebuild the blocks after a move edit, keeping the Sim 
   selected = null; save(); renderAll();
 }
 function pbEdit(fn) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks
-  if (plan.locked) { flash('This plan is locked: unlock it to change it.'); return; }
+  if (plan.locked) { lockedTip(); return; }
   if (pbHand && !confirm('The blocks were changed by hand (blocks added, removed or moved). Rebuilding them from the moves loses those changes (Undo brings them back). Go on?')) { renderAll(); return; }
   fn(); PLAYBOOK.giveIds(plan.moves); pbApply();
 }
@@ -1806,7 +1824,7 @@ function routeButton(b) {
   return btn;
 }
 async function saveRoute(b, k, spec, name) {
-  if (plan.locked) return;
+  if (plan.locked) { lockedTip(); return; }
   if (k.found && !confirm(`Change the standard route ${name}?\n\nPlans that already use it keep their current path (as a tuned value on that move) until you press Reset tuned values there.`)) return;
   const tables = PLAYBOOK.routes(), t = k.table === 'park' ? tables.park : tables.routes;
   (t[k.to] = t[k.to] || {})[k.from] = spec;
@@ -1838,7 +1856,7 @@ function renderMoves() {
     b.title = 'Replace the blocks with a new playbook plan (start at the garden end). Undo brings the blocks back.';
     b.className = 'lockable';
     b.onclick = () => {
-      if (plan.locked) return;
+      if (plan.locked) { lockedTip(); return; }
       if (plan.blocks.length && !confirm('Replace this plan\'s blocks with a new playbook plan (start at the garden end)? Undo brings them back.')) return;
       plan.moves = [{ id: 'm1', move: 'start', at: 'garden' }]; selMoveId = 'm1'; moveAdd = null; pbHand = false; pbApply();
     };
@@ -1852,7 +1870,7 @@ function renderMoves() {
     banner.innerHTML = '<div class="msg warn">⚠ The blocks were changed by hand (added, removed or moved), so they no longer match these moves. Number changes are fine: they are kept with their move.</div>';
     const b = document.createElement('button'); b.textContent = 'Rebuild the blocks from the moves'; b.className = 'lockable';
     b.title = 'Throws away the hand changes to the blocks (Undo brings them back)';
-    b.onclick = () => { if (!plan.locked && confirm('Rebuild the blocks from the moves? The hand changes are lost (Undo brings them back).')) { pbHand = false; pbApply(); } };
+    b.onclick = () => { if (plan.locked) { lockedTip(); return; } if (confirm('Rebuild the blocks from the moves? The hand changes are lost (Undo brings them back).')) { pbHand = false; pbApply(); } };
     banner.appendChild(b);
   }
   const probs = new Map();   // move id -> [{bad, text}]
@@ -2011,8 +2029,8 @@ function mvListEl(list, name, owner, target, probs) {
     const isStart = m.move === 'start' && list === plan.moves && i === 0;
     const after = e => { const r = row.getBoundingClientRect(); return isStart || e.clientY > r.top + r.height / 2; };
     if (!isStart) {
-      row.draggable = !plan.locked;
-      row.ondragstart = e => { dragMove = m; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', m.move); row.classList.add('dragging'); e.stopPropagation(); };
+      row.draggable = true;
+      row.ondragstart = e => { if (plan.locked) { e.preventDefault(); e.stopPropagation(); lockedTip(); return; } dragMove = m; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', m.move); row.classList.add('dragging'); e.stopPropagation(); };
       row.ondragend = () => { dragMove = null; row.classList.remove('dragging'); };
     }
     row.ondragover = e => {
