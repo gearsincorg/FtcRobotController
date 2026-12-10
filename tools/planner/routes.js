@@ -54,7 +54,7 @@ window.PLAN_ROUTES = {
       "topFlowerShot": {"h":-170,"via":[[31,111],[38,79.5]]}
     },
     "tiltCheck": {
-      "cornerPL": {"h":90},
+      "cornerPL": {"h":90,"via":[[32.5,116.5]]},
       "flowerLane": {"h":-90,"via":[[37,90.5],[39,30]]},
       "gardenCorner": {"h":100,"via":[[19.5,14]]},
       "gardenStart": {"h":-90},
@@ -62,7 +62,7 @@ window.PLAN_ROUTES = {
       "leftStage": {"h":90},
       "loadingShot1": {"h":90,"via":[[22.5,114],[29,61.5]]},
       "parkRight": {"h":-90,"via":[[24,76.5]]},
-      "preload": {"h":90,"via":[[13.5,58.5]]},
+      "preload": {"h":90,"via":[[24,59]]},
       "tiltCheck": {"h":90}
     },
     "topFlowerShot": {
@@ -75,6 +75,7 @@ window.PLAN_ROUTES = {
   },
   "park": {
     "parkLeft": {
+      "allianceWall": {"h":180,"via":[[17.5,98.5]]},
       "flowerLane": {"h":90,"via":[[24,116]]},
       "gardenShot": {"h":-60,"via":[[69.5,127],[58.5,119.5]]},
       "gardenShot2": {"h":-180,"via":[[30,46.5],[48,125.5]]},
@@ -89,7 +90,7 @@ window.PLAN_ROUTES = {
       "gardenShot": {"h":90,"via":[[30,45],[24,92]]},
       "leftStage": {"h":90,"via":[[9,53],[19.5,94]]},
       "preload": {"h":90,"via":[[20,81.5]]},
-      "tiltCheck": {"h":90,"via":[[18.5,36],[20,89]]},
+      "tiltCheck": {"h":90,"via":[[23.5,38],[20,89]]},
       "topFlowerShot": {"h":180,"via":[[49,118.5],[32.5,99.5]]}
     }
   }

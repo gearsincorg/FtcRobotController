@@ -271,10 +271,36 @@
           "part": "contact"
         },
         {
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 0,
+          "move": "m28",
+          "part": "collect"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Tilt check",
+          "pointId": "p3",
+          "x": 24,
+          "y": 24,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 24,
+              "y": 59
+            }
+          ],
+          "timeoutMs": 3600,
+          "move": "m32",
+          "part": "goto"
+        },
+        {
           "type": "shoot",
           "minShootTimeMs": 0,
           "transferOnly": false,
-          "move": "m29",
+          "move": "m32",
           "part": "shoot"
         },
         {
@@ -292,7 +318,7 @@
               "y": 81.5
             }
           ],
-          "timeoutMs": 3100,
+          "timeoutMs": 4000,
           "move": "m27",
           "part": "goto"
         }
@@ -442,6 +468,13 @@
           "part": "contact"
         },
         {
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 0,
+          "move": "m18",
+          "part": "collect"
+        },
+        {
           "type": "goto",
           "label": "",
           "point": "Tilt check",
@@ -452,11 +485,11 @@
           "maxSpeed": 0,
           "via": [
             {
-              "x": 13.5,
-              "y": 58.5
+              "x": 24,
+              "y": 59
             }
           ],
-          "timeoutMs": 3500,
+          "timeoutMs": 3600,
           "move": "m21",
           "part": "goto"
         },
@@ -535,7 +568,7 @@
           "pointId": "p3",
           "x": 24,
           "y": 24,
-          "headingDeg": -90,
+          "headingDeg": 90,
           "maxSpeed": 0,
           "via": [
             {
@@ -571,8 +604,8 @@
           "maxSpeed": 0,
           "via": [
             {
-              "x": 13.5,
-              "y": 34
+              "x": 23.5,
+              "y": 38
             },
             {
               "x": 20,
@@ -585,7 +618,8 @@
         }
       ],
       "move": "m4",
-      "part": "check"
+      "part": "check",
+      "simDown": true
     }
   ],
   "moves": [
@@ -649,8 +683,10 @@
           }
         },
         {
-          "move": "shoot",
-          "id": "m29"
+          "move": "shootAt",
+          "at": "tiltCheck",
+          "flowerUp": "no",
+          "id": "m32"
         },
         {
           "move": "park",
@@ -715,7 +751,12 @@
           "move": "shootAt",
           "at": "tiltCheck",
           "flowerUp": "yes",
-          "id": "m25"
+          "id": "m25",
+          "tune": {
+            "goto": {
+              "headingDeg": 90
+            }
+          }
         },
         {
           "move": "park",
@@ -723,7 +764,13 @@
           "id": "m31"
         }
       ],
-      "id": "m4"
+      "id": "m4",
+      "tune": {
+        "check": {
+          "simDown": true
+        }
+      }
     }
-  ]
+  ],
+  "locked": true
 }

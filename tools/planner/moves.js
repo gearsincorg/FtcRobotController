@@ -101,7 +101,7 @@ const KINDS = {
   // flower: only move the Flower Intake arm
   flower:         { label: 'flower', params: [['position', ['up', 'down', 'bump'], 'down']] },
   // source = preload (2026-12-10, "Harvest Alliance P/L"): the pollen left by the alliance partner at the wall, Preload
-  // approach then in to Preload harvest (9.5, 70.5, on the ball line) at h180, max 20, until stopped; no flower move, no collect.
+  // approach then in to Preload harvest (9.5, 70.5, on the ball line) at h180, max 20, until stopped, then collect 1000/0; no flower move.
   // source = cornerPL (2026-12-10, "Harvest Corner P/L"): the same at the loading-end corner, Corner approach
   // then in to Corner harvest (25.5, 134.5, on the ball line) at h90, max 20, until stopped.
   harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower', 'preload', 'cornerPL'], 'gardenCorner']] },
@@ -291,10 +291,11 @@ function build(plan, points) {
              collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
     } else if (PL_HARVEST[source]) {
       // leg 1 to the approach point is a route in routes.js (routes[approach][from]); leg 2, the slow run in to the
-      // wall, is the same from everywhere.  Two gotos (not a path): the robot stops at the approach point.
+      // wall, is the same from everywhere.  Two gotos (not a path): the robot stops at the approach point.  Then
+      // collect 1000/0 (2026-12-10: Mr Phil wants the intake to finish taking the balls at the wall; no jiggle).
       const [ap, h] = PL_HARVEST[source], r = route(m, ROUTES, ap, from);
       out = (from === ap ? [] : [G(m, pre + 'approach', ap, r.key.found ? r : { h, key: r.key })])
-        .concat(G(m, pre + 'contact', source, { h, mx: 20 }, true));
+        .concat(G(m, pre + 'contact', source, { h, mx: 20 }, true), collectB(m, pre + 'collect', 1000, 0));
     } else if (from === 'leftStage') {   // already at the approach point: only the run in is left
       out = [flowerB(m, pre + 'flower', 'down'), G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true),
              collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
