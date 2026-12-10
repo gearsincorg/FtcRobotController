@@ -4,7 +4,7 @@ window.PLAN_POINTS = {
     {
       "id": "p22",
       "name": "Alliance Wall",
-      "x": 10.5,
+      "x": 10,
       "y": 78.5
     },
     {
