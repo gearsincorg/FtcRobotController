@@ -83,7 +83,7 @@
   <button id="btnProject" title="Pick the FtcRobotController folder (read only) to list tools/plans">Set project folder</button>
   <button id="btnReconnect" hidden title="Chrome asks again each session before reading the project folder">Reconnect</button>
   <button id="btnReload" title="Read the plan list and the two chosen plans again">Reload plans</button>
-  <a href="index.html" class="hint" title="Open the planner (editing)">Open Stinger</a>
+  <button id="btnStinger" onclick="openNamedTab('index.html', 'bb-stinger')" title="Open the planner (editing), or bring its tab to the front">Open Stinger</button>
   <span id="status" class="msg"></span>
 </header>
 <main>
@@ -124,6 +124,18 @@
 <script src="points.js"></script>
 <script src="hive_sim.js"></script>
 <script>
+// One tab each: this page names its own tab, and opening the other page brings its named tab
+// to the front (without reloading it, so unsaved edits are kept) instead of opening a new one.
+// The browser only finds a tab that one of these pages opened (same window group).
+window.name = 'bb-hive';
+function openNamedTab(url, name) {
+  const w = window.open('', name);          // '' finds an existing tab without navigating it
+  if (!w) { window.open(url, name); return; }
+  let blank = false;
+  try { blank = w.location.href === 'about:blank'; } catch (e) { blank = false; }  // other page: can't read it
+  if (blank) w.location.href = url;
+  w.focus();
+}
 "use strict";
 const FK = FIELDKIT, HS = HIVESIM;
 const { FIELD, FIELD_W, GOALS, ART, HIVE_MID_Y } = FK;
