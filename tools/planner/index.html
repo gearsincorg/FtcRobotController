@@ -1041,7 +1041,7 @@ cv.addEventListener('pointerdown', e => {
     let lb = null, ld = 1e9; const lt = 9 / S * 1.6;
     for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); const o = h.b || (h.kind === 'start' || h.kind === 'starthead' ? START : null); if (o && d < lt && d < ld) { lb = o; ld = d; } }
     if (!lb) { const ps = pathAt(p); if (ps) lb = ps.b; }
-    selected = lb; renderAll(); lockedTip('\u{1F512} This plan is locked: you can click blocks on the map to look at them, but not move or add. Unlock it (the Locked button under the map) to edit.');
+    selected = lb; renderAll(); lockedTip();
     return;
   }
   if (tool === 'keep') { keepDraft = { label: 'partner', x1: snap(p.x), y1: snap(p.y), x2: snap(p.x), y2: snap(p.y) }; cv.setPointerCapture(e.pointerId); return; }
@@ -1379,7 +1379,7 @@ document.getElementById('clipCopy').onclick = () => {
 };
 document.getElementById('clipClear').onclick = () => { clipSel.clear(); renderTree(); updateClipUI(); };
 document.getElementById('clipPaste').onclick = async () => {
-  if (plan.locked) { lockedTip('\u{1F512} This plan is locked: unlock it to paste.'); return; }
+  if (plan.locked) { lockedTip(); return; }
   let text = null;
   try { const t = await navigator.clipboard.readText(); if (t && t.includes('plannerBlocks')) text = t; } catch (e) {}
   if (!text) text = clipGet();
@@ -1543,7 +1543,7 @@ for (const ev of ['pointermove', 'pointerdown']) document.addEventListener(ev, e
 let lockTipAt = 0;
 function lockedTip(text) {
   const now = Date.now(); if (now - lockTipAt < 2500) return; lockTipAt = now;
-  flash(text || '\u{1F512} This plan is locked: unlock it (the Locked button under the map) to change it.');
+  flash(text || '\u{1F512} This plan is locked. Change its name, then \u201cUnlock\u201d it and click \u201cSave All\u201d to make a new plan.');
 }
 // Clicks on the dimmed (inert) parts of a locked plan never reach them, so look for them by position here.
 document.addEventListener('pointerdown', e => {
