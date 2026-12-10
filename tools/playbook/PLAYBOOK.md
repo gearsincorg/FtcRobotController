@@ -146,6 +146,14 @@ keeps coming back is a sign that a move is missing.
     has vias.
   - **Leg 2** goes to Left flower (15.5, 48), h180, max30, via 23,48, so the last part is straight and square (F2).
   - Older plans curved straight into the flower; that is in `recipes/original/`.
+- **`preload`** (Stinger: **harvest Alliance P/L**, 2026-12-10): two gotos, no flower move and no collect.
+  - **Leg 1** goes to the named point **Preload approach** (22, 73.5) at h180 on `routes.preloadApproach[from]`
+    (from Top flower Shot: via 31,111 and 36.5,69.5). Skipped when the robot is already there.
+  - **Leg 2** goes to **Preload harvest** (9.5, 70.5; the balls are on y = 70.5), h180, max20, until stopped.
+- **`cornerPL`** (Stinger: **harvest Corner P/L**, 2026-12-10): the same two gotos at the loading-end corner.
+  - **Leg 1** goes to **Corner approach** (26.5, 123) at h90 on `routes.cornerPLApproach[from]`
+    (from Top flower Shot: via 37.5,116.5 and 24.5,112.5). Skipped when the robot is already there.
+  - **Leg 2** goes to **Corner harvest** (25.5, 134.5; the balls are on x = 25.5), h90, max20, until stopped.
 - **`topFlower`**: always part of `topFlowerCycle` (below).
 
 Built-in flower rules (F1–F4):

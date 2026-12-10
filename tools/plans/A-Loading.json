@@ -2,7 +2,7 @@
   "name": "A-Loading",
   "version": 1,
   "startPose": {
-    "point": "Loading start 1",
+    "point": "L1",
     "pointId": "p10",
     "x": 58,
     "y": 134.1,

@@ -23,14 +23,16 @@ const LOC = {
   gardenStart: 'p1', gardenClose: 'p17', gardenCorner: 'p4', tiltCheck: 'p3', leftFlower: 'p6', betterShot: 'p25',
   gardenLane: 'p18', flowerLane: 'p7', topFlowerShot: 'p19', topFlower: 'p8', loadingShot1: 'p11',
   loadingStart: 'p10', corner: 'p23', allianceWall: 'p22', parkLeft: 'p9', parkRight: 'p13', parkMid: 'p21',
-  leftStage: 'p26', gardenShot: 'p27', gardenShot2: 'p28', gardenStart2: 'p29',
+  leftStage: 'p26', gardenShot: 'p27', gardenShot2: 'p28', gardenStart2: 'p29', preloadApproach: 'p31', preload: 'p32',
+  cornerPLApproach: 'p33', cornerPL: 'p34',
 };
 const LOC_LABEL = {
   gardenStart: 'Garden start', gardenClose: 'Garden close', gardenCorner: 'Garden corner', tiltCheck: 'Tilt check',
   leftFlower: 'Left flower', betterShot: 'better shot', gardenLane: 'Garden lane', flowerLane: 'Flower lane',
   topFlowerShot: 'Top flower Shot', topFlower: 'Top flower', loadingShot1: 'Loading shot 1', loadingStart: 'Loading start',
   corner: 'Corner', allianceWall: 'Alliance Wall', leftStage: 'Left flower approach', gardenShot: 'Garden shot', gardenShot2: 'Garden shot 2', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
-  gardenStart2: 'Garden start 2',
+  gardenStart2: 'Garden start 2', preloadApproach: 'Preload approach', preload: 'Preload harvest',
+  cornerPLApproach: 'Corner approach', cornerPL: 'Corner harvest',
 };
 // Any named point can be a place too (2026-12-10, the generic "go to" move): a point with a LOC name above is known by
 // that name (so the moves that care about a place, e.g. the top flower cycle at Top flower Shot, still see it), any
@@ -66,6 +68,8 @@ function routesFileText(r) {   // routes.js as the planner writes it: one line p
 // standard route from where the robot is gets driven straight, with a warning (route()).
 const SHOOT_SPOTS = ['tiltCheck', 'gardenClose', 'gardenShot', 'gardenShot2', 'flowerLane', 'topFlowerShot', 'loadingShot1'];
 const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
+// The P/L harvests (alliance partner's pollen at the wall): source -> [its approach point, heading of the run in]
+const PL_HARVEST = { preload: ['preloadApproach', 180], cornerPL: ['cornerPLApproach', 90] };
 const FLOWER_UP_DELAY_MS = 500;   // flowerUp = upOnTheWay: default wait after the goto starts (as cross to the loading shot)
 
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
@@ -96,7 +100,11 @@ const KINDS = {
   goto:           { label: 'go to', params: [['to', 'point', '']] },
   // flower: only move the Flower Intake arm
   flower:         { label: 'flower', params: [['position', ['up', 'down', 'bump'], 'down']] },
-  harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
+  // source = preload (2026-12-10, "Harvest Alliance P/L"): the pollen left by the alliance partner at the wall, Preload
+  // approach then in to Preload harvest (9.5, 70.5, on the ball line) at h180, max 20, until stopped; no flower move, no collect.
+  // source = cornerPL (2026-12-10, "Harvest Corner P/L"): the same at the loading-end corner, Corner approach
+  // then in to Corner harvest (25.5, 134.5, on the ball line) at h90, max 20, until stopped.
+  harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower', 'preload', 'cornerPL'], 'gardenCorner']] },
   tipCheck:       { label: 'hive check', params: [['at', ['here', 'tiltCheck', 'leftStage', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', ''], ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', 500]], lists: ['up', 'tipped'] },
   retry:          { label: 'retry', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
   // cross to the garden end: ends at Garden lane, or (end = leftStage, 2026-12-09) at the Left flower approach facing
@@ -109,7 +117,7 @@ const KINDS = {
 };
 const LIST_LABEL = { up: 'if up', tipped: 'if down', set: 'if set', notSet: 'if not set', shot: 'if shot', timedOut: 'if timed out' };
 const OPT_LABEL = Object.assign({}, LOC_LABEL, {
-  garden: 'garden', garden2: 'Garden start 2', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
+  garden: 'garden', garden2: 'Garden start 2', preload: 'Alliance P/L', cornerPL: 'Corner P/L', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
   afterShot: 'after the shot', loadingShot: 'loading shot (Flower lane)', left: 'Park left', right: 'Park right',
   mid: 'Park Mid', wall: 'Alliance Wall', yes: 'flower up', no: '', onTheWay: 'down on the way', atSpot: 'down at the spot', upOnTheWay: 'up on the way', auto: 'auto (up on the way after a flower harvest)',
 });
@@ -281,6 +289,12 @@ function build(plan, points) {
       const r = route(m, ROUTES, 'gardenCorner', from);   // routes.js; none: straight in, facing the corner
       out = [G(m, pre + 'goto', 'gardenCorner', r.key.found ? r : { h: -90, mx: 40, key: r.key }, true),
              collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
+    } else if (PL_HARVEST[source]) {
+      // leg 1 to the approach point is a route in routes.js (routes[approach][from]); leg 2, the slow run in to the
+      // wall, is the same from everywhere.  Two gotos (not a path): the robot stops at the approach point.
+      const [ap, h] = PL_HARVEST[source], r = route(m, ROUTES, ap, from);
+      out = (from === ap ? [] : [G(m, pre + 'approach', ap, r.key.found ? r : { h, key: r.key })])
+        .concat(G(m, pre + 'contact', source, { h, mx: 20 }, true));
     } else if (from === 'leftStage') {   // already at the approach point: only the run in is left
       out = [flowerB(m, pre + 'flower', 'down'), G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true),
              collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
@@ -553,6 +567,8 @@ function nextMoves(ws, points) {
   }
   if (at && hasRoute(ROUTES, 'gardenCorner', at) && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
   if (at && (at === 'leftStage' || hasRoute(ROUTES, 'leftStage', at)) && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
+  for (const [s, [ap]] of Object.entries(PL_HARVEST))
+    if (at && (at === ap || hasRoute(ROUTES, ap, at)) && !used(s)) add('harvest ' + OPT_LABEL[s], { move: 'harvest', source: s });
   if (at === 'tiltCheck') for (const s of ['gardenCorner', 'leftFlower']) if (!used(s)) add('retry with ' + LOC_LABEL[s] + ' pollen', { move: 'retry', source: s });
   add('hive check here', { move: 'tipCheck', at: 'here', up: [], tipped: [] });
   if (at && at !== 'tiltCheck' && hasRoute(ROUTES, 'tiltCheck', at)) add('hive check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });

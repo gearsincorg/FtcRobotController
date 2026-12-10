@@ -17,7 +17,10 @@
 // Balls: each robot starts with CAPACITY (4).  A shoot empties it (Good or Miss); a shoot with none does nothing to the
 // hive.  A collect block at a harvest spot (SPOTS, within SPOT_RADIUS) fills the robot, unless that spot has already
 // been harvested by either robot.  A full robot takes nothing and leaves the spot.  Balls picked up while just driving
-// are not modelled.
+// are not modelled, except at the two P/L spots (2026-12-10, Alliance preload and Corner preload: 4 balls in a row
+// against a wall, the moves.js harvest sources preload / cornerPL): there the robot drives in with the intake running
+// and no collect block, so a goto that ends on the spot's point (within DRIVE_IN_RADIUS) harvests it when it arrives.
+// A collect block there works too.
 // Timing is the planner's rough estimate (field.js gotoTime, SHOOT_S, the blocks' own times), the same as Stinger's.
 (function (root) {
 "use strict";
@@ -26,9 +29,11 @@ const { pathPts, plen, gotoTime, pathTimes, poseAlong, robotsOverlap, SHOOT_S, H
 
 const DEFAULTS = { volleysToTip: 2, startVolleys: 1, tipTime: 2.0, seenInterval: 0.2 };
 const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] };
-const CAPACITY = 4, SPOT_RADIUS = 10;
-// the places with balls, by their named point (x, y: used if the point is not in points.js)
-const SPOTS = [{ id: 'p4', name: 'Garden corner', x: 6.5, y: 9.5 }, { id: 'p6', name: 'Left flower', x: 15.5, y: 48 }, { id: 'p8', name: 'Top flower', x: 48, y: 129 }];
+const CAPACITY = 4, SPOT_RADIUS = 10, DRIVE_IN_RADIUS = 3;   // DRIVE_IN_RADIUS < 10: the approach points are 10-11.5 in out
+// the places with balls, by their named point (x, y: used if the point is not in points.js).  driveIn: harvested by
+// driving onto the point (no collect block needed).
+const SPOTS = [{ id: 'p4', name: 'Garden corner', x: 6.5, y: 9.5 }, { id: 'p6', name: 'Left flower', x: 15.5, y: 48 }, { id: 'p8', name: 'Top flower', x: 48, y: 129 },
+  { id: 'p32', name: 'Alliance preload', x: 9.5, y: 70.5, driveIn: true }, { id: 'p34', name: 'Corner preload', x: 25.5, y: 134.5, driveIn: true }];
 const spotsFrom = points => SPOTS.map(s => { const q = (points || []).find(p => p.id === s.id); return q ? { ...s, x: q.x, y: q.y } : { ...s }; });
 const atGarden = pose => pose.y < HIVE_MID_Y;
 const sideName = garden => garden ? 'garden' : 'loading';
@@ -144,6 +149,14 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
       },
     };
   }
+  // A goto ends on a drive-in spot (Alliance / Corner preload): the intake took the balls on the way in.
+  const driveIn = (t, b, key) => {
+    const s = yard.spots.find(q => q.driveIn && Math.hypot(q.x - b.x, q.y - b.y) <= DRIVE_IN_RADIUS);
+    if (!s) return;
+    if (yard.taken.has(s.name)) say(t, 'harvest', `harvest ${s.name}: nothing, ${yard.taken.get(s.name) === idx ? 'this robot' : 'the other robot'} already took it`, key, { got: 0, spot: s.name });
+    else if (R.balls >= CAPACITY) say(t, 'harvest', `harvest ${s.name}: already full`, key, { got: 0, spot: s.name });
+    else { const got = CAPACITY - R.balls; R.balls = CAPACITY; yard.taken.set(s.name, idx); say(t, 'harvest', `harvest ${s.name}: +${got} balls (driven in)`, key, { got, spot: s.name }); }
+  };
   const legDur = new Map();   // goto -> its share of its path block's time
   function node(b, key) {
     switch (b.type) {
@@ -157,7 +170,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
           },
           update(t) {
             const f = dur > 0 ? (t - t0) / dur : 1;
-            if (f >= 1 - 1e-9) { R.pose = { x: b.x, y: b.y, h: h1 }; R.active.delete(key); return true; }
+            if (f >= 1 - 1e-9) { R.pose = { x: b.x, y: b.y, h: h1 }; R.active.delete(key); driveIn(t, b, key); return true; }
             R.pose = poseAlong(pts, f, h0, h1); return false;
           },
         };

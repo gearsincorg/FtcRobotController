@@ -2,7 +2,7 @@
   "name": "Park-Right",
   "version": 1,
   "startPose": {
-    "point": "Alliance Wall",
+    "point": "PR",
     "pointId": "p22",
     "x": 10,
     "y": 78.5,
@@ -47,14 +47,7 @@
       "id": "m3",
       "tune": {
         "goto": {
-          "timeoutMs": 2700,
-          "headingDeg": -180,
-          "via": [
-            {
-              "x": 15,
-              "y": 88.5
-            }
-          ]
+          "timeoutMs": 2700
         }
       }
     }
