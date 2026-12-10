@@ -271,6 +271,13 @@
           "part": "contact"
         },
         {
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 0,
+          "move": "m28",
+          "part": "collect"
+        },
+        {
           "type": "shoot",
           "minShootTimeMs": 0,
           "transferOnly": false,
@@ -442,6 +449,13 @@
           "part": "contact"
         },
         {
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 0,
+          "move": "m18",
+          "part": "collect"
+        },
+        {
           "type": "checkHive",
           "remember": "",
           "ifUp": [
@@ -603,7 +617,12 @@
               "y": 24,
               "headingDeg": 90,
               "maxSpeed": 0,
-              "via": [],
+              "via": [
+                {
+                  "x": 32.5,
+                  "y": 116.5
+                }
+              ],
               "timeoutMs": 4500,
               "move": "m21",
               "part": "goto"
@@ -719,8 +738,8 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 18.5,
-                  "y": 36
+                  "x": 23.5,
+                  "y": 38
                 },
                 {
                   "x": 20,
