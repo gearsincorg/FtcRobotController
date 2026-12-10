@@ -44,12 +44,14 @@ import java.util.function.BooleanSupplier;
  *              else (or in a transfer-only volley) both stopped.  While shoot is held (SHOOTING or SPINUP), pass and eject are ignored.
  *   PASS       pass held: intake out, transfer reversed, every ball goes out the intake.
  *   EJECTING   eject held: intake out, transfer holds the column.  (AUTO EJECT does NOT use this mode.)
- *   FULL       four balls: intake holds gently (INTAKE_HOLD_POWER), transfer at TRANSFER_PACKED_POWER.
+ *   FULL       four balls (see isFull()): intake holds gently (INTAKE_HOLD_POWER), transfer at TRANSFER_PACKED_POWER.
  *   INTAKING   otherwise: intake in.  With no balls the transfer runs slowly (TRANSFER_EMPTY_POWER);
  *              with balls it runs at TRANSFER_POWER until they are
  *              packed (stacked from slot4 down with no gaps, see isPacked()), then TRANSFER_PACKED_POWER so
  *              it doesn't stall against the closed gate.  A new ball at slot1 makes a gap and
- *              starts it again.
+ *              starts it again.  Packing stops after TRANSFER_PACK_MAX_MS with no change in the
+ *              pattern even if it never reads packed (2026-12-10, Mr Phil: a middle sensor sometimes
+ *              misses a ball, e.g. "X X - X", and the transfer kept pushing against the gate).
  *
  * AUTO EJECT (2026-12-09; first robot run 17:47 that day, as an EJECTING mode: 15 ejects in one
  * teleop, one jam needed three in a row, the rest one each): a nectar jammed in the intake stalls it.  While the mode is INTAKING,
@@ -180,6 +182,11 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     public  static final double COUNT_DEBOUNCE_MS  =  100;   // sensor pattern must hold this long
+    // Packing limit and inferred FULL (2026-12-10, Mr Phil): once the debounced pattern has not changed
+    // for this long, the transfer stops packing (even if not packed), and slot1 + slot4 both seeing a
+    // ball counts as FULL (balls stack down from the gate, so a ball at slot1 means four are there even
+    // if a middle sensor misses one).
+    public  static final double TRANSFER_PACK_MAX_MS = 1000;
 
     // Auto eject (2026-12-09, see AUTO EJECT in the class comment; since the 2026-12-09 evening change an
     // intake-only override, also in SPINUP and SHOOTING; that version not yet run on the robot)
@@ -242,6 +249,7 @@ public class IntakeSubsystem extends SubsystemBase {
     private double  intakeAmps     = -1;   // intake motor current; -1 = not read (READ_INTAKE_CURRENT false)
 
     private final ElapsedTime countTimer = new ElapsedTime();   // time the raw pattern has been stable
+    private final ElapsedTime packTimer = new ElapsedTime();    // time the debounced pattern (slots) has been unchanged
     private final ElapsedTime volleyTimer = new ElapsedTime();  // time since this press first reached SHOOTING
     private final ElapsedTime emptyTimer = new ElapsedTime();   // time the count has read empty
     private final ElapsedTime gateOpenTimer = new ElapsedTime(); // time since the gate was last commanded open
@@ -326,7 +334,7 @@ public class IntakeSubsystem extends SubsystemBase {
         }
         // Balls : 3  [ - X X X ]  INTAKING  PACKED  flwr UP   (UP / DN / BMP)
         opMode.telemetry.addData("Balls", "%d  [ %s]  %s%s  flwr %s", ballCount, pattern,
-                autoEjecting ? mode + " +AUTO EJECT" : mode.toString(),
+                (autoEjecting ? mode + " +AUTO EJECT" : mode.toString()) + (isInferredFull() ? "(1+4)" : ""),
                 isPacked() ? "  PACKED" : "", flowerPosition.shortName);
         if (showPowers) {
             opMode.telemetry.addData("Intake : Transfer : Gate", "%4.2f : %4.2f : %4.2f",
@@ -393,7 +401,17 @@ public class IntakeSubsystem extends SubsystemBase {
 
     public Mode     getMode()     { return mode; }
     public int      ballCount()   { return ballCount; }
-    public boolean  isFull()      { return ballCount == slots.length; }
+    /**
+     * Four balls: all four sensors see one (at once), or slot1 and slot4 both do and the pattern
+     * has held for TRANSFER_PACK_MAX_MS (a middle sensor missed one; see isInferredFull()).
+     */
+    public boolean  isFull()      { return ballCount == slots.length || isInferredFull(); }
+    /** Full by the slot1 + slot4 rule only (not all four sensors see a ball). */
+    public boolean  isInferredFull() {
+        return ballCount < slots.length && slots[0] && slots[slots.length - 1] && packTimedOut();
+    }
+    /** The debounced pattern has not changed for TRANSFER_PACK_MAX_MS. */
+    private boolean packTimedOut() { return packTimer.milliseconds() >= TRANSFER_PACK_MAX_MS; }
     public boolean  isEmpty()     { return ballCount == 0; }
 
     /**
@@ -476,6 +494,7 @@ public class IntakeSubsystem extends SubsystemBase {
             pendingSlots = raw;
             countTimer.reset();
         } else if (countTimer.milliseconds() > COUNT_DEBOUNCE_MS) {
+            if (!java.util.Arrays.equals(slots, raw)) packTimer.reset();
             slots = raw;
             ballCount = countBalls(slots);
         }
@@ -648,10 +667,11 @@ public class IntakeSubsystem extends SubsystemBase {
     /** INTAKING (also SPINUP while not full): intake in, gate closed. */
     private void intakingOutputs() {
         // Move balls up until they're stacked under the gate, then ease off so the
-        // transfer doesn't stall against the closed gate.
-        double transferPower = isEmpty()  ? TRANSFER_EMPTY_POWER
-                             : isPacked() ? TRANSFER_PACKED_POWER
-                             :              TRANSFER_POWER;
+        // transfer doesn't stall against the closed gate.  Also ease off once the pattern hasn't
+        // changed for TRANSFER_PACK_MAX_MS, in case a sensor missed a ball and it never reads packed.
+        double transferPower = isEmpty()                      ? TRANSFER_EMPTY_POWER
+                             : isPacked() || packTimedOut()   ? TRANSFER_PACKED_POWER
+                             :                                  TRANSFER_POWER;
         set(INTAKE_POWER, transferPower, GATE_CLOSED);
     }
 
