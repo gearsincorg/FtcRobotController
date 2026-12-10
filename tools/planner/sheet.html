@@ -64,7 +64,7 @@
   <div class="legend" style="flex-wrap:wrap">
     <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="3"/></svg> best run (hive up unless set down)</span>
     <span><svg width="34" height="8"><line x1="1" y1="4" x2="33" y2="4" stroke="#000" stroke-width="2" stroke-dasharray="2 4"/></svg> missed shot / timed out</span>
-    <span>● shot</span><span>○ start</span><span><b>12s</b> estimated time at each stop (nearest second)</span>
+    <span>● shot</span><span>○ start</span><span><svg width="10" height="10"><circle cx="5" cy="5" r="4" fill="#bbb" stroke="#000" stroke-width="1"/></svg> P/L preload balls</span><span><b>12s</b> estimated time at each stop (nearest second)</span>
   </div>
   <div class="cols" id="grid"></div>
 </div>
@@ -181,6 +181,29 @@ function walk(plan) {
   return { segs, shots, stops, start: sp, end: r.pos, time: r.t };
 }
 
+// ---------- the P/L preloads (2026-12-10) ----------
+// Where the alliance partner's preload balls sit, as The Hive draws them (hive.html spotBallPos): Alliance preload, a row
+// of 4 on the y = 70.5 line from the alliance wall (x = 0) out; Corner preload, a row of 4 on the x = 25.5 line from the
+// scoring wall (y = 144) down.  Ball radius 1.1 in, touching, as The Hive.  Drawn only on a plan that harvests that
+// preload (a "harvest Alliance P/L" / "harvest Corner P/L" move, or a goto to Preload harvest / Corner harvest).
+const PL_BALL_R = 1.1, PL_BALLS = 4;
+const PRELOADS = [
+  { source: 'preload', pointId: 'p32', x: 9.5, y: 70.5, balls: () => Array.from({ length: PL_BALLS }, (_, i) => ({ x: PL_BALL_R * (1 + 2 * i), y: 70.5 })) },
+  { source: 'cornerPL', pointId: 'p34', x: 25.5, y: 134.5, balls: () => Array.from({ length: PL_BALLS }, (_, i) => ({ x: 25.5, y: FIELD - PL_BALL_R * (1 + 2 * i) })) }];
+function preloadsUsed(plan) {   // the PRELOADS entries this plan harvests (plan after applyPoints)
+  const used = new Set();
+  (function w(n) {
+    if (Array.isArray(n)) { n.forEach(w); return; }
+    if (!n || typeof n !== 'object') return;
+    for (const q of PRELOADS) {
+      if (n.move === 'harvest' && n.source === q.source) used.add(q);
+      if (n.type === 'goto' && (n.pointId === q.pointId || (Math.abs(num(n.x, -99) - q.x) < 1 && Math.abs(num(n.y, -99) - q.y) < 1))) used.add(q);
+    }
+    for (const k of Object.keys(n)) if (n[k] && typeof n[k] === 'object') w(n[k]);
+  })(plan);
+  return PRELOADS.filter(q => used.has(q));
+}
+
 // ---------- drawing ----------
 function drawPlan(cv, plan, wide) {
   const S = 6, W = wide ? FIELD : FIELD_W, H = wide ? FIELD_W : FIELD;   // px per inch (prints sharp)
@@ -201,6 +224,10 @@ function drawPlan(cv, plan, wide) {
   cx.fillText = textProto;
   if (!plan) { cx.strokeStyle = '#1d2129'; cx.lineWidth = 3; cx.strokeRect(px(0) + 1.5, 1.5, px(FIELD_W) - 3, DH - 3); return null; }   // blank field for a hand-drawn plan
   const p = walk(plan);
+  // the P/L preload balls this plan harvests, under the robot and the paths (grey with a black edge: prints in black and white)
+  cx.save(); cx.fillStyle = '#bbb'; cx.strokeStyle = '#000'; cx.lineWidth = wide ? 2.5 : 2;
+  for (const q of preloadsUsed(plan)) for (const b of q.balls()) { cx.beginPath(); cx.arc(px(b.x), py(b.y), PL_BALL_R * S, 0, 7); cx.fill(); cx.stroke(); }
+  cx.restore();
   const line = (pts, col, w, dash) => { cx.save(); cx.strokeStyle = col; cx.lineWidth = w; cx.setLineDash(dash); cx.lineJoin = cx.lineCap = 'round';
     cx.beginPath(); pts.forEach((q, i) => i ? cx.lineTo(px(q.x), py(q.y)) : cx.moveTo(px(q.x), py(q.y))); cx.stroke(); cx.restore(); };
   // the robot at the start pose and the best run's end, drawn as Stinger does (frame outline, line from the spin center to the front, and a
@@ -271,11 +298,11 @@ async function readRobot() {
   const n = (v, d) => typeof v === 'number' && isFinite(v) ? v : d, D = FK.DEFAULT_ROBOT;
   ROBOT = st ? { L: n(st.robotLengthIn, D.L), W: n(st.robotWidthIn, D.W), C: n(st.robotClearanceIn, D.C), O: n(st.robotCenterAheadIn, D.O) } : { ...D };
 }
-// Fixed sheet order (Mr Phil, 2026-12-10), filled left-right then top to bottom, two per row.  'spare' is an empty
-// field map with a name line, for drawing a plan by hand.  Names match ignoring case and - _ spaces; a listed plan that is missing or unticked leaves its cell empty so
-// the rows below stay paired.  Plans not listed go after these, in name order.
+// Fixed sheet order (Mr Phil, 2026-12-10), filled left-right then top to bottom, two per row.  Names match ignoring
+// case and - _ spaces; a listed plan that is missing or unticked leaves its cell empty so the rows below stay paired.
+// Every ticked plan not listed follows the last listed one, in name order, so all plans print (no blank spare, 2026-12-10).
 const SHEET_ORDER = ['Garden-Solo-PL', 'Garden-Solo-PR', 'Garden-Corner-Preload', 'Garden-Alliance-Preload', 'Park-Left', 'Park-Right',
-  'A-Loading', 'A-Garden', 'B-Garden-Center', 'B-Garden-Garden', 'C-Loading', 'C-Garden', 'Garden-1Tip-PR', 'spare'];
+  'A-Loading', 'A-Garden', 'B-Garden-Center', 'B-Garden-Garden', 'C-Loading', 'C-Garden', 'Garden-1Tip-PR'];
 const normName = n => n.toLowerCase().replace(/[-_\s]+/g, '');
 function render() {
   $('orient').value = state.orient; $('notes').checked = state.notes;
@@ -295,16 +322,8 @@ function render() {
   const byName = new Map(plans.map(p => [normName(p.name), p]));
   const listed = new Set(SHEET_ORDER.map(normName));
   const order = [...SHEET_ORDER.map(n => byName.get(normName(n)) || null),
-    ...plans.filter(p => !listed.has(normName(p.name)))];
-  for (const [i, entry] of order.entries()) {
-    if (SHEET_ORDER[i] === 'spare') {
-      const card = document.createElement('div'); card.className = 'card';
-      const head = document.createElement('div'); head.className = 'head';
-      head.innerHTML = '<div class="name">Plan: ____________________</div>';
-      const cv = document.createElement('canvas'); card.append(head, cv);
-      if (state.notes) for (let k = 0; k < 2; k++) { const n = document.createElement('div'); n.className = 'notes'; card.appendChild(n); }
-      grid.appendChild(card); drawPlan(cv, null, wide); continue;
-    }
+    ...plans.filter(p => !listed.has(normName(p.name)) && !state.hidden.includes(p.name))];
+  for (const entry of order) {
     if (!entry || state.hidden.includes(entry.name)) { const gap = document.createElement('div'); gap.className = 'card'; grid.appendChild(gap); continue; }
     const { name, plan } = entry;
     const card = document.createElement('div'); card.className = 'card';
@@ -382,9 +401,9 @@ function sheetPdf() {
   const pages = [], images = []; let ops = '', y = PDF_M;   // y: points down from the top of the page
   const Y = t => pf(PDF_H - t);
   const text = (t, x, base, size, o = {}) => { ops += `BT /${o.bold ? 'F2' : 'F1'} ${size} Tf ${o.grey ? '0.4' : '0'} g ${pf(x)} ${Y(base)} Td ${pdfStr(t)} Tj ET\n`; return textW(t, size, o.bold); };
-  const circle = (x, yt, r, fill) => { const k = 0.5523 * r, X = x, Yc = PDF_H - yt;
+  const circle = (x, yt, r, fill, grey) => { const k = 0.5523 * r, X = x, Yc = PDF_H - yt;
     ops += `0 G 0.8 w ${pf(X + r)} ${pf(Yc)} m ${pf(X + r)} ${pf(Yc + k)} ${pf(X + k)} ${pf(Yc + r)} ${pf(X)} ${pf(Yc + r)} c ${pf(X - k)} ${pf(Yc + r)} ${pf(X - r)} ${pf(Yc + k)} ${pf(X - r)} ${pf(Yc)} c ` +
-      `${pf(X - r)} ${pf(Yc - k)} ${pf(X - k)} ${pf(Yc - r)} ${pf(X)} ${pf(Yc - r)} c ${pf(X + k)} ${pf(Yc - r)} ${pf(X + r)} ${pf(Yc - k)} ${pf(X + r)} ${pf(Yc)} c ${fill ? '0 g B' : 'S'}\n`; };
+      `${pf(X - r)} ${pf(Yc - k)} ${pf(X - k)} ${pf(Yc - r)} ${pf(X)} ${pf(Yc - r)} c ${pf(X + k)} ${pf(Yc - r)} ${pf(X + r)} ${pf(Yc - k)} ${pf(X + r)} ${pf(Yc)} c ${fill ? (grey ? '0.73 g B 0 g' : '0 g B') : 'S'}\n`; };
   // header: title, date line, legend
   text(document.querySelector('.page h1').textContent.trim(), PDF_M, y + 13, 14, { bold: true }); y += 19;
   text($('sub').textContent, PDF_M, y + 8, 8, { grey: true }); y += 13;
@@ -393,6 +412,7 @@ function sheetPdf() {
   ops += `0 G 1.2 w 1 J [0.5 2.5] 0 d ${pf(x)} ${pf(lm)} m ${pf(x + 22)} ${pf(lm)} l S [] 0 d 0 J\n`; x += 26; x += text('missed shot / timed out', x, lb, 7, { grey: true }) + 12;
   circle(x + 2.5, lb - 2.5, 2.5, true); x += 8; x += text('shot', x, lb, 7, { grey: true }) + 10;
   circle(x + 2.5, lb - 2.5, 2.5, false); x += 8; x += text('start', x, lb, 7, { grey: true }) + 10;
+  circle(x + 2.5, lb - 2.5, 2.2, true, true); x += 8; x += text('P/L preload balls', x, lb, 7, { grey: true }) + 10;
   x += text('12s', x, lb, 7, { bold: true }) + 3; text('estimated time at each stop (nearest second)', x, lb, 7, { grey: true });
   y += 16;
   // the maps, two per row as on screen (an empty cell keeps its place)

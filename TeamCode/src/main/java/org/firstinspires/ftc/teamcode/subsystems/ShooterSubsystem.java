@@ -355,12 +355,14 @@ public class ShooterSubsystem extends SubsystemBase {
     // Flight time (4th column) set by hand 2026-12-09: quadratic through three hand-timed flights,
     // 24 in 0.65 s, 45 in 0.58 s, 83 in 0.73 s: t = 0.0001234 d^2 - 0.011848 d + 0.86327 (lowest ~0.579 s
     // near 48 in); rows outside 24-83 in are marked tof extrapolated. RPM and hood unchanged.
+    // RPM ends set by hand 2026-12-10: below 24 in held flat at the 24 in value (4028); past the last shot
+    // (85.4 in) a 14.61/in line from the fit there.  Running shotcal.py --fit again undoes both.
     // BEGIN GENERATED SHOT_TABLE
     private static final double[][] SHOT_TABLE = {
-        {   12.0,  4057,   0.0, 0.739 },   // extrapolated, hood -4.0 clamped, tof extrapolated
-        {   15.0,  4035,   0.0, 0.713 },   // extrapolated, hood -1.6 clamped, tof extrapolated
-        {   18.0,  4023,   0.6, 0.690 },   // extrapolated, tof extrapolated
-        {   21.0,  4021,   2.8, 0.669 },   // extrapolated, tof extrapolated
+        {   12.0,  4028,   0.0, 0.739 },   // extrapolated, hood -4.0 clamped, tof extrapolated, rpm held at 24 in value (by hand 2026-12-10)
+        {   15.0,  4028,   0.0, 0.713 },   // extrapolated, hood -1.6 clamped, tof extrapolated, rpm held at 24 in value (by hand 2026-12-10)
+        {   18.0,  4028,   0.6, 0.690 },   // extrapolated, tof extrapolated, rpm held at 24 in value (by hand 2026-12-10)
+        {   21.0,  4028,   2.8, 0.669 },   // extrapolated, tof extrapolated, rpm held at 24 in value (by hand 2026-12-10)
         {   24.0,  4028,   4.8, 0.650 },
         {   27.0,  4044,   6.7, 0.633 },
         {   30.0,  4066,   8.5, 0.619 },
@@ -382,10 +384,10 @@ public class ShooterSubsystem extends SubsystemBase {
         {   78.0,  4778,  24.4, 0.690 },
         {   81.0,  4803,  24.7, 0.713 },
         {   84.0,  4821,  25.0, 0.739 },   // hood 25.0 clamped, tof extrapolated
-        {   87.0,  4886,  25.0, 0.767 },   // extrapolated, hood 25.3 clamped, tof extrapolated, rpm = line from 54 in, 14.61/in (capped by hand 2026-12-09)
-        {   90.0,  4930,  25.0, 0.797 },   // extrapolated, hood 25.5 clamped, tof extrapolated, rpm = line from 54 in, 14.61/in (capped by hand 2026-12-09)
-        {   93.0,  4974,  25.0, 0.829 },   // extrapolated, hood 25.6 clamped, tof extrapolated, rpm = line from 54 in, 14.61/in (capped by hand 2026-12-09)
-        {   96.0,  5018,  25.0, 0.863 },   // extrapolated, hood 25.7 clamped, tof extrapolated, rpm = line from 54 in, 14.61/in (capped by hand 2026-12-09)
+        {   87.0,  4850,  25.0, 0.767 },   // extrapolated, hood 25.3 clamped, tof extrapolated, rpm = line from fit at 85.4 in (last shot), 14.61/in (by hand 2026-12-10)
+        {   90.0,  4893,  25.0, 0.797 },   // extrapolated, hood 25.5 clamped, tof extrapolated, rpm = line from fit at 85.4 in (last shot), 14.61/in (by hand 2026-12-10)
+        {   93.0,  4937,  25.0, 0.829 },   // extrapolated, hood 25.6 clamped, tof extrapolated, rpm = line from fit at 85.4 in (last shot), 14.61/in (by hand 2026-12-10)
+        {   96.0,  4981,  25.0, 0.863 },   // extrapolated, hood 25.7 clamped, tof extrapolated, rpm = line from fit at 85.4 in (last shot), 14.61/in (by hand 2026-12-10)
     };
     // END GENERATED SHOT_TABLE
 

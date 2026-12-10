@@ -29,7 +29,7 @@ const SETS = {
   ] },
   preload: { out: 'doc/PreloadSequences', sequences: [
     { title: 'Corner preload', robots: [{ plan: 'Park-Left', delayS: 0 }, { plan: 'Garden-Corner-Preload', delayS: 0 }] },
-    { title: 'Front preload', robots: [{ plan: 'Park-Right', delayS: 0 }, { plan: 'Garden-Alliance-Preload', delayS: 0 }] },
+    { title: 'Front preload', robots: [{ plan: 'Park-across-left', delayS: 0 }, { plan: 'Garden-Alliance-Preload', delayS: 0 }] },
   ] },
 };
 const TITLE_S = 2.5, END_HOLD_S = 2.0;   // title card at t = 0, then the run, then a pause on the last frame
