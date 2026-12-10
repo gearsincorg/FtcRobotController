@@ -671,7 +671,8 @@ function simulate() {
         if (alt !== 2) out.moves.push({ t0: at, dur: time, pts, h0: pos.h, h1: num(b.headingDeg, 0) });   // the animation follows the hive-up branch
         if (typeof b.headingDeg !== 'number') out.warn.push({ text: `${nm}: has no heading (the robot refuses the plan)`, b });
         if (!(b.timeoutMs > 0)) out.warn.push({ text: `${nm}: needs a timeout (the robot refuses the plan)`, b });
-        for (const p of [{ x: bx, y: by }, ...(b.via || [])]) if (p.x < 0 || p.x > FIELD_W || p.y < 0 || p.y > FIELD) { out.warn.push({ text: `${nm}: a point is off the red half of the field`, b }); break; }
+        // only the destination must be on the red half; a via only bends the curve and may lie past the centre line (2026-12-10)
+        if (bx < 0 || bx > FIELD_W || by < 0 || by > FIELD) out.warn.push({ text: `${nm}: its destination is off the red half of the field`, b });
         for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
         return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time, ghosts: [] };
       }
@@ -1796,7 +1797,7 @@ function routeButton(b) {
   const spec = routeSpecOf(b, k.table);
   const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? 0 }, k.table));
   if (same) return null;   // already the standard route
-  const name = `${PLAYBOOK.LOC_LABEL[k.from] || k.from} → ${PLAYBOOK.LOC_LABEL[k.to] || k.to}${k.table === 'park' ? ' (park)' : ''}`;
+  const name = `${PLAYBOOK.label(k.from)} → ${PLAYBOOK.label(k.to)}${k.table === 'park' ? ' (park)' : ''}`;
   const btn = document.createElement('button'); btn.className = 'lockable';
   btn.textContent = (k.found ? 'Update standard route ' : 'Save as standard route ') + name;
   btn.title = (k.found ? 'Make this path the standard route ' : 'There is no standard route ') + name + (k.found ? '' : ' yet: save this path as it')
@@ -1886,6 +1887,10 @@ function renderMoves() {
     } else {
       b = document.createElement('button'); b.textContent = o.label;
       b.onclick = () => addMove(o.move);
+      if (o.disabled) {   // grayed out, with its tip on a wrapper (a disabled button shows no tooltip in some browsers)
+        b.disabled = true; b.style.background = '#fde2e2'; b.style.borderColor = '#f5b5b5'; b.style.color = '#8a5a5a'; b.style.pointerEvents = 'none'; const w = document.createElement('span'); w.style.cursor = 'not-allowed'; w.title = o.tip || ''; w.style.display = 'inline-block';
+        w.appendChild(b); b = w;
+      }
     }
     add.appendChild(b);
   }
@@ -1910,6 +1915,12 @@ function renderMoves() {
       for (const v of [...type].sort((a, b) => text(a).localeCompare(text(b)))) inp.appendChild(new Option(text(v), v));
       if (sel[name] !== undefined && !type.includes(sel[name])) inp.appendChild(new Option(text(sel[name]), sel[name]));   // an old value no longer offered (e.g. park at Park Mid): keep showing it
       inp.value = sel[name] ?? def;
+    } else if (type === 'point') {   // any named point (go to), by its permanent id; new points show up by themselves
+      inp = document.createElement('select');
+      if (!sel[name]) inp.appendChild(new Option('(pick a point)', ''));
+      for (const p of [...POINTS].sort((a, b) => a.name.localeCompare(b.name))) inp.appendChild(new Option(p.name, p.id));
+      if (sel[name] && !POINTS.some(p => p.id === sel[name])) inp.appendChild(new Option(sel[name] + ' (missing)', sel[name]));
+      inp.value = sel[name] || '';
     } else {
       inp = document.createElement('input'); inp.type = type === 'ms' ? 'number' : 'text'; if (type === 'ms') inp.step = 100;
       inp.value = sel[name] ?? def;

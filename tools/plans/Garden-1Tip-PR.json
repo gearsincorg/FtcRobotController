@@ -1,0 +1,215 @@
+{
+  "name": "Garden-1Tip-PR",
+  "version": 1,
+  "startPose": {
+    "point": "Garden start 1",
+    "pointId": "p1",
+    "x": 31,
+    "y": 10,
+    "headingDeg": -90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Tilt check",
+      "pointId": "p3",
+      "x": 24,
+      "y": 24,
+      "headingDeg": -90,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 2700,
+      "move": "m18",
+      "part": "goto"
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 0,
+      "transferOnly": false,
+      "move": "m18",
+      "part": "shoot"
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Tilt check",
+      "pointId": "p3",
+      "x": 24,
+      "y": 24,
+      "headingDeg": -90,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 1500,
+      "move": "m4",
+      "part": "goto"
+    },
+    {
+      "type": "wait",
+      "ms": 2000,
+      "move": "m4",
+      "part": "wait"
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Garden corner",
+          "pointId": "p4",
+          "x": 6.5,
+          "y": 9.5,
+          "headingDeg": -90,
+          "maxSpeed": 40,
+          "via": [
+            {
+              "x": 8.5,
+              "y": 15
+            }
+          ],
+          "timeoutMs": 2900,
+          "untilStopped": true,
+          "move": "m19",
+          "part": "goto"
+        },
+        {
+          "type": "collect",
+          "timeoutMs": 2000,
+          "jiggleMs": 0,
+          "move": "m19",
+          "part": "collect"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Tilt check",
+          "pointId": "p3",
+          "x": 24,
+          "y": 24,
+          "headingDeg": 100,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 19.5,
+              "y": 14
+            }
+          ],
+          "timeoutMs": 2900,
+          "move": "m20",
+          "part": "goto"
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false,
+          "move": "m20",
+          "part": "shoot"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park right",
+          "pointId": "p13",
+          "x": 11.5,
+          "y": 96,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 13.5,
+              "y": 34
+            },
+            {
+              "x": 20,
+              "y": 89
+            }
+          ],
+          "timeoutMs": 4000,
+          "move": "m10",
+          "part": "goto"
+        }
+      ],
+      "ifTipped": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park right",
+          "pointId": "p13",
+          "x": 11.5,
+          "y": 96,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 13.5,
+              "y": 34
+            },
+            {
+              "x": 20,
+              "y": 89
+            }
+          ],
+          "timeoutMs": 4000,
+          "move": "m17",
+          "part": "goto"
+        }
+      ],
+      "move": "m4",
+      "part": "check"
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "move": "start",
+      "at": "garden"
+    },
+    {
+      "move": "shootAt",
+      "at": "tiltCheck",
+      "flowerUp": "no",
+      "id": "m18"
+    },
+    {
+      "move": "tipCheck",
+      "at": "tiltCheck",
+      "up": [
+        {
+          "move": "harvest",
+          "source": "gardenCorner",
+          "id": "m19"
+        },
+        {
+          "move": "shootAt",
+          "at": "tiltCheck",
+          "flowerUp": "no",
+          "id": "m20"
+        },
+        {
+          "move": "park",
+          "at": "right",
+          "id": "m10"
+        }
+      ],
+      "tipped": [
+        {
+          "move": "park",
+          "at": "right",
+          "id": "m17"
+        }
+      ],
+      "id": "m4",
+      "flowerUp": "no",
+      "waitMs": 2000,
+      "tune": {
+        "goto": {
+          "headingDeg": -90
+        }
+      }
+    }
+  ],
+  "locked": true
+}

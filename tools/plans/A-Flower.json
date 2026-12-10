@@ -161,8 +161,8 @@
               "label": "",
               "point": "Garden shot",
               "pointId": "p27",
-              "x": 58.5,
-              "y": 11,
+              "x": 54.5,
+              "y": 13.5,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
@@ -227,8 +227,8 @@
           "label": "",
           "point": "Garden shot",
           "pointId": "p27",
-          "x": 58.5,
-          "y": 11,
+          "x": 54.5,
+          "y": 13.5,
           "headingDeg": 90,
           "maxSpeed": 0,
           "via": [],
@@ -329,7 +329,12 @@
           "waitMs": 17,
           "id": "m7",
           "shot": [],
-          "timedOut": []
+          "timedOut": [],
+          "tune": {
+            "goto": {
+              "timeoutMs": 3700
+            }
+          }
         }
       ],
       "tipped": [
@@ -339,7 +344,12 @@
           "waitMs": 18000,
           "id": "m8",
           "shot": [],
-          "timedOut": []
+          "timedOut": [],
+          "tune": {
+            "goto": {
+              "timeoutMs": 3300
+            }
+          }
         }
       ],
       "id": "m4"
@@ -359,9 +369,11 @@
               "x": 55,
               "y": 129.5
             }
-          ]
+          ],
+          "headingDeg": 90
         }
       }
     }
-  ]
+  ],
+  "locked": true
 }

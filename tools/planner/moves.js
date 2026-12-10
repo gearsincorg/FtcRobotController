@@ -23,15 +23,25 @@ const LOC = {
   gardenStart: 'p1', gardenClose: 'p17', gardenCorner: 'p4', tiltCheck: 'p3', leftFlower: 'p6', betterShot: 'p25',
   gardenLane: 'p18', flowerLane: 'p7', topFlowerShot: 'p19', topFlower: 'p8', loadingShot1: 'p11',
   loadingStart: 'p10', corner: 'p23', allianceWall: 'p22', parkLeft: 'p9', parkRight: 'p13', parkMid: 'p21',
-  leftStage: 'p26', gardenShot: 'p27', gardenShot2: 'p28',
+  leftStage: 'p26', gardenShot: 'p27', gardenShot2: 'p28', gardenStart2: 'p29',
 };
 const LOC_LABEL = {
   gardenStart: 'Garden start', gardenClose: 'Garden close', gardenCorner: 'Garden corner', tiltCheck: 'Tilt check',
   leftFlower: 'Left flower', betterShot: 'better shot', gardenLane: 'Garden lane', flowerLane: 'Flower lane',
   topFlowerShot: 'Top flower Shot', topFlower: 'Top flower', loadingShot1: 'Loading shot 1', loadingStart: 'Loading start',
   corner: 'Corner', allianceWall: 'Alliance Wall', leftStage: 'Left flower approach', gardenShot: 'Garden shot', gardenShot2: 'Garden shot 2', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
+  gardenStart2: 'Garden start 2',
 };
-const START = { garden: ['gardenStart', -90], loading: ['loadingStart', 90], corner: ['corner', 180], allianceWall: ['allianceWall', 180] };
+// Any named point can be a place too (2026-12-10, the generic "go to" move): a point with a LOC name above is known by
+// that name (so the moves that care about a place, e.g. the top flower cycle at Top flower Shot, still see it), any
+// other point by its id ('p29').  PT_NAMES (id -> name) is refreshed from the points file by build() and nextMoves().
+let PT_NAMES = {};
+const LOC_OF_ID = {}; for (const [k, id] of Object.entries(LOC)) LOC_OF_ID[id] = k;
+const locOfPoint = id => LOC_OF_ID[id] || id;
+const label = loc => LOC_LABEL[loc] || PT_NAMES[LOC[loc] || loc] || loc;
+const notePoints = points => { if (points && points.length) { PT_NAMES = {}; for (const p of points) PT_NAMES[p.id] = p.name; } };
+// garden2 (2026-12-10): Garden start 2 (p29, x 54), same heading as Garden start 1
+const START = { garden: ['gardenStart', -90], garden2: ['gardenStart2', -90], loading: ['loadingStart', 90], corner: ['corner', 180], allianceWall: ['allianceWall', 180] };
 
 // Standard routes, from tools/planner/routes.js (window.PLAN_ROUTES; the planner's "Save as standard route" writes it):
 // routes[to][from] = {h: heading, via: [[x, y]...], mx: speed cap (0 = none)} for shoot at / tip check gotos,
@@ -61,7 +71,7 @@ const FLOWER_UP_DELAY_MS = 500;   // flowerUp = upOnTheWay: default wait after t
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
 // params: [name, options or 'text' / 'ms', default]; lists: the branches a move has.
 const KINDS = {
-  start:          { label: 'start', params: [['at', ['garden', 'loading', 'corner', 'allianceWall'], 'garden']] },
+  start:          { label: 'start', params: [['at', ['garden', 'garden2', 'loading', 'corner', 'allianceWall'], 'garden']] },
   shoot:          { label: 'shoot', params: [['minMs', 'ms', 0]] },
   // shoot at: drive there, shoot; never waits.  flowerUp lifts the flower before the shot.  (Replaced the 'preload' move
   // 2026-12-07.  Until 2026-12-09 Loading shot 1 was special: flower down + wait for up; that is now "wait for up, shoot
@@ -80,6 +90,10 @@ const KINDS = {
   waitUpAt:       { label: 'wait for up, shoot at', params: [['at', SHOOT_SPOTS, 'tiltCheck'], ['waitMs', 'ms', 0], ['flowerDown', ['no', 'atSpot'], 'no'],
                                                          ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', 500]],
                     lists: ['shot', 'timedOut'] },   // 2026-12-09: with a timeout, what to do after the shot / when the wait timed out (no shot)
+  // go to (2026-12-10): drive from wherever the robot is to any named point (to = its permanent id, so renaming a point
+  // is safe), on the standard route from here to there if there is one, else straight (warned; tune it and save it as
+  // a standard route).  Every point in the points file is a target, and a source once the robot is there.
+  goto:           { label: 'go to', params: [['to', 'point', '']] },
   // flower: only move the Flower Intake arm
   flower:         { label: 'flower', params: [['position', ['up', 'down', 'bump'], 'down']] },
   harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
@@ -95,7 +109,7 @@ const KINDS = {
 };
 const LIST_LABEL = { up: 'if up', tipped: 'if down', set: 'if set', notSet: 'if not set', shot: 'if shot', timedOut: 'if timed out' };
 const OPT_LABEL = Object.assign({}, LOC_LABEL, {
-  garden: 'garden', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
+  garden: 'garden', garden2: 'Garden start 2', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
   afterShot: 'after the shot', loadingShot: 'loading shot (Flower lane)', left: 'Park left', right: 'Park right',
   mid: 'Park Mid', wall: 'Alliance Wall', yes: 'flower up', no: '', onTheWay: 'down on the way', atSpot: 'down at the spot', upOnTheWay: 'up on the way', auto: 'auto (up on the way after a flower harvest)',
 });
@@ -125,7 +139,7 @@ function describe1(m) {
   const k = KINDS[m.move];
   const o = v => OPT_LABEL[v] !== undefined ? OPT_LABEL[v] : v;
   switch (m.move) {
-    case 'start': return 'start at the ' + o(m.at || 'garden') + (m.at === 'corner' || m.at === 'allianceWall' ? '' : ' end');
+    case 'start': return m.at === 'garden2' ? 'start at ' + o('garden2') : 'start at the ' + o(m.at || 'garden') + (m.at === 'corner' || m.at === 'allianceWall' ? '' : ' end');
     case 'shoot': return 'shoot' + (m.minMs ? ` (min ${m.minMs} ms)` : '');
     case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'topFlowerShot' && m.flowerDown === 'onTheWay' ? ', flower down on the way' + (m.flowerDelayMs > 0 ? ` (after ${m.flowerDelayMs / 1000} s)` : '')
       : m.flowerUp === 'yes' ? ', flower up' : '');
@@ -144,6 +158,7 @@ function describe1(m) {
     case 'topFlowerCycle': return 'top flower cycle';
     case 'park': return 'park at ' + o(m.at || 'left');
     case 'ifFlag': return `if flag “${m.flag || ''}”`;
+    case 'goto': return 'go to ' + (m.to ? label(locOfPoint(m.to)) : '(pick a point)');
     case 'wait': return `wait ${m.ms ?? 1000} ms`;
   }
   return k.label;
@@ -180,12 +195,13 @@ const LISTS_OF_BLOCK = { parallel: ['blocks'], sequence: ['blocks'], path: ['blo
 function build(plan, points) {
   const byId = {}; for (const p of points || []) byId[p.id] = p;
   const errors = [], warnings = [];
+  notePoints(points);
   const solid = new WeakSet(), fixed = new WeakSet(), routed = new Map();   // routed: 'moveId|part' of a goto -> {table, to, from, found}
   const after = new Map(), listEnd = new Map(), before = new Map();   // move -> worlds after it; list -> worlds at its end; move -> worlds before it
   const moves = upgrade(plan.moves || []);
   const err = (m, text) => errors.push({ id: m && m.id, text: (m ? describe(m) + ': ' : '') + text });
   const warn = (m, text) => warnings.push({ id: m && m.id, text: (m ? describe(m) + ': ' : '') + text });
-  const pt = loc => byId[LOC[loc]];
+  const pt = loc => byId[LOC[loc] || loc];
   const where = loc => { const p = pt(loc); return p ? { x: p.x, y: p.y } : null; };
   const endOf = w => w.pos && w.pos.y > 72 ? 'loading' : 'garden';
 
@@ -252,7 +268,7 @@ function build(plan, points) {
     const key = { table: table === PARK ? 'park' : 'routes', to, from, found: false };
     const r = table[to] && table[to][from];
     if (r) return Object.assign({}, r, { key: Object.assign(key, { found: true }) });
-    warn(m, `no standard route to ${LOC_LABEL[to]} from ${LOC_LABEL[from] || 'here'}: driven straight; tune it on the Blocks tab, then save it as a standard route`);
+    warn(m, `no standard route to ${label(to)} from ${from ? label(from) : 'here'}: driven straight; tune it on the Blocks tab, then save it as a standard route`);
     return { h: 90, key };
   }
   const moveTo = (ws, loc) => { for (const w of ws) { w.at = loc; w.pos = where(loc); } };
@@ -336,6 +352,14 @@ function build(plan, points) {
     switch (m.move) {
       case 'start': err(m, 'start must be the first move, and only once'); return { blocks: [], worlds: ws };
       case 'shoot': return { blocks: [shootB(m, 'shoot', m.minMs)], worlds: ws };
+      case 'goto': {
+        if (!m.to || !byId[m.to]) { err(m, m.to ? `named point ${m.to} is missing` : 'pick the point to go to'); return { blocks: [], worlds: ws }; }
+        const to = locOfPoint(m.to), f = from();
+        if (f === to) warn(m, `the robot is already at ${label(to)}`);
+        const blocks = [G(m, 'goto', to, route(m, ROUTES, to, f))];
+        moveTo(ws, to);
+        return { blocks, worlds: ws };
+      }
       case 'wait': return { blocks: [waitB(m, 'wait', m.ms ?? 1000)], worlds: ws };
       case 'shootAt': return { blocks: shootAt(m, ws, m.at || 'tiltCheck', m.flowerUp === 'yes', ''), worlds: ws };
       case 'waitUpAt': {
@@ -513,6 +537,7 @@ function build(plan, points) {
 // ("shoot at" is one entry, {label, choices: [{label, move}]}: the planner shows it as a list of destinations).
 function nextMoves(ws, points) {
   const byId = {}; for (const p of points || []) byId[p.id] = p;
+  notePoints(points);
   const out = [], add = (label, m) => out.push({ label, move: m });
   if (!ws || !ws.length) return [{ label: 'wait', move: { move: 'wait', ms: 1000 } }];
   const a = ws[0], same = ws.every(w => w.pos && a.pos && Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) <= SAME_PLACE_IN);
@@ -539,10 +564,16 @@ function nextMoves(ws, points) {
   if (at === 'topFlowerShot') out.push({ label: 'cross to the garden end…', choices: [
     { label: LOC_LABEL.gardenLane, move: { move: 'cross', to: 'garden' } },
     { label: LOC_LABEL.leftStage, move: { move: 'cross', to: 'garden', end: 'leftStage' } }] });
-  if ((at === 'topFlowerShot' || at === 'loadingShot1') && down && !used('topFlower')) add('top flower cycle', { move: 'topFlowerCycle' });
+  // shown with the flower up too (2026-12-10), but grayed out (disabled, with a tip) until the flower is down
+  if ((at === 'topFlowerShot' || at === 'loadingShot1') && !used('topFlower')) {
+    add('top flower cycle', { move: 'topFlowerCycle' });
+    if (!down) Object.assign(out[out.length - 1], { disabled: true, tip: 'lower Flower to enable' });
+  }
   // one "park at…" list (2026-12-09; was a "park at Park left" and a "park at Park right" entry): Park left and Park
   // right only (the user's choice), offered from anywhere like "shoot at…"; with no standard route from here the
   // goto is driven straight and the planner warns
+  // go to…: every named point but the one the robot is at (new points show up here by themselves)
+  if (at) out.push({ label: 'go to…', choices: (points || []).filter(p => locOfPoint(p.id) !== at).map(p => ({ label: p.name, move: { move: 'goto', to: p.id } })) });
   if (at) out.push({ label: 'park at…', choices: ['left', 'right'].map(k => ({ label: LOC_LABEL[PARK_AT[k]], move: { move: 'park', at: k } })) });
   const flags = new Set(); for (const w of ws) for (const f of Object.keys(w.flags)) flags.add(f);
   for (const f of flags) add(`if flag “${f}”`, { move: 'ifFlag', flag: f, set: [], notSet: [] });
@@ -605,6 +636,6 @@ function giveIds(moves) {   // every move gets an id (m1, m2 ...); returns moves
   return moves;
 }
 
-const PB = { shownLists, setRoutes, routesFileText, routes: () => ({ routes: ROUTES, park: PARK }), KINDS, LIST_LABEL, OPT_LABEL, LOC, LOC_LABEL, build, nextMoves, capture, describe, flatten, findMove, nextMoveId, giveIds };
+const PB = { shownLists, setRoutes, routesFileText, routes: () => ({ routes: ROUTES, park: PARK }), KINDS, LIST_LABEL, OPT_LABEL, LOC, LOC_LABEL, build, nextMoves, capture, describe, flatten, findMove, nextMoveId, giveIds, label, locOfPoint };
 if (typeof module !== 'undefined' && module.exports) module.exports = PB; else root.PLAYBOOK = PB;
 })(typeof window !== 'undefined' ? window : this);

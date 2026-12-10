@@ -18,11 +18,12 @@ window.PLAN_ROUTES = {
       "tiltCheck": {"h":-90,"via":[[8.5,15]],"mx":40}
     },
     "gardenShot": {
+      "gardenStart2": {"h":-90},
       "leftFlower": {"h":90,"via":[[32.5,51]]},
       "tiltCheck": {"h":90}
     },
     "gardenShot2": {
-      "loadingShot1": {"h":90,"via":[[22,114],[25,31.5]]}
+      "loadingShot1": {"h":90,"via":[[25,123],[37,46.5]]}
     },
     "leftStage": {
       "betterShot": {"h":180,"mx":40},
@@ -43,21 +44,23 @@ window.PLAN_ROUTES = {
       "leftFlower": {"h":-90,"via":[[24.5,49]]},
       "leftStage": {"h":90},
       "loadingShot1": {"h":90,"via":[[22.5,114],[29,61.5]]},
-      "parkRight": {"h":-90,"via":[[24,76.5]]}
+      "parkRight": {"h":-90,"via":[[24,76.5]]},
+      "tiltCheck": {"h":90}
     },
     "topFlowerShot": {
       "gardenCorner": {"h":90,"via":[[32,51.5],[28.5,111]]},
       "leftFlower": {"h":90,"via":[[52,52],[20,104]]},
       "leftStage": {"h":90,"via":[[38,111.5]]},
       "parkRight": {"h":180,"via":[[42,95.5],[32.5,120]]},
-      "tiltCheck": {"h":90,"via":[[45,36],[23.5,113.5]]}
+      "tiltCheck": {"h":90,"via":[[31,37],[23.5,113.5]]}
     }
   },
   "park": {
     "parkLeft": {
       "flowerLane": {"h":90,"via":[[24,116]]},
-      "gardenShot": {"h":90,"via":[[69.5,127],[58.5,119.5]]},
-      "gardenShot2": {"h":-180,"via":[[16,45.5],[53.5,126.5]]},
+      "gardenShot": {"h":-60,"via":[[69.5,127],[58.5,119.5]]},
+      "gardenShot2": {"h":-180,"via":[[30,46.5],[48,125.5]]},
+      "gardenStart2": {"h":-70,"via":[[63,55.5],[79.5,135.5]]},
       "tiltCheck": {"h":90,"via":[[24,63],[30,112]]},
       "topFlowerShot": {"h":180}
     },

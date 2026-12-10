@@ -187,8 +187,16 @@ Built-in flower rules (F1–F4):
   - `gardenCorner`: `harvest gardenCorner from tiltCheck`, then the shot at h100 via 19.5,14.
   - `leftFlower`: `harvest leftFlower from tiltCheck`, then the shot at h−90 via 18.5,40.5.
 
+### `goto(to)` (Stinger: **go to…**, 2026-12-10)
+- One `goto` from wherever the robot is to any named point (`to` is the point's permanent id, e.g. `p29`). Every point
+  in `tools/planner/points.js` is offered, so a new point is a target at once, and a source once the robot is there.
+- It uses the standard route `routes[to][from]` when there is one (points with a name in `moves.js` LOC by that name,
+  others by id); otherwise it drives straight at heading 90 and warns: tune it, then **Save as standard route**.
+- Only the drive: no shot, no flower change. The robot runs it as a plain `goto` block.
+
 ### `flower(position)` (Stinger: **flower**)
-- Only `flower up | down | bump`. A `topFlowerCycle` is offered once the flower is down.
+- Only `flower up | down | bump`. A `topFlowerCycle` is offered once the flower is down (at Top flower Shot / Loading
+  shot 1 with the flower up, Stinger shows it grayed out with the tip "lower Flower to enable"; since 2026-12-10).
 
 ### `waitForUp(at, timeoutMs, fallback)` (Stinger: **wait for up, shoot at**)
 - `goto at` (left out when already there), then `waitHiveUp t<timeoutMs>`, then `shoot`. `at` is any shooting spot,

@@ -20,7 +20,7 @@ import java.util.Properties;
  */
 public class AutoConfig {
 
-    public static final int MAX_DELAY_SEC = 15;
+    public static final int MAX_DELAY_SEC = 30;
 
     private static final String FILE_NAME = "GFORCE_auto.properties";
     public static final int MIN_CAMERA = 1, MAX_CAMERA = 50;   // camera exposure (ms) and gain range
