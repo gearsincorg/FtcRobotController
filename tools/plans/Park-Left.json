@@ -1,0 +1,62 @@
+{
+  "name": "Park-Left",
+  "version": 1,
+  "startPose": {
+    "point": "Corner",
+    "pointId": "p23",
+    "x": 18,
+    "y": 134,
+    "headingDeg": 90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Park left",
+      "pointId": "p9",
+      "x": 11.5,
+      "y": 120,
+      "headingDeg": 90,
+      "maxSpeed": 0,
+      "via": [
+        {
+          "x": 9,
+          "y": 131
+        }
+      ],
+      "timeoutMs": 2800,
+      "move": "m2",
+      "part": "goto"
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "move": "start",
+      "at": "corner",
+      "tune": {
+        "start": {
+          "headingDeg": 90
+        }
+      }
+    },
+    {
+      "move": "park",
+      "at": "left",
+      "id": "m2",
+      "tune": {
+        "goto": {
+          "via": [
+            {
+              "x": 9,
+              "y": 131
+            }
+          ],
+          "timeoutMs": 2800
+        }
+      }
+    }
+  ],
+  "locked": true
+}

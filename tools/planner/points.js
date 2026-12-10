@@ -1,17 +1,17 @@
 window.PLAN_POINTS = {
-  "nextId": 29,
+  "nextId": 31,
   "points": [
     {
       "id": "p22",
       "name": "Alliance Wall",
-      "x": 7,
-      "y": 81
+      "x": 10.5,
+      "y": 78.5
     },
     {
       "id": "p23",
       "name": "Corner",
-      "x": 11,
-      "y": 136.5
+      "x": 18,
+      "y": 134
     },
     {
       "id": "p7",
@@ -40,19 +40,25 @@ window.PLAN_POINTS = {
     {
       "id": "p27",
       "name": "Garden shot",
-      "x": 58.5,
-      "y": 11
+      "x": 54.5,
+      "y": 13.5
     },
     {
       "id": "p28",
       "name": "Garden shot 2",
-      "x": 48,
-      "y": 24.5
+      "x": 36,
+      "y": 24
     },
     {
       "id": "p1",
       "name": "Garden start 1",
       "x": 31,
+      "y": 10
+    },
+    {
+      "id": "p29",
+      "name": "Garden start 2",
+      "x": 54.5,
       "y": 10
     },
     {

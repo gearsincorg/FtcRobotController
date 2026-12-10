@@ -258,14 +258,14 @@ function renderCards() {
     card.innerHTML = `<h2><i style="background:var(${COLORS[r]})"></i>Robot ${NAMES[r]}</h2>
       <div class="row"><select data-r="${r}" class="pick">${opts.join('')}</select>
         <button class="small load" data-r="${r}" title="Open a plan file from anywhere">Load…</button>
-        <label title="The start delay from the auto menu">start delay <input type="number" class="dly" data-r="${r}" min="0" max="15" step="1" value="${st.delayS || 0}"> s</label></div>
+        <label title="The start delay from the auto menu">start delay <input type="number" class="dly" data-r="${r}" min="0" max="30" step="1" value="${st.delayS || 0}"> s</label></div>
       ${!L ? '<div class="hint">Pick a plan.</div>' : `<div class="hint">${shots.length} shoot block${shots.length === 1 ? '' : 's'}: click to switch Good / Miss.${shots.length > 1 ? ' <button class="small allgood" data-r="' + r + '">all Good</button>' : ''}</div>
       <div class="shots">${shots.map(s => `<div class="shot" data-r="${r}" data-k="${esc(s.key)}"><button class="gm ${mine[s.key] === 'miss' ? 'miss' : 'good'}" data-r="${r}" data-k="${esc(s.key)}">${mine[s.key] === 'miss' ? 'Miss' : 'Good'}</button><span class="t" title="${esc(s.key)}">${esc(s.label)}</span><span class="res"></span></div>`).join('')}</div>
       <div class="now" id="now${r}"></div>`}`;
   });
   document.querySelectorAll('.pick').forEach(e => e.onchange = () => choose(+e.dataset.r, e.value));
   document.querySelectorAll('.load').forEach(e => e.onclick = () => { loadFor = +e.dataset.r; $('fileIn').click(); });
-  document.querySelectorAll('.dly').forEach(e => e.onchange = () => { state.robots[+e.dataset.r].delayS = Math.max(0, Math.min(15, +e.value || 0)); keep(); rerun(); });
+  document.querySelectorAll('.dly').forEach(e => e.onchange = () => { state.robots[+e.dataset.r].delayS = Math.max(0, Math.min(30, +e.value || 0)); keep(); rerun(); });
   document.querySelectorAll('.gm').forEach(e => e.onclick = () => {
     const name = state.robots[+e.dataset.r].plan, m = state.shots[name] = state.shots[name] || {};
     if (m[e.dataset.k] === 'miss') delete m[e.dataset.k]; else m[e.dataset.k] = 'miss';

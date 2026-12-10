@@ -1,0 +1,95 @@
+{
+  "name": "B-Garden-Center",
+  "version": 1,
+  "startPose": {
+    "point": "Garden start 2",
+    "pointId": "p29",
+    "x": 54.5,
+    "y": 10,
+    "headingDeg": -90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Garden shot",
+      "pointId": "p27",
+      "x": 54.5,
+      "y": 13.5,
+      "headingDeg": -90,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 2200,
+      "move": "m4",
+      "part": "goto"
+    },
+    {
+      "type": "waitHiveUp",
+      "timeoutMs": 5000,
+      "move": "m4",
+      "part": "wait"
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false,
+          "move": "m4",
+          "part": "shoot"
+        }
+      ],
+      "ifTipped": [],
+      "move": "m4",
+      "part": "check"
+    },
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Park left",
+      "pointId": "p9",
+      "x": 11.5,
+      "y": 120,
+      "headingDeg": -60,
+      "maxSpeed": 0,
+      "via": [
+        {
+          "x": 69.5,
+          "y": 127
+        },
+        {
+          "x": 58.5,
+          "y": 119.5
+        }
+      ],
+      "timeoutMs": 5100,
+      "move": "m3",
+      "part": "goto"
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "move": "start",
+      "at": "garden2"
+    },
+    {
+      "move": "waitUpAt",
+      "at": "gardenShot",
+      "waitMs": 5000,
+      "id": "m4",
+      "shot": [],
+      "timedOut": [],
+      "flowerUp": "no"
+    },
+    {
+      "move": "park",
+      "at": "left",
+      "id": "m3"
+    }
+  ],
+  "locked": true
+}

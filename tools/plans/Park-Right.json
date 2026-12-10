@@ -1,0 +1,63 @@
+{
+  "name": "Park-Right",
+  "version": 1,
+  "startPose": {
+    "point": "Alliance Wall",
+    "pointId": "p22",
+    "x": 10.5,
+    "y": 78.5,
+    "headingDeg": 180
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Park right",
+      "pointId": "p13",
+      "x": 11.5,
+      "y": 96,
+      "headingDeg": -180,
+      "maxSpeed": 0,
+      "via": [
+        {
+          "x": 15,
+          "y": 88.5
+        }
+      ],
+      "timeoutMs": 2700,
+      "move": "m3",
+      "part": "goto"
+    }
+  ],
+  "moves": [
+    {
+      "id": "m1",
+      "move": "start",
+      "at": "allianceWall",
+      "tune": {
+        "start": {
+          "headingDeg": 180
+        }
+      }
+    },
+    {
+      "move": "park",
+      "at": "right",
+      "id": "m3",
+      "tune": {
+        "goto": {
+          "timeoutMs": 2700,
+          "headingDeg": -180,
+          "via": [
+            {
+              "x": 15,
+              "y": 88.5
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "locked": true
+}
