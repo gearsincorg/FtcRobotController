@@ -41,7 +41,7 @@ public class BiobuzzRobot {
     //  TINY_LOG : the same file with only the flywheel, state, gate and boost
     //             columns (cheaper; not measured).
     //  OFF      : no log.  Use this for competition.
-    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.FULL_LOG;
+    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.OFF;
 
     // ---- DRIVE_UPDATE_FIRST ------------------------------------- Match: true
     //  true  : the pose is read at the START of each loop, so the turret aims
