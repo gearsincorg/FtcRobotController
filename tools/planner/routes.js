@@ -14,7 +14,7 @@ window.PLAN_ROUTES = {
     "flowerLane": {
       "allianceWall": {"h":90,"via":[[29.5,89.5]]},
       "corner": {"h":-180},
-      "leftStage": {"h":-180}
+      "leftStage": {"h":-180,"via":[[28,86.5]]}
     },
     "gardenClose": {
       "gardenStart": {"h":270,"via":[[23.5,14],[19,13.5]]}
@@ -38,7 +38,7 @@ window.PLAN_ROUTES = {
     "leftStage": {
       "betterShot": {"h":180,"mx":40},
       "gardenLane": {"h":180,"via":[[32,48]],"mx":40},
-      "leftFlower": {"h":180},
+      "leftFlower": {"h":-180},
       "tiltCheck": {"h":180,"mx":40}
     },
     "loadingShot1": {

@@ -126,7 +126,7 @@
               "y": 64
             }
           ],
-          "timeoutMs": 4000,
+          "timeoutMs": 2500,
           "move": "m20",
           "part": "goto"
         },
@@ -219,7 +219,7 @@
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [],
-              "timeoutMs": 3000,
+              "timeoutMs": 2000,
               "move": "m9",
               "part": "goto"
             },
@@ -264,8 +264,13 @@
               "y": 110,
               "headingDeg": -180,
               "maxSpeed": 0,
-              "via": [],
-              "timeoutMs": 3800,
+              "via": [
+                {
+                  "x": 28,
+                  "y": 86.5
+                }
+              ],
+              "timeoutMs": 2500,
               "move": "m19",
               "part": "goto"
             },
@@ -401,7 +406,8 @@
                   "x": 29,
                   "y": 64
                 }
-              ]
+              ],
+              "timeoutMs": 2500
             }
           }
         },
@@ -424,7 +430,12 @@
               "move": "shootAt",
               "at": "tiltCheck",
               "flowerUp": "no",
-              "id": "m9"
+              "id": "m9",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 2000
+                }
+              }
             },
             {
               "move": "park",
@@ -450,7 +461,12 @@
             {
               "move": "shootAt",
               "at": "flowerLane",
-              "id": "m19"
+              "id": "m19",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 2500
+                }
+              }
             },
             {
               "move": "park",
@@ -466,7 +482,6 @@
           "id": "m6",
           "tune": {
             "goto": {
-              "headingDeg": -180,
               "timeoutMs": 2500
             }
           }

@@ -68,7 +68,11 @@ import java.util.function.BooleanSupplier;
  * volleys): no stall of 350 ms or more in either; the longest in SHOOTING was 0.11 s, none in SPINUP.  It
  * ignores the first AUTO_EJECT_START_IGNORE_MS after the intake starts pulling in (spin-up, including
  * after any eject or pass), and won't fire again for AUTO_EJECT_COOLDOWN_MS after one ends.
- * Why 350 ms: in the 2026-12-09 teleop logs the longest stall that was NOT a jam was 0.19 s, picking up
+ * Why 200 ms (2026-12-10, was 350): normal pickups stall at most 75 ms (2026-12-10 autos); the 4th-ball
+ * stall is hidden by AUTO_EJECT_START_IGNORE_MS (the intake restarts after FULL); nectars 0.30 s+.
+ * Known false eject at any hold time: right after CLEARING the transfer runs at TRANSFER_EMPTY_POWER
+ * while the count reads 0, and a pollen jammed against it for 0.35 s (auto 2026-12-10 15:49:27).
+ * Earlier (350 ms): in the 2026-12-09 teleop logs the longest stall that was NOT a jam was 0.19 s, picking up
  * the 4th ball (the intake pushes into a full transfer while the count still reads 3, until the 4-ball
  * pattern passes COUNT_DEBOUNCE_MS, so raising that debounce lengthens this stall); the shortest real
  * jam before the driver ejected by hand was 0.44 s (they were 0.44 to 1.64 s).  There is deliberately
@@ -138,7 +142,7 @@ public class IntakeSubsystem extends SubsystemBase {
     // TRANSFER_POWER 0.4 chosen 2026-12-07 from teleop logs: 11 volleys all emptied, median 1.07 s, median
     // flywheel drop 220 RPM.  On plain power 0.8 emptied in 0.93 s but dropped 301; 0.5 was slow to empty.
     // Not yet checked on a low battery.
-    private static final double TRANSFER_POWER        = 0.4;   // up             (SHOOTING; INTAKING while not packed)
+    private static final double TRANSFER_POWER        = 0.5;   // up             (SHOOTING; INTAKING while not packed)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with one ball left, and TRANSFER_LAST_HOLD_MS after it's gone)
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
@@ -190,7 +194,7 @@ public class IntakeSubsystem extends SubsystemBase {
 
     // Auto eject (2026-12-09, see AUTO EJECT in the class comment; since the 2026-12-09 evening change an
     // intake-only override, also in SPINUP and SHOOTING; that version not yet run on the robot)
-    private static final double AUTO_EJECT_HOLD_MS         = 350;  // the stall must last this long (4th-ball pickup stalls ~190 ms, jams 440 ms+)
+    private static final double AUTO_EJECT_HOLD_MS         = 200;  // the stall must last this long (was 350 until 2026-12-10; pickup stalls <= 75 ms, jams 300 ms+)
     private static final double AUTO_EJECT_START_IGNORE_MS = 300;  // ignore this long after the intake starts pulling in
     // How long the eject runs.  First guess was 500; 250 at Mr Phil's request 2026-12-09 (the manual L2
     // ejects in that day's logs ran 0.21 to 1.2 s, median 0.42 s).  Raise it if a nectar comes back in.
