@@ -2,18 +2,6 @@ window.PLAN_POINTS = {
   "nextId": 35,
   "points": [
     {
-      "id": "p22",
-      "name": "PR",
-      "x": 10,
-      "y": 78.5
-    },
-    {
-      "id": "p23",
-      "name": "PL",
-      "x": 18,
-      "y": 134
-    },
-    {
       "id": "p33",
       "name": "Corner approach",
       "x": 27.5,
@@ -32,6 +20,18 @@ window.PLAN_POINTS = {
       "y": 110
     },
     {
+      "id": "p1",
+      "name": "G1",
+      "x": 31,
+      "y": 10
+    },
+    {
+      "id": "p29",
+      "name": "G2",
+      "x": 54.5,
+      "y": 10
+    },
+    {
       "id": "p17",
       "name": "Garden close",
       "x": 12.5,
@@ -41,7 +41,7 @@ window.PLAN_POINTS = {
       "id": "p4",
       "name": "Garden corner",
       "x": 6.5,
-      "y": 9.5
+      "y": 6.5
     },
     {
       "id": "p18",
@@ -62,16 +62,10 @@ window.PLAN_POINTS = {
       "y": 24
     },
     {
-      "id": "p1",
-      "name": "G1",
-      "x": 31,
-      "y": 10
-    },
-    {
-      "id": "p29",
-      "name": "G2",
-      "x": 54.5,
-      "y": 10
+      "id": "p10",
+      "name": "L1",
+      "x": 58,
+      "y": 134.1
     },
     {
       "id": "p6",
@@ -92,12 +86,6 @@ window.PLAN_POINTS = {
       "y": 120
     },
     {
-      "id": "p10",
-      "name": "L1",
-      "x": 58,
-      "y": 134.1
-    },
-    {
       "id": "p9",
       "name": "Park left",
       "x": 11.5,
@@ -108,6 +96,18 @@ window.PLAN_POINTS = {
       "name": "Park right",
       "x": 11.5,
       "y": 96
+    },
+    {
+      "id": "p23",
+      "name": "PL",
+      "x": 18,
+      "y": 134
+    },
+    {
+      "id": "p22",
+      "name": "PR",
+      "x": 10,
+      "y": 78.5
     },
     {
       "id": "p31",

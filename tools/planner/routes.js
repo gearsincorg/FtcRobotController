@@ -39,7 +39,8 @@ window.PLAN_ROUTES = {
       "betterShot": {"h":180,"mx":40},
       "gardenLane": {"h":180,"via":[[32,48]],"mx":40},
       "leftFlower": {"h":-180},
-      "tiltCheck": {"h":180,"mx":40}
+      "tiltCheck": {"h":180,"mx":40},
+      "topFlowerShot": {"h":180,"via":[[28.5,108]],"mx":40}
     },
     "loadingShot1": {
       "loadingStart": {"h":90}
