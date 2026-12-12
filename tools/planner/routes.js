@@ -68,6 +68,7 @@ window.PLAN_ROUTES = {
     },
     "topFlowerShot": {
       "gardenCorner": {"h":90,"via":[[32,51.5],[28.5,111]]},
+      "gardenStart": {"h":90,"via":[[27.5,121.5]]},
       "leftFlower": {"h":90,"via":[[52,52],[20,104]]},
       "leftStage": {"h":90,"via":[[38,111.5]]},
       "parkRight": {"h":180,"via":[[42,95.5],[32.5,120]]},
