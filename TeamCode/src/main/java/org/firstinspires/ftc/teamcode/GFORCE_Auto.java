@@ -108,8 +108,11 @@ public class GFORCE_Auto extends CommandOpMode {
         if (!autoStarted) {
             autoStarted = true;
             cycleAvgMs = 0;
+            // The flywheel spins up from START whatever happens next: a start delay, no plan, or a plan
+            // that fails to build.  (With no plan there is no start pose, so the turret's aim means nothing.)
+            robot.shooter.track();
             // A plan from the hub (tools/planner).  With none selected, or one that failed to load (the init
-            // menu showed why), nothing runs: the robot just sits at its start.
+            // menu showed why), nothing runs: the robot just sits at its start (shooter spinning).
             if (robot.config.plan != null) {
                 schedule(PlanBuilder.build(robot, robot.config.plan, robot.config.delaySec));
                 Pose p = robot.drive.pose();   // the plan's start pose, set by build()

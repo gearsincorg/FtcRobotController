@@ -1,0 +1,150 @@
+{
+  "name": "G-B-Garden-Center",
+  "version": 1,
+  "startPose": {
+    "point": "G2",
+    "pointId": "p29",
+    "x": 54.5,
+    "y": 10,
+    "headingDeg": -90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Garden shot",
+      "pointId": "p27",
+      "x": 54.5,
+      "y": 13.5,
+      "headingDeg": -90,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 2200,
+      "move": "g2",
+      "part": "goto"
+    },
+    {
+      "type": "waitHiveUp",
+      "timeoutMs": 5000,
+      "move": "g2",
+      "part": "wait"
+    },
+    {
+      "type": "checkHive",
+      "remember": "",
+      "ifUp": [
+        {
+          "type": "shoot",
+          "minShootTimeMs": 0,
+          "transferOnly": false,
+          "move": "g2",
+          "part": "shoot"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 11.5,
+          "y": 120,
+          "headingDeg": -60,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 69.5,
+              "y": 127
+            },
+            {
+              "x": 58.5,
+              "y": 119.5
+            }
+          ],
+          "timeoutMs": 5100,
+          "move": "g4",
+          "part": "goto"
+        }
+      ],
+      "ifTipped": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 11.5,
+          "y": 120,
+          "headingDeg": -60,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 69.5,
+              "y": 127
+            },
+            {
+              "x": 58.5,
+              "y": 119.5
+            }
+          ],
+          "timeoutMs": 5100,
+          "move": "g3",
+          "part": "goto"
+        }
+      ],
+      "move": "g2",
+      "part": "check"
+    }
+  ],
+  "goals": {
+    "version": 1,
+    "start": {
+      "at": "garden2",
+      "preload": true,
+      "delayMs": 0,
+      "shot": {
+        "delayMs": 0,
+        "condition": "waitUp",
+        "waitMs": 5000
+      }
+    },
+    "tips": [
+      {
+        "side": "garden",
+        "on": true,
+        "by": "us",
+        "volleys": 1,
+        "check": false
+      }
+    ],
+    "harvest": [],
+    "park": {
+      "at": "left"
+    }
+  },
+  "moves": [
+    {
+      "id": "g1",
+      "move": "start",
+      "at": "garden2"
+    },
+    {
+      "id": "g2",
+      "move": "waitUpAt",
+      "at": "gardenShot",
+      "waitMs": 5000,
+      "shot": [
+        {
+          "id": "g4",
+          "move": "park",
+          "at": "left"
+        }
+      ],
+      "timedOut": [
+        {
+          "id": "g3",
+          "move": "park",
+          "at": "left"
+        }
+      ]
+    }
+  ]
+}

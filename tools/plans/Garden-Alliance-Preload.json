@@ -233,42 +233,49 @@
           "part": "flower"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Preload approach",
-          "pointId": "p31",
-          "x": 22,
-          "y": 73.5,
-          "headingDeg": -170,
-          "maxSpeed": 0,
-          "via": [
+          "type": "path",
+          "blocks": [
             {
-              "x": 31,
-              "y": 111
+              "type": "goto",
+              "label": "",
+              "point": "Preload approach",
+              "pointId": "p31",
+              "x": 22,
+              "y": 73.5,
+              "headingDeg": -170,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 31,
+                  "y": 111
+                },
+                {
+                  "x": 37,
+                  "y": 79
+                }
+              ],
+              "timeoutMs": 2800,
+              "move": "m28",
+              "part": "approach"
             },
             {
-              "x": 37,
-              "y": 79
+              "type": "goto",
+              "label": "",
+              "point": "Preload harvest",
+              "pointId": "p32",
+              "x": 9.5,
+              "y": 70.5,
+              "headingDeg": 180,
+              "maxSpeed": 20,
+              "via": [],
+              "timeoutMs": 1300,
+              "untilStopped": true,
+              "move": "m28",
+              "part": "contact"
             }
           ],
-          "timeoutMs": 3600,
           "move": "m28",
-          "part": "approach"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Preload harvest",
-          "pointId": "p32",
-          "x": 9.5,
-          "y": 70.5,
-          "headingDeg": 180,
-          "maxSpeed": 20,
-          "via": [],
-          "timeoutMs": 2700,
-          "untilStopped": true,
-          "move": "m28",
-          "part": "contact"
+          "part": "path"
         },
         {
           "type": "collect",
@@ -430,42 +437,49 @@
           "part": "flower"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Preload approach",
-          "pointId": "p31",
-          "x": 22,
-          "y": 73.5,
-          "headingDeg": -170,
-          "maxSpeed": 0,
-          "via": [
+          "type": "path",
+          "blocks": [
             {
-              "x": 31,
-              "y": 111
+              "type": "goto",
+              "label": "",
+              "point": "Preload approach",
+              "pointId": "p31",
+              "x": 22,
+              "y": 73.5,
+              "headingDeg": -170,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 31,
+                  "y": 111
+                },
+                {
+                  "x": 38,
+                  "y": 79.5
+                }
+              ],
+              "timeoutMs": 2800,
+              "move": "m18",
+              "part": "approach"
             },
             {
-              "x": 38,
-              "y": 79.5
+              "type": "goto",
+              "label": "",
+              "point": "Preload harvest",
+              "pointId": "p32",
+              "x": 9.5,
+              "y": 70.5,
+              "headingDeg": 180,
+              "maxSpeed": 20,
+              "via": [],
+              "timeoutMs": 1300,
+              "untilStopped": true,
+              "move": "m18",
+              "part": "contact"
             }
           ],
-          "timeoutMs": 3600,
           "move": "m18",
-          "part": "approach"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Preload harvest",
-          "pointId": "p32",
-          "x": 9.5,
-          "y": 70.5,
-          "headingDeg": 180,
-          "maxSpeed": 20,
-          "via": [],
-          "timeoutMs": 2700,
-          "untilStopped": true,
-          "move": "m18",
-          "part": "contact"
+          "part": "path"
         },
         {
           "type": "collect",

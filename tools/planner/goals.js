@@ -11,14 +11,24 @@
 //
 // How the two orders are interleaved (design doc 4.8), on every way the hive checks can go:
 //   * the target is the first tip in the Tip order not done yet on this branch; a tip the partner does means waiting
-//     (wait for up, with its timeout) at the side after it
+//     (wait for up, with its timeout) at the side after it.  If the wait times out: park, or (onTimeout = 'tip') tip
+//     the partner's side ourselves, after a hive check there in case the partner tipped it late; our shot there is not
+//     checked or retried: on to the next tip (rule PT1)
 //   * the preload is shot at the target side first; then each harvest (the next unused one in the Harvest order) is
 //     followed by a volley at the target side (never at a side that is not up, SH1)
-//   * once a tip has had its volleys (garden side 1, the preload; loading side 2), a hive check (after the 750 ms
-//     in-flight wait, HC1) splits the run: tipped -> the next tip is the target; still up -> a retry (RT1: the next
-//     unused harvest, same side, check again) while retries are left, else park
-//   * Top flower pollen can only go to the loading side with today's moves (the top flower cycle shoots at Top flower
-//     Shot): while the garden side is the target it is passed over, and used later
+//   * once a tip has had its planned volleys (garden side 1, the preload; loading side 2), a tip with "check & retry"
+//     picks up the next harvest FIRST and checks the hive nearby on the way (rule HC1; a check straight after a shot is
+//     too early).  Tipped: carry those balls on to the next tip.  Still up: shoot them as the one retry (RT1) and
+//     assume it worked: no second check.  So 2 volleys on a first tip and 3 on a later one.  Without a harvest left,
+//     or without "check & retry", the tip is assumed
+//   * a check at the other end reads the other side of the see-saw, so its branches are swapped (move.far)
+//   * a Top flower harvest for the loading side shoots at Top flower Shot (the cycle does it); for the garden side the
+//     cycle only collects, and the balls are carried to a garden shot spot (rule TP1)
+//   * the Harvest order says WHICH harvests are used; driving time says in what SEQUENCE (rule HS1, goals.reorder, on
+//     unless false): the harvests the tip being fed is sure to collect (its remaining volleys, plus the pickup before
+//     the check) are taken from the top of the order and collected in the sequence with the least driving
+//   * a retry always takes the next unused harvest in the Harvest order.  (A per-tip "retry pollen" source was removed
+//     2026-12-14; it may be put back later.)
 //   * every branch ends with the park
 //
 // Runs in the planner (window.GOALPLAN; field.js already has a GOALS, the goal positions) and in Node (module.exports; tools/planner/goals_test.js).
@@ -27,6 +37,8 @@
 
 const PB = (typeof module !== 'undefined' && module.exports) ? require('./moves.js') : root.PLAYBOOK;
 const CHECK_WAIT_MS = 750;   // HC1: a check right after our own volley waits for the last ball in flight
+const REORDER_MIN_S = 0.5;   // HS1: the listed order is kept unless another sequence saves more driving than this
+const UNROUTED_S = 5;        // HS1: cost added to a drive with no standard route (straight: it may not be drivable)
 
 // ---------------------------------------------------------------- the goal catalogue (for the Goals tab)
 const STARTS = ['garden', 'garden2', 'loading', 'corner', 'allianceWall'];
@@ -49,24 +61,34 @@ const HARVEST_END = { gardenCorner: 'gardenCorner', leftFlower: 'leftFlower', pr
 const START_LOC = { garden: 'gardenStart', garden2: 'gardenStart2', loading: 'loadingStart', corner: 'corner',
   allianceWall: 'allianceWall' };
 
+// H3: on a loading-end start the partner starts at the garden end and shoots its preload first, so it leaves no preload
+// pollen at the wall: neither P/L harvest can be used
+const LOADING_STARTS = ['loading', 'corner'];
+const PL_SOURCES = ['preload', 'cornerPL'];
+// Shoot where you collect (rules SW1, TP2; 2026-12-14, not yet tried on the field): harvests that end within shooting
+// range of the goal at their end can shoot there (the turret aims, so the heading doesn't matter); the side they shoot.
+// Not Left flower or Alliance P/L: the angle to the goal is too steep there (Mr Phil, 2026-12-14)
+const SHOOT_HERE = { cornerPL: 'loading', topFlower: 'loading' };
+const allowed = (at, source) => !(LOADING_STARTS.includes(at) && PL_SOURCES.includes(source));
+
 const shotDefault = () => ({ delayMs: 0, condition: 'now', waitMs: 0 });
 
 // "Do Everything" (design doc 3.6): every goal, in a sensible order, for this start.  A loading-end start waits for the
 // partner's garden tip.
 function doEverything(at) {
   at = STARTS.includes(at) ? at : 'garden';
-  const loadingEnd = at === 'loading' || at === 'corner';
+  const loadingEnd = LOADING_STARTS.includes(at);
   const h = (source, optional) => ({ source, on: true, optional: !!optional, shot: shotDefault() });
   return {
     version: 1,
     start: { at, preload: true, delayMs: 0, shot: shotDefault() },
     tips: loadingEnd
       ? [{ side: 'garden', on: true, by: 'partner', waitMs: 5000 },
-         { side: 'loading', on: true, by: 'us', volleys: VOLLEYS.loading, check: true, retries: 1, retryFrom: 'next' }]
-      : [{ side: 'garden', on: true, by: 'us', volleys: VOLLEYS.garden, check: true, retries: 1, retryFrom: 'next' },
-         { side: 'loading', on: true, by: 'us', volleys: VOLLEYS.loading, check: true, retries: 1, retryFrom: 'next' }],
+         { side: 'loading', on: true, by: 'us', volleys: VOLLEYS.loading, check: true }]
+      : [{ side: 'garden', on: true, by: 'us', volleys: VOLLEYS.garden, check: true },
+         { side: 'loading', on: true, by: 'us', volleys: VOLLEYS.loading, check: true }],
     harvest: loadingEnd
-      ? [h('topFlower'), h('cornerPL'), h('leftFlower'), h('gardenCorner', true)]
+      ? [h('topFlower'), h('leftFlower'), h('gardenCorner', true)]
       : [h('gardenCorner'), h('topFlower'), h('leftFlower'), h('preload', true)],
     park: { at: loadingEnd ? 'left' : 'right' },
   };
@@ -74,10 +96,10 @@ function doEverything(at) {
 
 // One line per goal, for the Goals tab and messages
 function describeTip(t) {
-  if (t.by === 'partner') return `${SIDE_LABEL[t.side]}: partner tips it (wait up to ${((t.waitMs || 0) / 1000) || '∞'} s)`;
+  if (t.by === 'partner') return `${SIDE_LABEL[t.side]}: partner tips it (wait up to ${((t.waitMs || 0) / 1000) || '∞'} s`
+    + (t.waitMs > 0 && t.onTimeout === 'tip' ? ', then we tip it)' : ')');
   return `${SIDE_LABEL[t.side]}: ${t.volleys ?? VOLLEYS[t.side]} volley${(t.volleys ?? VOLLEYS[t.side]) === 1 ? '' : 's'}`
-    + (t.check === false ? ', no check' : `, check, ${t.retries ?? 1} retr${(t.retries ?? 1) === 1 ? 'y' : 'ies'}`)
-    + (t.retryFrom && t.retryFrom !== 'next' ? ` from ${SOURCE_LABEL[t.retryFrom]}` : '');
+    + (t.check === false || t.retries === 0 ? ', assumed' : ', check & retry');
 }
 function describeShot(s) {
   if (!s) return '';
@@ -98,7 +120,10 @@ function expand(goals, points) {
   let nextId = 1;
   const mv = o => Object.assign({ id: 'g' + (nextId++) }, o);
   const tips = (g.tips || []).filter(t => t.on !== false);
-  const harvests = (g.harvest || []).filter(h => h.on !== false && SOURCES.includes(h.source));
+  const from = (g.start && g.start.at) || 'garden';
+  const harvests = (g.harvest || []).filter(h => h.on !== false && SOURCES.includes(h.source) && allowed(from, h.source));
+  for (const h of g.harvest || []) if (h.on !== false && !allowed(from, h.source))
+    warn('h3' + h.source, `rule H3: ${SOURCE_LABEL[h.source]} is not used on a loading-end start (the partner shoots its preload at the garden side first)`);
   const parkAt = (g.park && g.park.at) || 'none';
   const parkMoves = () => parkAt === 'none' ? [] : [mv({ move: 'park', at: parkAt })];
 
@@ -113,44 +138,82 @@ function expand(goals, points) {
     if (list.includes(at)) return at;
     return list.find(s => ROUTES[s] && ROUTES[s][at]) || list[0];
   }
-  // the next unused harvest that can feed this side (preferring the tip's retry source on a retry)
-  function pickHarvest(st, side, prefer, noTop) {   // noTop: not Top flower (its cycle shoots at once)
-    const ok = h => !st.used.includes(h.source) && (h.source !== 'topFlower' || (side === 'loading' && !noTop));
-    if (prefer && prefer !== 'next') { const p = harvests.find(h => h.source === prefer); if (p && ok(p)) return p; }
-    for (const h of harvests) {
-      if (ok(h)) return h;
-      if (h.source === 'topFlower' && !st.used.includes('topFlower') && side === 'garden')
-        warn('topGarden', 'Top flower pollen can only be shot at the loading side with today’s moves, so it is passed over while the garden side is the target');
+  const startAt = (g.start && g.start.at) || 'garden';
+  // the next harvest: the next unused one in the Harvest order, or (HS1) the first of the cheapest sequence of the ones
+  // tip t is sure to collect.  t: the tip being fed; volleys: how many it has had
+  function pickHarvest(st, t, volleys) {
+    const unused = harvests.filter(h => !st.used.includes(h.source));
+    if (g.reorder === false || !t || unused.length < 2) return unused[0] || null;
+    const shots = Math.max(1, (t.volleys ?? VOLLEYS[t.side]) - (volleys || 0));
+    const check = t.by !== 'partner' && t.check !== false && t.retries !== 0 ? 1 : 0;
+    const group = unused.slice(0, shots + check);
+    let best = null, bestCost = 0;
+    const listed = driveCost(st, group, t.side, shots);
+    for (const seq of sequences(group)) {
+      const cost = driveCost(st, seq, t.side, shots);
+      if (!best || cost < bestCost) { best = seq; bestCost = cost; }
     }
-    return null;
+    return (listed - bestCost > REORDER_MIN_S ? best : group)[0];
   }
-  // the moves of one harvest (Top flower: the whole top flower cycle, which shoots at Top flower Shot itself)
-  function harvestMoves(st, h, out) {
+  const sequences = l => l.length < 2 ? [l] : l.flatMap((h, i) => sequences(l.filter((_, j) => j !== i)).map(rest => [h, ...rest]));
+  // where a check is made from, after a pickup: at the garden end by Tilt check, at the loading end from Top flower Shot
+  const checkEnd = st => SPOTS.loading.includes(st.at) || st.at === 'cornerPL' ? 'loading' : 'garden';
+  const checkSpot = st => st.here && st.here.at === st.at ? 'here' : checkEnd(st) === 'garden' ? 'tiltCheck' : st.at === 'topFlowerShot' ? 'here' : 'topFlowerShot';
+  // seconds of driving to collect seq in this order: the first `shots` harvests are shot at side, a further one is
+  // taken to the check spot.  Built as real moves and timed by their gotos (timeout = estimate + margin)
+  function driveCost(st, seq, side, shots) {
+    const save = nextId, moves = [], s = cloneSt(st);
+    const head = [{ id: 'c0', move: 'start', at: STARTS.includes(startAt) ? startAt : 'garden' }];
+    if (s.at !== START_LOC[startAt]) head.push({ id: 'c1', move: 'goto', to: PB.LOC[s.at] });
+    if (s.flowerDown) head.push({ id: 'c2', move: 'flower', position: 'down' });
+    seq.forEach((h, i) => {
+      const last = i >= shots;
+      const shot = harvestMoves(s, h, moves, last || side !== 'loading');
+      if (last) { const at = checkSpot(s); if (at !== 'here') { moves.push(mv({ move: 'goto', to: PB.LOC[at] })); s.at = at; } }
+      else if (!shot) shotMoves(s, side, shotDefault(), moves);
+    });
+    nextId = save;
+    const built = PB.build({ moves: head.concat(moves) }, points), mine = new Set(moves.map(m => m.id));
+    const margin = 1.5, sum = bs => bs.reduce((t, b) => t
+      + (b.type === 'goto' && mine.has(b.move) ? b.timeoutMs / 1000 - margin
+        : b.type === 'path' && mine.has(b.move) ? b.blocks.reduce((a, leg) => a + leg.timeoutMs / 1000, 0) - margin
+        : sum(b.blocks || [])), 0);
+    const straight = built.warnings.filter(w => mine.has(w.id) && /no standard route/.test(w.text)).length;
+    return sum(built.blocks) + straight * UNROUTED_S;
+  }
+  // the moves of one harvest.  hold: keep the balls (Top flower's cycle otherwise shoots at Top flower Shot itself;
+  // returns true when it did)
+  function harvestMoves(st, h, out, hold) {
     st.used.push(h.source);
     if (h.source === 'topFlower') {
       if (st.at === 'topFlowerShot' || st.at === 'loadingShot1') { if (!st.flowerDown) out.push(mv({ move: 'flower', position: 'down' })); }
       else if (['gardenCorner', 'tiltCheck', 'leftFlower'].includes(st.at)) out.push(mv({ move: 'cross', to: 'loading' }));
       else { out.push(mv({ move: 'goto', to: PB.LOC.topFlowerShot }), mv({ move: 'flower', position: 'down' })); }
-      out.push(mv({ move: 'topFlowerCycle', firstShot: 'no' }));
-      st.at = 'topFlowerShot'; st.flowerDown = false;
-      return true;   // shot already
+      out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: 'no' }, hold ? { shoot: 'no' } : h.shootHere ? { shoot: 'atFlower' } : {})));
+      st.at = 'topFlowerShot'; st.flowerDown = false; st.here = null;
+      return !hold;
     }
     out.push(mv({ move: 'harvest', source: h.source }));
     st.at = HARVEST_END[h.source]; st.flowerDown = h.source === 'leftFlower';
+    st.here = h.shootHere && SHOOT_HERE[h.source] ? { at: st.at, side: SHOOT_HERE[h.source] } : null;
     return false;
   }
   // a volley at side with shot options s; returns the list the run carries on in (a timed-out wait parks in its own branch)
   // downAfter: the next harvest is Top flower, so a shot at Top flower Shot lowers the flower on the way (as the hand
   // plans do), ready for the cycle
-  function shotMoves(st, side, s, out, downAfter) {
+  // onTimeout(list): fills the timed-out branch of a wait with a timeout (default: park)
+  function shotMoves(st, side, s, out, downAfter, onTimeout) {
     s = s || shotDefault();
-    const spot = spotFor(side, st.at);
+    const here = st.here && st.here.at === st.at && st.here.side === side;   // shoot where it collected
+    const spot = here ? st.at : spotFor(side, st.at);
+    st.here = null;
     if (s.delayMs > 0) out.push(mv({ move: 'wait', ms: s.delayMs }));
+    toGarden(st, side, spot, out);
     if (s.condition === 'waitUp') {
       const m = mv({ move: 'waitUpAt', at: spot, waitMs: s.waitMs > 0 ? s.waitMs : 0, shot: [], timedOut: [] });
       out.push(m);
       st.at = spot; st.flowerDown = false;
-      if (m.waitMs > 0) { m.timedOut.push(...parkMoves()); return m.shot; }
+      if (m.waitMs > 0) { if (onTimeout) onTimeout(m.timedOut); else m.timedOut.push(...parkMoves()); return m.shot; }
       return out;
     }
     const down = downAfter && spot === 'topFlowerShot' && spot !== st.at;
@@ -158,76 +221,119 @@ function expand(goals, points) {
     st.at = spot; st.flowerDown = down;
     return out;
   }
+  // from a loading shot spot with no route to the garden spot, a straight drive hits the hive legs: take the standard
+  // crossing (by Garden lane) first
+  function toGarden(st, side, spot, out) {
+    if (side !== 'garden' || !SPOTS.loading.includes(st.at) || (ROUTES[spot] || {})[st.at]) return;
+    out.push(mv({ move: 'cross', to: 'garden' }));
+    st.at = 'gardenLane';
+  }
   const cloneSt = st => Object.assign({}, st, { used: st.used.slice() });
+  // the tip at index i as this branch sees it: ownTip = a partner's tip that timed out, now ours to make
+  const tipAt = (st, i) => i === st.ownTip
+    ? { side: tips[i].side, by: 'us', volleys: VOLLEYS[tips[i].side], check: false } : tips[i];
+  const later = [];   // branches made after the main run, so its move ids (and tuned values) don't depend on them
+  // the partner's side is up (or taken as up): shoot at the side after it (tip ni), then go on.  true = branched
+  function afterPartner(st, ni, s, out, onTimeout) {
+    const next = tips[ni];
+    out = shotMoves(st, next.side, s, out, false, onTimeout);
+    st.pollen = false; st.shot = null;
+    st.tip = ni; st.volleys = 1;
+    return { done: finishVolley(st, out), out };
+  }
+  // PT1: the wait for the partner's tip timed out: drive to their side; if it is still up, tip it ourselves
+  function tipIt(st, ni, list) {
+    const side = tips[st.tip].side, spot = side === 'garden' ? 'tiltCheck' : spotFor(side, st.at);
+    toGarden(cloneSt(st), side, spot, list);
+    const m = mv({ move: 'tipCheck', at: spot, waitMs: CHECK_WAIT_MS, up: [], tipped: [] });
+    list.push(m);
+    const late = cloneSt(st); late.at = spot; late.flowerDown = false;   // down: the partner was only late
+    const back = afterPartner(late, ni, shotDefault(), m.tipped);
+    if (!back.done) run(late, back.out);
+    const own = cloneSt(st); own.at = spot; own.flowerDown = false;      // still up: ours to tip, holding the pollen
+    own.ownTip = own.tip; own.shot = null;
+    run(own, m.up);
+  }
 
   // one branch of the run, from state st, into list out
   function run(st, out) {
     for (let guard = 0; guard < 40; guard++) {
-      const t = tips[st.tip];
-      if (!t) break;
+      if (!tips[st.tip]) break;
+      const t = tipAt(st, st.tip);
       if (t.by === 'partner') {
         // wait for the partner's tip: shoot at the side after it once that side is up
         const ni = tips.findIndex((x, i) => i > st.tip && x.by !== 'partner');
         if (ni < 0) break;
         const next = tips[ni];
         if (!st.pollen) {
-          const h = pickHarvest(st, next.side, null, true);
+          const h = pickHarvest(st, next, 0);
           if (!h) { warn('noHarvest' + st.tip, 'no harvest left to shoot while waiting for the partner'); break; }
           warn('or1', `rule OR1: the robot harvests ${SOURCE_LABEL[h.source]} and then holds the pollen while it waits for the partner’s ${SIDE_LABEL[t.side].toLowerCase()} tip; reorder the goals if that is not wanted`);
-          harvestMoves(st, h, out);
+          harvestMoves(st, h, out, true);
           st.shot = h.shot;
         }
         const s = Object.assign({}, st.shot || shotDefault(), { condition: 'waitUp', waitMs: t.waitMs || 0 });
-        out = shotMoves(st, next.side, s, out);
-        st.pollen = false; st.shot = null;
-        st.tip = ni; st.volleys = 1; st.retries = next.retries ?? 1;
-        if (finishVolley(st, out)) return;
+        const at = st, ours = t.onTimeout !== 'tip' ? null : list => {
+          const held = cloneSt(at);
+          if (parkAt !== 'none') nextId++;   // the park's id, so the main run's ids are the same as with "park"
+          later.push(() => tipIt(held, ni, list));
+        };
+        const r = afterPartner(st, ni, s, out, ours);
+        if (r.done) return;
+        out = r.out;
         continue;
       }
       // a tip of ours: get pollen, shoot it at this side
       if (!st.pollen) {
-        const h = pickHarvest(st, t.side, st.retrying ? t.retryFrom : null);
-        if (!h) { if (st.retrying) notes.push({ text: `${SIDE_LABEL[t.side]}: no harvest left for a retry on one branch, so it parks` }); break; }
-        if (harvestMoves(st, h, out)) {   // Top flower: its cycle has shot already
-          st.volleys++; st.retrying = false;
+        const h = pickHarvest(st, t, st.volleys);
+        if (!h) break;
+        if (harvestMoves(st, h, out, t.side !== 'loading')) {   // Top flower for the loading side: its cycle has shot already
+          st.volleys++;
           if (finishVolley(st, out)) return;
           continue;
         }
         st.pollen = true; st.shot = h.shot;
       }
       const more = st.volleys + 1 < (t.volleys ?? VOLLEYS[t.side]);   // this tip needs another volley after this one
-      const peek = more ? pickHarvest(cloneSt(st), t.side) : null;
+      // what comes next, as seen from the shot spot
+      const peek = more ? pickHarvest(Object.assign(cloneSt(st), { at: spotFor(t.side, st.at), flowerDown: false }), t, st.volleys + 1) : null;
       out = shotMoves(st, t.side, st.shot, out, !!peek && peek.source === 'topFlower');
-      st.pollen = false; st.shot = null; st.volleys++; st.retrying = false;
+      st.pollen = false; st.shot = null; st.volleys++;
       if (finishVolley(st, out)) return;
     }
     out.push(...parkMoves());
   }
-  // after a volley: once the tip has had its volleys, check (two branches) or assume it tipped.  true = branched (done)
+  // after a volley: once the tip has had its planned volleys, pick up the next harvest, check nearby and branch (tipped:
+  // carry it on; still up: shoot it, the one retry), or assume it tipped.  true = branched (the run is finished)
   function finishVolley(st, out) {
-    const t = tips[st.tip];
+    const t = tips[st.tip] && tipAt(st, st.tip);
     if (!t || st.volleys < (t.volleys ?? VOLLEYS[t.side])) return false;
-    if (t.check === false || t.by === 'partner') { advance(st); return false; }
-    const m = mv({ move: 'tipCheck', at: 'here', waitMs: CHECK_WAIT_MS, up: [], tipped: [] });
+    const h = t.by === 'partner' || t.check === false || t.retries === 0 ? null : pickHarvest(st, null);
+    if (!h) { advance(st); return false; }
+    harvestMoves(st, h, out, true);
+    const end = checkEnd(st), at = checkSpot(st);
+    const far = end !== t.side;   // the other end reads the other side: "up" there means ours has tipped
+    const m = mv(Object.assign({ move: 'tipCheck', at, waitMs: 0, up: [], tipped: [] }, far ? { far: true } : {}));
     out.push(m);
-    const tipped = cloneSt(st); advance(tipped);
-    const up = cloneSt(st);
-    run(tipped, m.tipped);
-    if (up.retries > 0) { up.retries--; up.retrying = true; run(up, m.up); }
-    else m.up.push(...parkMoves());
+    if (at !== 'here') { st.at = at; st.flowerDown = false; st.here = null; }
+    st.pollen = true; st.shot = h.shot;
+    const done = cloneSt(st); advance(done);
+    run(done, far ? m.up : m.tipped);
+    const still = cloneSt(st);
+    const list = shotMoves(still, t.side, Object.assign({}, h.shot, { condition: 'now' }), far ? m.tipped : m.up);
+    still.pollen = false; still.shot = null; advance(still);
+    run(still, list);
     return true;
   }
-  function advance(st) {   // the target tip is done: the next one is the target
-    st.tip++; st.volleys = 0; st.retrying = false;
-    const n = tips[st.tip]; st.retries = n ? (n.retries ?? 1) : 0;
-  }
+  function advance(st) { st.tip++; st.volleys = 0; }   // the target tip is done: the next one is the target
 
-  const startAt = (g.start && g.start.at) || 'garden';
   const moves = [mv({ move: 'start', at: STARTS.includes(startAt) ? startAt : 'garden' })];
   if (g.start && g.start.delayMs > 0) moves.push(mv({ move: 'wait', ms: g.start.delayMs }));
-  const st = { at: START_LOC[startAt] || 'gardenStart', pollen: !(g.start && g.start.preload === false), shot: g.start && g.start.shot,
-    used: [], tip: 0, volleys: 0, retries: tips[0] ? (tips[0].retries ?? 1) : 0, retrying: false, flowerDown: false };
+  const st = { at: START_LOC[startAt] || 'gardenStart', pollen: !(g.start && g.start.preload === false),
+    shot: g.start && g.start.shot && Object.assign({}, g.start.shot, { delayMs: 0 }),   // the preload has no shot delay (Start delay does that)
+    used: [], tip: 0, volleys: 0, flowerDown: false };
   run(st, moves);
+  while (later.length) later.shift()();
   return { moves, warnings, notes };
 }
 
@@ -244,7 +350,7 @@ function carryTune(oldMoves, newMoves) {
   return newMoves;
 }
 
-const GOALPLAN = { STARTS, SOURCES, SOURCE_LABEL, SIDE_LABEL, START_LABEL, PARK_LABEL, VOLLEYS, doEverything, expand,
-  carryTune, describeTip, describeShot, shotDefault };
+const GOALPLAN = { SHOOT_HERE, STARTS, SOURCES, SOURCE_LABEL, SIDE_LABEL, START_LABEL, PARK_LABEL, VOLLEYS, doEverything, expand,
+  allowed, carryTune, describeTip, describeShot, shotDefault };
 if (typeof module !== 'undefined' && module.exports) module.exports = GOALPLAN; else root.GOALPLAN = GOALPLAN;
 })(typeof window !== 'undefined' ? window : this);

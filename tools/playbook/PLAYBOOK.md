@@ -146,13 +146,14 @@ keeps coming back is a sign that a move is missing.
     has vias.
   - **Leg 2** goes to Left flower (15.5, 48), h180, max30, via 23,48, so the last part is straight and square (F2).
   - Older plans curved straight into the flower; that is in `recipes/original/`.
-- **`preload`** (Stinger: **harvest Alliance P/L**, 2026-12-10): two gotos, then `collect 1000/0`; no flower move.
+- **`preload`** (Stinger: **harvest Alliance P/L**, 2026-12-10): one `path` with two legs (two separate gotos until
+  2026-12-14), then `collect 1000/0`; no flower move.
   - **Leg 1** goes to the named point **Preload approach** (22, 73.5) at h180 on `routes.preloadApproach[from]`
     (from Top flower Shot: via 31,111 and 36.5,69.5). Skipped when the robot is already there.
   - **Leg 2** goes to **Preload harvest** (9.5, 70.5; the balls are on y = 70.5), h180, max20, until stopped.
   - Then `collect 1000/0` (timeout 1000 ms, no jiggle; added 2026-12-10 so the intake finishes taking the balls at
     the wall). The Hive gives the 4 balls on this collect, not on arrival.
-- **`cornerPL`** (Stinger: **harvest Corner P/L**, 2026-12-10): the same two gotos and `collect 1000/0` at the
+- **`cornerPL`** (Stinger: **harvest Corner P/L**, 2026-12-10): the same two-leg path and `collect 1000/0` at the
   loading-end corner.
   - **Leg 1** goes to **Corner approach** (26.5, 123) at h90 on `routes.cornerPLApproach[from]`
     (from Top flower Shot: via 37.5,116.5 and 24.5,112.5). Skipped when the robot is already there.
@@ -226,22 +227,11 @@ Built-in flower rules (F1–F4):
   **wait for up, shoot at…** list has it as "Loading shot 1, flower down (for a top flower cycle)"; every entry of that list starts with the timeout off (0), so set one if the plan should go on without the shot.
 
 ### `cross(direction, from)`: change ends on the x ≈ 32 lane (between the alliance wall and the hive legs)
-- **`toLoading` from `leftFlower`** (flower bump on the way):
+- **`toLoading`** (from `leftFlower`, `gardenCorner` or `tiltCheck`): one goto to Top flower Shot on the standard route
+  `routes.topFlowerShot[from]`, with the flower bumped and then lowered on the way (2026-12-14; it was a path through
+  the Flower lane point, left over from the old fast-then-slow driving):
   ```
-  parallel {
-    path { goto [Garden lane](32,56,h90) via 28,48.5;31.0172,52 max30 t1500
-           goto [Flower lane](32,110,h90) max55 t1000
-           goto [Top flower Shot](48,120,h90) via 35.5,122.5;49.5,111.5 max40 t2500 }
-    sequence { flower bump ; wait 1600 ; flower down } }
-  ```
-- **`toLoading` from `gardenCorner`**: as from `tiltCheck`, but the first leg's via is 34,20 (swing out east of the
-  corner into the lane); bump 1800.
-- **`toLoading` from `tiltCheck`** (hive already tipped, so the Left flower is skipped):
-  ```
-  parallel {
-    path { goto [Flower lane](32,110,h90) via 34,45 max55 t3000
-           goto [Top flower Shot](48,120,h90) via 35.5,123.5;49.5,110.5 max40 t3000 }
-    sequence { flower bump ; wait 1800 ; flower down } }
+  parallel { goto [Top flower Shot] (route from routes.js) ; sequence { flower bump ; wait 1800 (1600 from leftFlower) ; flower down } }
   ```
 - **`toGarden` from `topFlowerShot`**: `goto [Garden lane](32,56,h-180) via 33.5,118;32.5,101 max50 t3000`. It is
   normally followed by `harvest(leftFlower, from gardenLane)`.
@@ -321,6 +311,7 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 | T2 | **Generous timeout.** Every goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. Generated timeouts are expected + 1.5 s. | both |
 | H1 | **Optional: tip check after a first-tip shot.** Checking after a garden-side shot, and where the retry pollen comes from, are the recipe's choices (`afterGardenShot`). `check.py` lists each unchecked garden-side shot as a **note**, never a break, so the choice stays visible. | note only |
 | H2 | **Each pollen location once a run.** No run collects from the same location (Garden corner, Left flower, Top flower) twice, so each location is retried at most once. | both |
+| H3 | **No preload harvest from a loading-end start.** A plan that starts at the loading end (L1 or the PL corner) never uses Alliance P/L or Corner P/L: the partner starts at the garden end and must shoot its preload into the garden hive first, so there is nothing to collect. | both |
 | W1 | **(Note only.)** A `waitHiveUp` with no timeout waits as long as it takes; check.py points it out. | both |
 | B1 | **Shoot every ball collected.** **P:** ending with pollen on board is a bug. **Q:** allowed only when there is no time left to shoot (parking matters more). | P strict, Q soft |
 | S2 | **Minimum shoot time only after Top flower.** A `shoot` with `minShootTimeMs` (1500) is used only straight after collecting at Top flower (`topFlowerCycle`): pollen released from the flower reaches the intake with gaps, and a gap would otherwise end the volley early. Everywhere else, a plain `shoot`. | both |

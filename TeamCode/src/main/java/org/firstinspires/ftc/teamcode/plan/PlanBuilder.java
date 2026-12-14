@@ -44,15 +44,15 @@ public class PlanBuilder {
 
     private PlanBuilder() {}
 
-    /** @param delaySec the menu's start delay, applied before anything moves */
+    /** @param delaySec the menu's start delay, applied before the robot drives (the shooter spins up during it) */
     public static Command build(BiobuzzRobot robot, AutoPlan plan, int delaySec) {
         try {
             robot.setStartPose(plan.startPose);
             java.util.Set<String> flags = new java.util.HashSet<>();   // named flags for this run (setFlag / ifFlag / checkHive remember)
             SequentialCommandGroup auto = new SequentialCommandGroup();
             auto.addCommands(new InstantCommand(flags::clear));   // already empty for a new build; kept in case the command is ever run twice
+            auto.addCommands(robot.shooter.startTrackingCommand());   // first: the flywheel spins up during the delay
             if (delaySec > 0) auto.addCommands(new WaitCommand(delaySec * 1000L));
-            auto.addCommands(robot.shooter.startTrackingCommand());
             auto.addCommands(sequence(robot, flags, plan.blocks));
             auto.addCommands(robot.shooter.stopTrackingCommand());
             return auto;

@@ -233,42 +233,49 @@
           "part": "flower"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Corner approach",
-          "pointId": "p33",
-          "x": 27.5,
-          "y": 123,
-          "headingDeg": 100,
-          "maxSpeed": 0,
-          "via": [
+          "type": "path",
+          "blocks": [
             {
-              "x": 37.5,
-              "y": 116.5
+              "type": "goto",
+              "label": "",
+              "point": "Corner approach",
+              "pointId": "p33",
+              "x": 27.5,
+              "y": 123,
+              "headingDeg": 100,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 37.5,
+                  "y": 116.5
+                },
+                {
+                  "x": 30,
+                  "y": 111
+                }
+              ],
+              "timeoutMs": 3100,
+              "move": "m28",
+              "part": "approach"
             },
             {
-              "x": 30,
-              "y": 111
+              "type": "goto",
+              "label": "",
+              "point": "Corner harvest",
+              "pointId": "p34",
+              "x": 25.5,
+              "y": 134.5,
+              "headingDeg": 90,
+              "maxSpeed": 20,
+              "via": [],
+              "timeoutMs": 2500,
+              "untilStopped": true,
+              "move": "m28",
+              "part": "contact"
             }
           ],
-          "timeoutMs": 3100,
           "move": "m28",
-          "part": "approach"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Corner harvest",
-          "pointId": "p34",
-          "x": 25.5,
-          "y": 134.5,
-          "headingDeg": 90,
-          "maxSpeed": 20,
-          "via": [],
-          "timeoutMs": 2500,
-          "untilStopped": true,
-          "move": "m28",
-          "part": "contact"
+          "part": "path"
         },
         {
           "type": "collect",
@@ -411,42 +418,49 @@
           "part": "flower"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Corner approach",
-          "pointId": "p33",
-          "x": 27.5,
-          "y": 123,
-          "headingDeg": 100,
-          "maxSpeed": 0,
-          "via": [
+          "type": "path",
+          "blocks": [
             {
-              "x": 37.5,
-              "y": 116.5
+              "type": "goto",
+              "label": "",
+              "point": "Corner approach",
+              "pointId": "p33",
+              "x": 27.5,
+              "y": 123,
+              "headingDeg": 100,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 37.5,
+                  "y": 116.5
+                },
+                {
+                  "x": 30,
+                  "y": 111
+                }
+              ],
+              "timeoutMs": 3100,
+              "move": "m18",
+              "part": "approach"
             },
             {
-              "x": 30,
-              "y": 111
+              "type": "goto",
+              "label": "",
+              "point": "Corner harvest",
+              "pointId": "p34",
+              "x": 25.5,
+              "y": 134.5,
+              "headingDeg": 90,
+              "maxSpeed": 20,
+              "via": [],
+              "timeoutMs": 2500,
+              "untilStopped": true,
+              "move": "m18",
+              "part": "contact"
             }
           ],
-          "timeoutMs": 3100,
           "move": "m18",
-          "part": "approach"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Corner harvest",
-          "pointId": "p34",
-          "x": 25.5,
-          "y": 134.5,
-          "headingDeg": 90,
-          "maxSpeed": 20,
-          "via": [],
-          "timeoutMs": 2500,
-          "untilStopped": true,
-          "move": "m18",
-          "part": "contact"
+          "part": "path"
         },
         {
           "type": "collect",

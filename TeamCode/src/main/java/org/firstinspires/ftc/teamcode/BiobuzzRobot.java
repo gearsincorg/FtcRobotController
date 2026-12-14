@@ -358,26 +358,35 @@ public class BiobuzzRobot {
      * while the turret can reach the goal, so this just holds where it is and finishes once
      * settled; it only turns if the turret is at a soft limit.  Pedro keeps holding that pose
      * afterwards, until the next path.  Use with a timeout (aimAndShootCommand does).
+     *
+     * The hold is only used when the chassis must turn (2026-12-14, NOT yet run on the robot):
+     * |getAimError()| at least AIM_RETARGET_RAD, i.e. the turret is disabled or at a soft limit.
+     * Otherwise this never touches the follower, so a goto, jiggle or prune running beside a shoot
+     * keeps driving (shoot on the move, shoot while collecting); it was pinning the robot where the
+     * shoot began, which was only needed when the robot aimed itself.  Once it has started holding it
+     * keeps re-aiming until it ends, and only then waits for the turn to settle.
      */
     public Command aimAtGoalCommand() {
         double[] hold = new double[3];   // x, y, heading being held
+        boolean[] holding = new boolean[1];
+        Runnable holdIfTurning = () -> {
+            double error = shooter.getAimError();
+            double heading = drive.pose().heading() + error;
+            if (!holding[0]) {
+                if (Math.abs(error) < AIM_RETARGET_RAD) return;   // the turret has it: leave the follower alone
+                Pose p = drive.pose();
+                hold[0] = p.x();
+                hold[1] = p.y();
+            } else if (Math.abs(Angle.normalizeSigned(heading - hold[2])) < AIM_RETARGET_RAD) return;
+            holding[0] = true;
+            hold[2] = heading;
+            drive.hold(new Pose(hold[0], hold[1], hold[2]));
+        };
         return new FunctionalCommand(
-                () -> {
-                    Pose p = drive.pose();
-                    hold[0] = p.x();
-                    hold[1] = p.y();
-                    hold[2] = p.heading() + shooter.getAimError();
-                    drive.hold(new Pose(hold[0], hold[1], hold[2]));
-                },
-                () -> {
-                    double heading = drive.pose().heading() + shooter.getAimError();
-                    if (Math.abs(Angle.normalizeSigned(heading - hold[2])) >= AIM_RETARGET_RAD) {
-                        hold[2] = heading;
-                        drive.hold(new Pose(hold[0], hold[1], hold[2]));
-                    }
-                },
+                () -> { holding[0] = false; holdIfTurning.run(); },
+                holdIfTurning,
                 interrupted -> {},
-                () -> shooter.isAimed() && Math.abs(drive.velocity().omega) < AIM_SETTLED_TURN_RATE);
+                () -> shooter.isAimed() && (!holding[0] || Math.abs(drive.velocity().omega) < AIM_SETTLED_TURN_RATE));
     }
 
     /**

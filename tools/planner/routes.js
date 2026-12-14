@@ -21,7 +21,8 @@ window.PLAN_ROUTES = {
     },
     "gardenCorner": {
       "gardenClose": {"h":-90,"mx":40},
-      "tiltCheck": {"h":-90,"via":[[8.5,15]],"mx":40}
+      "tiltCheck": {"h":-90,"via":[[8.5,15]],"mx":40},
+      "topFlowerShot": {"h":-90,"via":[[27.5,110.5],[23,35.5]],"mx":40}
     },
     "gardenLane": {
       "cornerPL": {"h":90,"via":[[33.5,90.5]]},
@@ -67,11 +68,13 @@ window.PLAN_ROUTES = {
       "tiltCheck": {"h":90}
     },
     "topFlowerShot": {
+      "cornerPL": {"h":90},
       "gardenCorner": {"h":90,"via":[[32,51.5],[28.5,111]]},
       "gardenStart": {"h":90,"via":[[27.5,121.5]]},
       "leftFlower": {"h":90,"via":[[52,52],[20,104]]},
       "leftStage": {"h":90,"via":[[38,111.5]]},
       "parkRight": {"h":180,"via":[[42,95.5],[32.5,120]]},
+      "preload": {"h":90},
       "tiltCheck": {"h":90,"via":[[31,37],[23.5,113.5]]}
     }
   },

@@ -115,7 +115,9 @@ const KINDS = {
   cross:          { label: 'cross', params: [['to', ['loading', 'garden', 'loadingShot'], 'loading'], ['end', ['gardenLane', 'leftStage'], 'gardenLane']] },
   // firstShot = no (2026-12-14, for the goal planner): never the first shot, even when the move before didn't end with a
   // shot (the goal planner only starts a cycle with the robot already empty)
-  topFlowerCycle: { label: 'top flower cycle', params: [['firstShot', ['auto', 'no'], 'auto']] },
+  // shoot = no (2026-12-14): collect, back out, flower up, and keep the balls (to shoot somewhere else); timed as the
+  // Left flower harvest (collect 1000 with jiggle 1000, then a 250 ms prune)
+  topFlowerCycle: { label: 'top flower cycle', params: [['firstShot', ['auto', 'no'], 'auto'], ['shoot', ['yes', 'no', 'atFlower'], 'yes']] },
   park:           { label: 'park', params: [['at', ['left', 'right'], 'left'], ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', FLOWER_UP_DELAY_MS]] },
   ifFlag:         { label: 'if flag', params: [['flag', 'text', '']], lists: ['set', 'notSet'] },
   wait:           { label: 'wait', params: [['ms', 'ms', 1000]] },
@@ -163,12 +165,12 @@ function describe1(m) {
     case 'tipCheck': {
       const at = m.at || 'here';
       return 'hive check ' + (at === 'here' ? 'here' : at === 'afterShot' ? 'after the shot' : 'at ' + o(at))
-        + (m.waitMs ? `, after ${m.waitMs / 1000} s` : '') + (m.remember ? ` (remember down as “${m.remember}”)` : '');
+        + (m.far ? ' (reads the other side)' : '') + (m.waitMs ? `, after ${m.waitMs / 1000} s` : '') + (m.remember ? ` (remember down as “${m.remember}”)` : '');
     }
     case 'retry': return 'retry with ' + o(m.source || 'gardenCorner') + ' pollen';
     case 'cross': return { loading: 'cross to the loading end', garden: 'cross to the garden end', loadingShot: 'to Flower lane, shoot' }[m.to || 'loading']
       + (m.to === 'garden' && m.end === 'leftStage' ? ', at ' + o('leftStage') : '');
-    case 'topFlowerCycle': return 'top flower cycle' + (m.firstShot === 'no' ? ' (no first shot)' : '');
+    case 'topFlowerCycle': return 'top flower cycle' + (m.shoot === 'no' ? ' (collect only, no shot)' : m.shoot === 'atFlower' ? ' (shoot while collecting)' : m.firstShot === 'no' ? ' (no first shot)' : '');
     case 'park': return 'park at ' + o(m.at || 'left');
     case 'ifFlag': return `if flag “${m.flag || ''}”`;
     case 'goto': return 'go to ' + (m.to ? label(locOfPoint(m.to)) : '(pick a point)');
@@ -228,7 +230,7 @@ function build(plan, points) {
     if (!p) err(first, `named point ${LOC[loc]} (${LOC_LABEL[loc]}) is missing`);
     else startPose = { point: p.name, pointId: p.id, x: p.x, y: p.y, headingDeg: h };
     if (first.tune && first.tune.start) for (const [k, v] of Object.entries(first.tune.start)) { if (v === null) delete startPose[k]; else startPose[k] = clone(v); }
-    worlds = [{ at: loc, pos: { x: startPose.x, y: startPose.y }, flower: 'up', used: [], flags: {} }];
+    worlds = [{ at: loc, pos: { x: startPose.x, y: startPose.y }, flower: 'up', used: [], flags: {}, noPL: loc === 'loadingStart' || loc === 'corner' }];   // noPL: rule H3
 
     after.set(first, worlds.map(w => ({ ...w, pos: { ...w.pos }, used: [], flags: {} })));   // so Add after the start move works
   }
@@ -267,7 +269,7 @@ function build(plan, points) {
 
   // ---- worlds: every way the run can have gone so far
   // harvested: the flower is down from a flower harvest (for flowerUp = auto)
-  const cloneW = w => ({ at: w.at, pos: w.pos && { ...w.pos }, flower: w.flower, harvested: !!w.harvested, used: w.used.slice(), flags: { ...w.flags }, shot: !!w.shot });   // shot: the last thing done was a shot
+  const cloneW = w => ({ at: w.at, pos: w.pos && { ...w.pos }, flower: w.flower, harvested: !!w.harvested, used: w.used.slice(), flags: { ...w.flags }, shot: !!w.shot, noPL: !!w.noPL });   // shot: the last thing done was a shot
   function here(m, ws, what) {   // the one place every world is at (null + an error if they differ)
     if (!ws.length) return null;
     const a = ws[0];
@@ -289,6 +291,7 @@ function build(plan, points) {
   function harvest(m, ws, source, pre) {   // pre: part prefix (a retry's parts are "harvest.goto" ...)
     const from = here(m, ws); if (from === null && ws.length) return [];
     for (const w of ws) if (w.used.includes(source)) { err(m, `${LOC_LABEL[source]} is already collected on this run (rule H2)`); break; }
+    if (PL_HARVEST[source] && ws.some(w => w.noPL)) err(m, `no ${OPT_LABEL[source]} on a loading-end start: the partner shoots its preload at the garden side first (rule H3)`);
     let out;
     if (source === 'gardenCorner') {
       const r = route(m, ROUTES, 'gardenCorner', from);   // routes.js; none: straight in, facing the corner
@@ -296,11 +299,12 @@ function build(plan, points) {
              collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
     } else if (PL_HARVEST[source]) {
       // leg 1 to the approach point is a route in routes.js (routes[approach][from]); leg 2, the slow run in to the
-      // wall, is the same from everywhere.  Two gotos (not a path): the robot stops at the approach point.  Then
-      // collect 1000/0 (2026-12-10: Mr Phil wants the intake to finish taking the balls at the wall; no jiggle).
+      // wall, is the same from everywhere.  The two legs are one continuous path (2026-12-14: were two gotos with a
+      // stop at the approach point); the run in keeps its own max 20.  Then collect 1000/0 (2026-12-10: Mr Phil wants the intake to finish taking the balls at the wall; no jiggle).
       const [ap, h] = PL_HARVEST[source], r = route(m, ROUTES, ap, from);
-      out = (from === ap ? [] : [G(m, pre + 'approach', ap, r.key.found ? r : { h, key: r.key })])
-        .concat(G(m, pre + 'contact', source, { h, mx: 20 }, true), collectB(m, pre + 'collect', 1000, 0));
+      const run = () => G(m, pre + 'contact', source, { h, mx: 20 }, true);
+      out = [from === ap ? run() : pathB(m, pre + 'path', G(m, pre + 'approach', ap, r.key.found ? r : { h, key: r.key }), run()),
+             collectB(m, pre + 'collect', 1000, 0)];
     } else if (from === 'leftStage') {   // already at the approach point: only the run in is left
       out = [flowerB(m, pre + 'flower', 'down'), G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true),
              collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
@@ -438,7 +442,9 @@ function build(plan, points) {
         const upW = ws.map(cloneW), tipW = ws.map(cloneW);
         if (m.remember) { for (const w of upW) delete w.flags[m.remember]; for (const w of tipW) w.flags[m.remember] = true; }
         const [ub, uw] = branch(m, 'up', upW), [tb, tw] = branch(m, 'tipped', tipW);
-        blocks.push(checkB(m, 'check', m.remember, ub, tb));
+        const cb = checkB(m, 'check', m.remember, ub, tb);
+        if (m.far) cb.far = true;   // read at the other end: its "up" is the success (Stinger's Sim; the robot ignores it)
+        blocks.push(cb);
         return { blocks, worlds: uw.concat(tw) };
       }
       case 'ifFlag': {
@@ -463,18 +469,10 @@ function build(plan, points) {
           moveTo(ws, 'flowerLane'); for (const w of ws) w.flower = 'up';
           return { blocks, worlds: ws };
         }
-        let legs, bump;
-        if (f === 'leftFlower') {
-          legs = [G(m, 'leg1', 'gardenLane', { h: 90, via: [[28, 48.5], [31.0172, 52]] }), G(m, 'leg2', 'flowerLane', { h: 90 }),
-                  G(m, 'leg3', 'topFlowerShot', { h: 90, via: [[35.5, 122.5], [49.5, 111.5]] })];
-          bump = 1600;
-        } else {
-          if (f !== null && f !== 'gardenCorner' && f !== 'tiltCheck') warn(m, `no standard crossing from ${LOC_LABEL[f] || 'here'}: the Tilt check one is used; tune it`);
-          legs = [G(m, 'leg1', 'flowerLane', { h: 90, via: [f === 'gardenCorner' ? [34, 20] : [34, 45]] }),
-                  G(m, 'leg2', 'topFlowerShot', { h: 90, via: [[35.5, 123.5], [49.5, 110.5]] })];
-          bump = 1800;
-        }
-        const blocks = [par(m, 'par', pathB(m, 'path', ...legs), seq(m, 'seq', flowerB(m, 'bump', 'bump'), waitB(m, 'wait', bump), flowerB(m, 'down', 'down')))];
+        // one goto on the standard route to Top flower Shot (2026-12-14: was a path through the Flower lane point, a
+        // leftover of the old fast-then-slow driving); the flower is bumped, then lowered on the way
+        const g = G(m, 'goto', 'topFlowerShot', route(m, ROUTES, 'topFlowerShot', f));
+        const blocks = [par(m, 'par', g, seq(m, 'seq', flowerB(m, 'bump', 'bump'), waitB(m, 'wait', f === 'leftFlower' ? 1600 : 1800), flowerB(m, 'down', 'down')))];
         moveTo(ws, 'topFlowerShot'); for (const w of ws) w.flower = 'down';
         return { blocks, worlds: ws };
       }
@@ -483,14 +481,22 @@ function build(plan, points) {
         for (const w of ws) if (w.flower !== 'down') { err(m, 'the flower must be down first (cross to the loading end, or wait for up at Loading shot 1 with the flower down)'); break; }
         for (const w of ws) if (w.used.includes('topFlower')) { err(m, 'Top flower is already collected on this run (rule H2)'); break; }
         let blocks;
-        if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', 2000, 1000)];
+        if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', m.shoot === 'no' ? 1000 : 2000, 1000)];
         else {
           if (f !== null && f !== 'topFlowerShot') warn(m, `starts at Top flower Shot or Loading shot 1 (the robot is at ${LOC_LABEL[f] || 'another place'})`);
           // the first shot empties the robot before it collects; skipped when it has just shot (e.g. shoot at Top flower
           // Shot, flower down on the way), on every way the branches can have gone
           blocks = (m.firstShot === 'no' || (ws.length && ws.every(w => w.shot)) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, 1000));
         }
-        blocks.push(G(m, 'out', 'topFlowerShot', { h: 90 }), shootB(m, 'shoot', 1500), flowerB(m, 'flower', 'up'));
+        if (m.shoot === 'atFlower') {
+          // shoot while collecting (2026-12-14, not yet run on the robot): the pollen is shot as it comes in, the prune
+          // pulls the last balls in during the volley, and the volley lasts at least as long as the collect and the prune,
+          // so the gaps in the pollen don't end it early (rule TP2)
+          const i = blocks.findIndex(b => b.part === 'collect'), prune = tag({ type: 'prune', power: 0.4, ms: 250 }, m, 'prune');
+          blocks.splice(i, 1, par(m, 'par', seq(m, 'seq', blocks[i], prune), shootB(m, 'shoot', blocks[i].timeoutMs + 2 * prune.ms)));
+        }
+        if (m.shoot === 'no') blocks.push(tag({ type: 'prune', power: 0.4, ms: 250 }, m, 'prune'));
+        blocks.push(G(m, 'out', 'topFlowerShot', { h: 90 }), ...(m.shoot === 'yes' || !m.shoot ? [shootB(m, 'shoot', 1500)] : []), flowerB(m, 'flower', 'up'));
         moveTo(ws, 'topFlowerShot'); for (const w of ws) { w.flower = 'up'; w.used.push('topFlower'); }
         return { blocks, worlds: ws };
       }
@@ -574,7 +580,7 @@ function nextMoves(ws, points) {
   if (at && hasRoute(ROUTES, 'gardenCorner', at) && !used('gardenCorner')) add('harvest Garden corner', { move: 'harvest', source: 'gardenCorner' });
   if (at && (at === 'leftStage' || hasRoute(ROUTES, 'leftStage', at)) && !used('leftFlower')) add('harvest Left flower', { move: 'harvest', source: 'leftFlower' });
   for (const [s, [ap]] of Object.entries(PL_HARVEST))
-    if (at && (at === ap || hasRoute(ROUTES, ap, at)) && !used(s)) add('harvest ' + OPT_LABEL[s], { move: 'harvest', source: s });
+    if (at && (at === ap || hasRoute(ROUTES, ap, at)) && !used(s) && !ws.some(w => w.noPL)) add('harvest ' + OPT_LABEL[s], { move: 'harvest', source: s });
   if (at === 'tiltCheck') for (const s of ['gardenCorner', 'leftFlower']) if (!used(s)) add('retry with ' + LOC_LABEL[s] + ' pollen', { move: 'retry', source: s });
   add('hive check here', { move: 'tipCheck', at: 'here', up: [], tipped: [] });
   if (at && at !== 'tiltCheck' && hasRoute(ROUTES, 'tiltCheck', at)) add('hive check at Tilt check', { move: 'tipCheck', at: 'tiltCheck', up: [], tipped: [] });

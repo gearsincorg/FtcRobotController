@@ -105,6 +105,10 @@
   .goal[draggable=true] { cursor: grab; }
   .goal.drop-before { box-shadow: 0 -3px 0 var(--accent); } .goal.drop-after { box-shadow: 0 3px 0 var(--accent); }
   .gsec { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; text-transform: uppercase; letter-spacing: .04em; }
+  /* goal kinds: start green, tips yellow, harvests blue, park red */
+  .gstart { --gc: #2e9e44; } .gtip { --gc: #e0b400; } .gharvest { --gc: #2b7de0; } .gpark { --gc: #d33a2f; } .gsuggest { --gc: #8a5cd6; }
+  .goal.gstart, .goal.gtip, .goal.gharvest, .goal.gpark, .goal.gsuggest { border-left: 6px solid var(--gc); background: color-mix(in srgb, var(--gc) 12%, var(--panel)); }
+  .gsec.gstart::before, .gsec.gtip::before, .gsec.gharvest::before, .gsec.gpark::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--gc); }
   /* save confirmations float over the page so they never change the layout */
   #saveMsg { position: fixed; right: 16px; bottom: 16px; z-index: 10; max-width: min(420px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 8px; background: var(--panel); color: var(--ok); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13px; pointer-events: none; }
   #saveMsg:empty { display: none; }
@@ -239,6 +243,8 @@
 <script src="routes.js"></script>
 <script src="moves.js"></script>
 <script src="goals.js"></script>
+<script src="hive_sim.js"></script>
+<script src="suggest.js"></script>
 <script>
 // One tab each: this page names its own tab, and opening the other page brings its named tab
 // to the front (without reloading it, so unsaved edits are kept) instead of opening a new one.
@@ -341,9 +347,11 @@ function histApply(str) {
   const d = JSON.parse(str);
   const wasLocked = !!(plan && plan.locked);   // undo never flips the lock
   if (wasLocked) d.plan.locked = true; else delete d.plan.locked;
+  const restoreSim = simKeep();
   histCur = JSON.stringify(d); plan = d.plan; POINTS = d.points; NEXT_ID = d.nextId;
   selected = null; addList = null; histBreak = true;
   if (!plan.keepOut) plan.keepOut = [];
+  restoreSim();
   save(); savePoints(); renderAll(); histButtons();
 }
 function undo() { if (!histUndo.length) return; histRedo.push(histCur); histApply(histUndo.pop()); }
@@ -650,13 +658,51 @@ function drawRobot(x, y, hDeg, col, w) { FIELDKIT.drawRobot({ cx, px, py }, robo
 // Walk the plan: collect path segments for drawing, the expected time, the worst-case time (every goto taking its full timeout) and warnings.
 // Which way each check hive goes for the map, estimate, Play and the Path Sheet's solid "best run" (2026-12-10).
 // Saved in the plan as simDown: true on the checkHive block (and in its move's tune, so a rebuild keeps it); the robot
-// ignores it.  simFlip: checks flipped for preview only on a LOCKED plan (never saved; reset by reload).
-const simFlip = new WeakSet();
-const simDown = b => !!b.simDown !== simFlip.has(b);
+// ignores it.  simView: what is SHOWN, where that differs from the saved choice; never saved.  Opening a plan (or New,
+// or reload) shows the run with the most tips (simMostTips); clicking a Sim button ends that (simAuto) and keeps the
+// choices as they are.  On a LOCKED plan a click is a preview only.
+const simView = new WeakMap();
+let simAuto = true;
+const simDown = b => simView.has(b) ? simView.get(b) : !!b.simDown;
+// The run through the plan with the most "tipped" results, then the fewest "still up" ones (tips first try).  A check
+// right after a wait for up is not a tip (its "tipped" branch is the timed-out one), so it always goes "up".
+function simMostTips() {
+  function walk(list, states) {
+    list.forEach((b, i) => {
+      if (b.type === 'checkHive') {
+        const waited = i > 0 && list[i - 1].type === 'waitHiveUp', fl = String(b.remember || '').trim();
+        // b.far: read at the other end of the see-saw, so there "up" is the success
+        const won = (s, mine) => ({ ...s, tips: s.tips + (mine ? 1 : 0), ups: s.ups + (mine ? 0 : 1) });
+        states = states.flatMap(s => {
+          const up = walk(b.ifUp, [{ ...(waited ? s : won(s, !!b.far)), picks: [...s.picks, [b, false]] }]);
+          if (waited) return up;
+          const flags = new Set(s.flags); if (fl) flags.add(fl);
+          return walk(b.ifTipped, [{ ...won(s, !b.far), flags, picks: [...s.picks, [b, true]] }]).concat(up);
+        });
+      } else if (b.type === 'ifFlag') states = states.flatMap(s => walk(s.flags.has(String(b.flag || '').trim()) ? b.ifSet : b.ifNotSet, [s]));
+      else if (b.type === 'setFlag') states = states.map(s => ({ ...s, flags: new Set(s.flags).add(String(b.flag || '').trim()) }));
+      else if (b.blocks) states = walk(b.blocks, states);
+    });
+    return states;
+  }
+  const best = walk(plan.blocks, [{ tips: 0, ups: 0, flags: new Set(), picks: [] }])
+    .reduce((x, y) => y.tips > x.tips || (y.tips === x.tips && y.ups < x.ups) ? y : x);
+  for (const [b, down] of best.picks) simView.set(b, down);
+}
+function simFresh() { simAuto = true; simMostTips(); }   // a plan was just opened / made
+// Call before the blocks are replaced (rebuild, undo); the function returned puts the shown choices on the new blocks.
+function simKeep() {
+  const each = fn => { let n = 0; (function w(l) { for (const b of l) { if (b.type === 'checkHive') fn(b, b.move ? b.move + '|' + b.part : 'n' + n++); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks); };
+  const keep = new Map(); each((b, key) => { if (simView.has(b)) keep.set(key, simView.get(b)); });
+  return () => { if (simAuto) simMostTips(); else each((b, key) => { if (keep.has(key)) simView.set(b, keep.get(key)); }); };
+}
 function toggleSim(b) {
-  if (plan.locked) { if (simFlip.has(b)) simFlip.delete(b); else simFlip.add(b); flash('\u{1F512} Locked plan: this Sim choice is a preview only and is not saved. Unlock to save it as the plan\u2019s best route.'); }
+  const want = !simDown(b);
+  simAuto = false;
+  if (plan.locked) { simView.set(b, want); flash('\u{1F512} Locked plan: this Sim choice is a preview only and is not saved. Unlock to save it as the plan\u2019s best route.'); }
   else {
-    if (b.simDown) delete b.simDown; else b.simDown = true;
+    if (want) b.simDown = true; else delete b.simDown;
+    simView.delete(b);
     const m = b.move && plan.moves && PLAYBOOK.findMove(plan.moves, b.move);
     if (m) {   // the move's tune holds it too, so a rebuild from the moves keeps it
       if (b.simDown) { m.tune = m.tune || {}; m.tune[b.part] = m.tune[b.part] || {}; m.tune[b.part].simDown = true; }
@@ -727,7 +773,7 @@ function simulate() {
         for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
         return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time, ghosts: [] };
       }
-      case 'shoot': return { pos, time: Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
+      case 'shoot': return { pos, time: Math.max(0, FIELDKIT.SPINUP_S - at) + Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };   // no shot before the flywheel is up to speed
       case 'collect': return { pos, time: (b.timeoutMs || 0) / 1000 };
       case 'prune': return { pos, time: 2 * (b.ms || 0) / 1000 };
       case 'jiggle': return { pos, time: (b.ms || 0) / 1000 };
@@ -1561,13 +1607,13 @@ function renderKeeps() {
 const nameEl = document.getElementById('planName');
 document.getElementById('btnUndo').onclick = undo; document.getElementById('btnRedo').onclick = redo;
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
-document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('goals'); renderAll(); markClean(); save(); histReset(); } };
+document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('goals'); simFresh(); renderAll(); markClean(); save(); histReset(); } };
 function openPlanText(text, nameHint) {
   const p = JSON.parse(text);
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
   p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
   const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
-  plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); pbSync(); renderAll();
+  plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); pbSync(); simFresh(); renderAll();
   savedSnapshot = fileState; save(); histReset();   // if a named point moved since, the plan now differs from its file: shown as unsaved
 }
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
@@ -1810,12 +1856,11 @@ function pbFill() {   // make the blocks from the moves (no questions; for a new
   if (!plan.moves) return;
   const r = PLAYBOOK.build(plan, POINTS); plan.startPose = r.startPose; plan.blocks = r.blocks; pbHand = false;
 }
-function pbApply() {   // rebuild the blocks after a move edit, keeping the preview-only Sim flips of tip checks (saved ones are in the moves' tune)
-  const keep = new Set();
-  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && simFlip.has(b) && b.move) keep.add(b.move + '|' + b.part); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+function pbApply() {   // rebuild the blocks after a move edit, keeping the shown Sim choices (saved ones are in the moves' tune)
+  const restoreSim = simKeep();
   pbBusy = true;
   try { pbFill(); } finally { pbBusy = false; }
-  (function w(l) { for (const b of l) { if (b.type === 'checkHive' && keep.has(b.move + '|' + b.part)) simFlip.add(b); for (const k of SCHEMA[b.type].lists || []) w(b[k]); } })(plan.blocks);
+  restoreSim();
   selected = null; save(); renderAll();
 }
 function pbEdit(fn) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks
@@ -2065,11 +2110,14 @@ function mvListEl(list, name, owner, target, probs) {
     const pr = probs.get(m.id) || [], bad = pr.some(p => p.bad);
     row.innerHTML = `<div class="t">${pr.length ? `<span class="${bad ? 'err' : 'wrn'}" title="${esc(pr.map(p => p.text).join('\n'))}">${bad ? '⛔' : '⚠'}</span> ` : ''}<b>${esc(PLAYBOOK.describe(m))}</b></div>`;
     row.onclick = e => { if (e.target.tagName === 'BUTTON') return; selMoveId = m.id; const bl = blocksOfMove(m.id); selected = m.move === 'start' ? START : bl.find(b => b.type === 'goto') || null; renderAll(); };
-    if (m.move === 'tipCheck') {   // preview which way the hive goes (as on the Blocks tab)
+    // preview which way the hive goes (as on the Blocks tab); a wait with a timeout: does it end with the shot or time out
+    const waits = m.move === 'waitUpAt' && m.waitMs > 0;
+    if (m.move === 'tipCheck' || waits) {
       const cb = blocksOfMove(m.id).find(b => b.type === 'checkHive');
       if (cb) {
-        const sb = document.createElement('button'); sb.className = 'small simbtn'; sb.textContent = simDown(cb) ? 'Sim: down' : 'Sim: up';
-        sb.title = 'Which branch the map, time estimate, Play and the Path Sheet\'s solid best run follow for this check (saved in the plan; the robot ignores it).';
+        const sb = document.createElement('button'); sb.className = 'small simbtn';
+        sb.textContent = waits ? (simDown(cb) ? 'Sim: times out' : 'Sim: shot') : simDown(cb) ? 'Sim: down' : 'Sim: up';
+        sb.title = (waits ? 'Whether the side comes up in time (shot) or the wait times out: the branch' : 'Which branch') + ' the map, time estimate, Play and the Path Sheet\'s solid best run follow (saved in the plan; the robot ignores it).';
         sb.onclick = e => { e.stopPropagation(); toggleSim(cb); };
         row.appendChild(sb);
       }
@@ -2111,11 +2159,11 @@ function mvListEl(list, name, owner, target, probs) {
 // plan.goals is the source when it is there: Start, the Tip order, the Harvest order and Park.  Any change re-makes the
 // moves (GOALPLAN.expand, hidden: the Playbook tab shows them read-only) and the blocks from them.  Numbers tuned on the
 // Blocks tab or the map stay with their move (GOALPLAN.carryTune).  Convert to moves drops the goals (one way).
-let goalsResult = null, goalDrag = null;
+let goalsResult = null, goalDrag = null, goalSuggest = null;   // goalSuggest: the last Suggest result for these goals
 function goalsApply() {   // goals -> moves -> blocks
   const ex = GOALPLAN.expand(plan.goals, POINTS);
   GOALPLAN.carryTune(plan.moves, ex.moves);
-  plan.moves = ex.moves; goalsResult = ex;
+  plan.moves = ex.moves; goalsResult = ex; goalSuggest = null;
   pbHand = false; selMoveId = null; moveAdd = null; pbApply();
 }
 function goalsEdit(fn) {
@@ -2132,10 +2180,16 @@ function gCheck(value, text, onchange, title) { const c = gEl('input', { type: '
 function gShot(o, what) {   // shot options of a goal that shoots (design doc 3.4)
   o.shot = o.shot || GOALPLAN.shotDefault();
   const s = o.shot, box = gEl('span', { className: 'go' });
-  box.appendChild(gEl('label', { title: 'Wait this long before the shot (ms)' }, 'shot delay ms ', gNum(s.delayMs || 0, 100, v => goalsEdit(() => { s.delayMs = v; }))));
-  box.appendChild(gEl('label', { title: 'Shoot now, or wait for the side to be up first (with a timeout: then it parks)' }, 'shot ',
-    gSelect([['now', 'now'], ['waitUp', 'wait for up']], s.condition || 'now', v => goalsEdit(() => { s.condition = v; }))));
-  if (s.condition === 'waitUp') box.appendChild(gEl('label', { title: '0 = wait for ever' }, 'timeout ms ', gNum(s.waitMs || 0, 500, v => goalsEdit(() => { s.waitMs = v; }))));
+  // the Start card has no shot delay: it did the same as Start delay
+  if (what !== 'preload') box.appendChild(gEl('label', { title: 'Wait this long before the shot (ms)' }, 'shot delay ms ', gNum(s.delayMs || 0, 100, v => goalsEdit(() => { s.delayMs = v; }))));
+  // the Start card when the first tip is the partner's: that tip card's wait replaces this one (goals.js)
+  const first = (plan.goals.tips || []).find(t => t.on !== false), tipWaits = what === 'preload' && !!first && first.by === 'partner';
+  const why = 'The first tip is the partner’s: the robot waits for it anyway. Set the timeout on that Tip card (“wait up to”).';
+  const sel = gSelect([['now', 'now'], ['waitUp', 'wait for up']], tipWaits ? 'waitUp' : s.condition || 'now', v => goalsEdit(() => { s.condition = v; }));
+  sel.disabled = tipWaits;
+  box.appendChild(gEl('label', { title: tipWaits ? why : 'Shoot now, or wait for the side to be up first (with a timeout: then it parks)' }, 'shot ', sel));
+  if (tipWaits) box.appendChild(gEl('span', { textContent: 'set by the partner’s tip below', title: why }));
+  else if (s.condition === 'waitUp') box.appendChild(gEl('label', { title: '0 = wait for ever' }, 'timeout ms ', gNum(s.waitMs || 0, 500, v => goalsEdit(() => { s.waitMs = v; }))));
   return box;
 }
 function gMoveButtons(list, i) {   // ↑ ↓ for a goal in an ordered list
@@ -2183,9 +2237,9 @@ function renderGoals() {
   goalsResult = GOALPLAN.expand(g, POINTS);   // its notes (cheap; also right after open / undo)
 
   // Start
-  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Start' }));
+  body.appendChild(gEl('div', { className: 'gsec gstart', textContent: 'Start' }));
   const st = g.start = g.start || { at: 'garden', preload: true, delayMs: 0 };
-  const sRow = gEl('div', { className: 'goal' });
+  const sRow = gEl('div', { className: 'goal gstart' });
   sRow.appendChild(gEl('div', { className: 'gh' },
     gEl('label', {}, 'at ', gSelect(GOALPLAN.STARTS.map(k => [k, GOALPLAN.START_LABEL[k]]), st.at || 'garden', v => goalsEdit(() => {
       // goals still at the old start's Do Everything: take the new start's (a loading start waits for the partner's tip)
@@ -2196,10 +2250,10 @@ function renderGoals() {
   body.appendChild(sRow);
 
   // Tip order
-  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Tip order' }));
+  body.appendChild(gEl('div', { className: 'gsec gtip', textContent: 'Tip order' }));
   g.tips = g.tips || [];
   g.tips.forEach((t, i) => {
-    const row = gEl('div', { className: 'goal' + (t.on === false ? ' off' : '') });
+    const row = gEl('div', { className: 'goal gtip' + (t.on === false ? ' off' : '') });
     gDraggable(row, g.tips, i);
     row.appendChild(gEl('div', { className: 'gh' },
       gCheck(t.on !== false, '', v => goalsEdit(() => { t.on = v; }), 'On / off'),
@@ -2208,18 +2262,15 @@ function renderGoals() {
       gMoveButtons(g.tips, i), gRemove(g.tips, i)));
     const o = gEl('div', { className: 'go' });
     if (t.by === 'partner') {
-      o.appendChild(gEl('label', { title: 'How long to wait for the next side to be up (ms; 0 = for ever). If it times out the robot parks.' }, 'wait up to ms ',
+      o.appendChild(gEl('label', { title: 'How long to wait for the next side to be up (ms; 0 = for ever)' }, 'wait up to ms ',
         gNum(t.waitMs ?? 5000, 500, v => goalsEdit(() => { t.waitMs = v; }))));
+      if ((t.waitMs ?? 5000) > 0) o.appendChild(gEl('label', { title: 'We tip it: drive to the partner’s side and check the hive; still up: shoot there (no check or retry), then carry on to the next tip. Already down (the partner was late): go back and shoot.' }, 'if not up in time ',
+        gSelect([['park', 'park'], ['tip', 'we tip it']], t.onTimeout || 'park', v => goalsEdit(() => { t.onTimeout = v; }))));
     } else {
       o.appendChild(gEl('label', { title: 'Volleys of ours that tip this side (garden 1: it starts part full; loading 2)' }, 'volleys ',
         gSelect([[1, '1'], [2, '2'], [3, '3']], t.volleys ?? GOALPLAN.VOLLEYS[t.side], v => goalsEdit(() => { t.volleys = +v; }))));
-      o.appendChild(gCheck(t.check !== false, 'check after', v => goalsEdit(() => { t.check = v; }), 'A hive check after its last volley (750 ms in-flight wait, rule HC1); without it Stinger assumes it tipped'));
-      if (t.check !== false) {
-        o.appendChild(gEl('label', { title: 'Still up after the check: one more harvest and volley at the same side, then check again (rule RT1)' }, 'retries ',
-          gSelect([[0, '0'], [1, '1']], t.retries ?? 1, v => goalsEdit(() => { t.retries = +v; }))));
-        if ((t.retries ?? 1) > 0) o.appendChild(gEl('label', { title: 'Where the retry pollen comes from' }, 'retry pollen ',
-          gSelect([['next', 'next in harvest order']].concat(GOALPLAN.SOURCES.map(k => [k, GOALPLAN.SOURCE_LABEL[k]])), t.retryFrom || 'next', v => goalsEdit(() => { t.retryFrom = v; }))));
-      }
+      o.appendChild(gCheck(t.check !== false && t.retries !== 0, 'check & retry', v => goalsEdit(() => { t.check = v; delete t.retries; }),
+        'After its volleys, pick up the next harvest and check the hive nearby: tipped, carry those balls on; still up, shoot them as the one retry and assume it worked (rules HC1, RT1). Off: assume it tipped'));
     }
     row.appendChild(o);
     body.appendChild(row);
@@ -2227,31 +2278,39 @@ function renderGoals() {
 
   body.appendChild(gEl('div', { className: 'row' }, gEl('span', { className: 'hint', textContent: 'Add a tip (the hive see-saws: after the loading tip the garden side is up again): ' }),
     ...['garden', 'loading'].map(side => { const b = gEl('button', { className: 'small', textContent: GOALPLAN.SIDE_LABEL[side] });
-      b.onclick = () => goalsEdit(() => { g.tips.push({ side, on: true, by: 'us', volleys: g.tips.some(x => x.side === side) ? 2 : GOALPLAN.VOLLEYS[side], check: true, retries: 1, retryFrom: 'next' }); }); return b; })));
+      b.onclick = () => goalsEdit(() => { g.tips.push({ side, on: true, by: 'us', volleys: g.tips.some(x => x.side === side) ? 2 : GOALPLAN.VOLLEYS[side], check: true }); }); return b; })));
 
   // Harvest order
-  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Harvest order' }));
+  body.appendChild(gEl('div', { className: 'gsec gharvest', textContent: 'Harvest order' }));
+  body.appendChild(gCheck(plan.goals.reorder !== false, 'reorder to save driving', v => goalsEdit(() => { plan.goals.reorder = v; }),
+    'The order below says which harvests are used; the ones a tip is sure to collect are taken in the sequence with the least driving (rule HS1). Off: exactly the listed order'));
   g.harvest = g.harvest || [];
   g.harvest.forEach((h, i) => {
-    const row = gEl('div', { className: 'goal' + (h.on === false ? ' off' : '') });
+    const ok = GOALPLAN.allowed(st.at || 'garden', h.source);
+    const row = gEl('div', { className: 'goal gharvest' + (h.on === false || !ok ? ' off' : '') });
     gDraggable(row, g.harvest, i);
     row.appendChild(gEl('div', { className: 'gh' },
       gCheck(h.on !== false, '', v => goalsEdit(() => { h.on = v; }), 'On / off'),
       gEl('b', { textContent: `${i + 1}. ${GOALPLAN.SOURCE_LABEL[h.source] || h.source}` }),
       gCheck(h.optional, 'if time allows', v => goalsEdit(() => { h.optional = v; }), 'Dropped first when a run would go over 30 s (not done yet: a later phase)'),
       gMoveButtons(g.harvest, i), gRemove(g.harvest, i)));
-    if (h.source !== 'topFlower') row.appendChild(gShot(h, 'harvest'));
-    else row.appendChild(gEl('div', { className: 'go', textContent: 'shot: the top flower cycle shoots at Top flower Shot itself (loading side only)' }));
+    if (!ok) row.appendChild(gEl('div', { className: 'go', textContent: 'not used on a loading-end start (rule H3)' }));
+    else row.appendChild(gShot(h, 'harvest'));
+    if (ok && h.source === 'topFlower') row.appendChild(gEl('div', { className: 'go', textContent: 'For the loading side it shoots at Top flower Shot at once; the shot settings apply when it is carried to the garden side.' }));
+    if (ok && GOALPLAN.SHOOT_HERE[h.source]) row.appendChild(gEl('div', { className: 'go' }, gCheck(h.shootHere, h.source === 'topFlower' ? 'shoot while collecting' : 'shoot here',
+      v => goalsEdit(() => { h.shootHere = v; }), h.source === 'topFlower'
+        ? 'At the Top flower, shoot as the pollen comes in, with a prune to bring the last balls in; for the loading side only (rule TP2). Not yet tried on the field'
+        : `Shoot from ${GOALPLAN.SOURCE_LABEL[h.source]} itself when the ${h.source === 'cornerPL' ? 'loading' : 'garden'} side is the target, no drive to a shot spot; a check after it is made there too (rule SW1). Not yet tried on the field`)));
     body.appendChild(row);
   });
-  const missing = GOALPLAN.SOURCES.filter(s => !g.harvest.some(h => h.source === s));
+  const missing = GOALPLAN.SOURCES.filter(s => GOALPLAN.allowed(st.at || 'garden', s) && !g.harvest.some(h => h.source === s));
   if (missing.length) body.appendChild(gEl('div', { className: 'row' }, gEl('span', { className: 'hint', textContent: 'Add: ' }),
     ...missing.map(s => { const b = gEl('button', { className: 'small', textContent: GOALPLAN.SOURCE_LABEL[s] }); b.onclick = () => goalsEdit(() => { g.harvest.push({ source: s, on: true, optional: false, shot: GOALPLAN.shotDefault() }); }); return b; })));
 
   // Park
-  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Park' }));
+  body.appendChild(gEl('div', { className: 'gsec gpark', textContent: 'Park' }));
   g.park = g.park || { at: 'right' };
-  body.appendChild(gEl('div', { className: 'goal' }, gEl('div', { className: 'gh' },
+  body.appendChild(gEl('div', { className: 'goal gpark' }, gEl('div', { className: 'gh' },
     gSelect(Object.entries(GOALPLAN.PARK_LABEL), g.park.at || 'none', v => goalsEdit(() => { g.park.at = v; })),
     gEl('span', { className: 'hint', textContent: 'at the end of every run' }))));
 
@@ -2261,8 +2320,12 @@ function renderGoals() {
   rd.onclick = () => { if (confirm('Set every goal back to the Do Everything default for this start?')) goalsEdit(() => { plan.goals = GOALPLAN.doEverything(st.at); }); };
   const cv = gEl('button', { textContent: 'Convert to moves', title: 'Keep the moves and blocks as they are now, drop the goals, and edit the moves by hand on the Playbook tab. One way only.' });
   cv.onclick = () => { if (plan.locked) { lockedTip(); return; } if (!confirm('Convert to moves? The goals are dropped and the plan becomes an ordinary playbook plan (Undo brings the goals back).')) return; delete plan.goals; goalsResult = null; save(); showTab('playbook'); renderAll(); };
-  br.appendChild(rd); br.appendChild(cv);
+  const sg = gEl('button', { textContent: goalSuggest === 'busy' ? 'Searching…' : 'Suggest', title: 'Try small changes to these goals (harvests, volleys, check & retry, park, shoot where you collect), run each in The Hive\'s simulator, and list the ones that do better: more tips by 30 s, then more balls, then sooner' });
+  sg.disabled = goalSuggest === 'busy';
+  sg.onclick = () => { goalSuggest = 'busy'; renderGoals(); setTimeout(() => { goalSuggest = GOALSUGGEST.suggest(plan.goals, POINTS); renderGoals(); }, 30); };
+  br.appendChild(rd); br.appendChild(cv); br.appendChild(sg);
   body.appendChild(br);
+  if (goalSuggest && goalSuggest !== 'busy') body.appendChild(suggestCard(goalSuggest));
 
   // what Stinger made of them
   const pr = pbResult || { errors: [], warnings: [] };
@@ -2273,6 +2336,22 @@ function renderGoals() {
   for (const e of (goalsResult ? goalsResult.warnings : [])) notes.appendChild(gEl('div', { className: 'msg warn', textContent: '⚠ ' + e.text }));
   for (const e of pr.warnings) notes.appendChild(gEl('div', { className: 'msg warn', textContent: '⚠ ' + e.text }));
   for (const e of (goalsResult ? goalsResult.notes : [])) notes.appendChild(gEl('div', { className: 'hint', textContent: e.text }));
+}
+function suggestCard(r) {   // the Suggest result: the plan now, then the better ones, each with Use
+  const line = e => `${e.tips} tip${e.tips === 1 ? '' : 's'}, ${e.balls} balls by 30 s, ends ${e.end > 90 ? 'never' : e.end.toFixed(1) + ' s'}`
+    + `  ·  first volley missed: ${e.missTips} tip${e.missTips === 1 ? '' : 's'}, ends ${e.missEnd > 90 ? 'never' : e.missEnd.toFixed(1) + ' s'}`
+    + (e.straight ? `  ·  ${e.straight} drive${e.straight === 1 ? '' : 's'} with no standard route` : '');
+  const card = gEl('div', { className: 'goal gsuggest' });
+  card.appendChild(gEl('div', { className: 'gh' }, gEl('b', { textContent: 'Suggestions' }),
+    gEl('span', { className: 'hint', textContent: ` ${r.tried} variations tried in ${(r.ms / 1000).toFixed(1)} s (simulated, every volley Good; a garden partner shoots at once)` })));
+  card.appendChild(gEl('div', { className: 'go', textContent: 'Now: ' + line(r.base) }));
+  if (!r.list.length) card.appendChild(gEl('div', { className: 'go hint', textContent: 'Nothing better found by changing up to 3 things.' }));
+  for (const e of r.list) {
+    const use = gEl('button', { className: 'small', textContent: 'Use', title: 'Replace the goals with this version (Undo brings them back)' });
+    use.onclick = () => goalsEdit(() => { plan.goals = JSON.parse(JSON.stringify(e.goals)); });
+    card.appendChild(gEl('div', { className: 'go' }, use, ' ', gEl('b', { textContent: e.changes.join('; ') }), gEl('div', { className: 'hint', textContent: line(e) + (e.end > GOALSUGGEST.BUDGET ? '  ·  parks after 30 s' : '') })));
+  }
+  return card;
 }
 function countRuns(ms) {   // runs through a move list (each check / flag / timed wait doubles the rest)
   let runs = 1;
@@ -2289,7 +2368,7 @@ if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
 if (!draftPlan) pbFill(); else pbSync();
 savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
-setTool('sel'); renderAll(); histReset();
+setTool('sel'); simFresh(); renderAll(); histReset();
 restoreProject();
 window.addEventListener('resize', () => applyZoom());
 zoom = 0; applyZoom();

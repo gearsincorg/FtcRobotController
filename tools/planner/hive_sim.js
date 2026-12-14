@@ -24,7 +24,7 @@
 (function (root) {
 "use strict";
 const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;
-const { pathPts, plen, gotoTime, pathTimes, poseAlong, robotsOverlap, SHOOT_S, HIVE_MID_Y, FIELD_W, BUDGET_S, num } = FK;
+const { pathPts, plen, gotoTime, pathTimes, poseAlong, robotsOverlap, SHOOT_S, SPINUP_S, HIVE_MID_Y, FIELD_W, BUDGET_S, num } = FK;
 
 const DEFAULTS = { volleysToTip: 2, startVolleys: 1, tipTime: 2.0, seenInterval: 0.2 };
 const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] };
@@ -182,14 +182,17 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
       case 'shoot': {
         const good = (shots && shots[key]) !== 'miss';
         const dur = Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000);
-        let loaded = 0;   // balls on board when the volley starts
-        const volley = timed(key, dur, t => {
-          const v = loaded > 0 ? hive.volley(t, atGarden(R.pose), good) : { result: 'empty', text: 'shoot: NO BALLS' };
+        let loaded = 0, volley = null, rec = null;   // balls on board when the volley starts; its R.volleys entry
+        const end = t => {
+          if (R.balls > rec.balls) rec.balls = R.balls;   // collected during the volley (shooting while collecting)
+          const v = loaded > 0 || R.balls > 0 ? hive.volley(t, atGarden(R.pose), good) : { result: 'empty', text: 'shoot: NO BALLS' };
           if (!yard.unlimited) R.balls = 0;
           say(t, 'volley', v.text, key, { result: v.result, at: { x: R.pose.x, y: R.pose.y } });
-        });
-        // R.volleys: when each volley ran, for the page's animation
-        return { start(t) { loaded = R.balls; R.volleys.push({ key, t0: t, t1: t + dur, good, balls: loaded }); volley.start(t); }, update: volley.update };
+        };
+        // R.volleys: when each volley ran, for the page's animation.  No shot before the flywheel is up to speed
+        // (SPINUP_S from START: the robots start together, whatever their start delay)
+        return { start(t) { const w = Math.max(0, SPINUP_S - t); loaded = R.balls; rec = { key, t0: t + w, t1: t + w + dur, good, balls: loaded }; R.volleys.push(rec);
+          volley = timed(key, w + dur, end); volley.start(t); }, update: t => volley.update(t) };
       }
       case 'collect': {
         let spot = null, mine = false;

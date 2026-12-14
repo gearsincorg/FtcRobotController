@@ -29,9 +29,9 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
 {
   const res = run(plan(START_G, [shoot(), shoot()]), plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 10000 }]));
   const v = ev(res, 'volley', 0);
-  ok(v.length === 2 && v[0].result === 'good' && v[1].result === 'tip' && near(v[1].t, 3.0), 'two good garden volleys: the first tip starts at 3.0 s');
-  ok(near((ev(res, 'waitDone', 1)[0] || {}).t, 4.8), 'loading robot sees up at T0 + 2.0 - 0.2 = 4.8 s');
-  ok(near((ev(res, 'tipDone')[0] || {}).t, 5.0), 'hive fully tipped at T0 + 2.0 = 5.0 s');
+  ok(v.length === 2 && v[0].result === 'good' && v[1].result === 'tip' && near(v[1].t, 5.0), 'two good garden volleys: the first tip starts at 5.0 s (2.0 s spin-up, then 1.5 + 1.5)');
+  ok(near((ev(res, 'waitDone', 1)[0] || {}).t, 6.8), 'loading robot sees up at T0 + 2.0 - 0.2 = 6.8 s');
+  ok(near((ev(res, 'tipDone')[0] || {}).t, 7.0), 'hive fully tipped at T0 + 2.0 = 7.0 s');
 }
 // 2. The shooter's side still reads up for seenInterval after T0, then down.
 {

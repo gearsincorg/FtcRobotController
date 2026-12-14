@@ -5,6 +5,9 @@
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
 const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SHOOT_S = 1.5;
+// The flywheel spins up from START (tracking starts on the first loop, 2026-12-14) and reaches speed about 2.0 s later
+// (8 autos of 2026-12-07: 1.8-2.1 s), so no shot feeds before then: driving in that time is free.
+const SPINUP_S = 2.0;
 // Drive-time model: speed up at DRIVE_ACCEL to the move's top speed, brake at DRIVE_DECEL, plus SETTLE_S to finish.
 // Fitted 2026-12-08 to 39 plan gotos in the 2026-12-07 FULL_LOG autos (17:00-17:45, with pulsed braking): average
 // error 0.2 s a move, no bias (the old length / 45 in/s was 0.57 s short, 0.15 s for a 7 in move that took 0.9).
@@ -160,7 +163,7 @@ function drawRobot(g, r, x, y, hDeg, col, w) {
   cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
-const FK = { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
+const FK = { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
   DEFAULT_ROBOT, num, pathPts, plen, gotoTime, pathTimes, poseAlong, robotHits, robotsOverlap, drawArtifacts, drawRobot };
 if (typeof module !== 'undefined' && module.exports) module.exports = FK; else root.FIELDKIT = FK;
 })(typeof window !== 'undefined' ? window : this);

@@ -20,6 +20,7 @@ Rule ids (as in PLAYBOOK.md):
      check before leaving the garden end; whether to check, and where retry pollen comes from, is
      the recipe's choice
   H2 each pollen location (Garden corner, Left flower, Top flower) is collected from at most once a run
+  H3 a plan that starts at the loading end never collects a P/L (the partner shoots its preload first)
   W1 (note) a wait for up has no timeout       B1 every ball collected is shot
   N1 the name follows the naming code          S1 shoot in a parallel with a goto (the robot may be pinned)
   T3 every run fits in 30 s (expected time, as the planner estimates it; worst case = every goto
@@ -45,6 +46,7 @@ TOOLS = os.path.dirname(HERE)
 
 # ---- field and robot (Pedro inches; red half x 0..72; garden wall y = 0, loading wall y = 144) ----
 FIELD_W, FIELD = 72.0, 144.0
+SPINUP_S = 2.0                                     # field.js: no shot before the flywheel is up to speed (from START)
 MAX_PATH_SPEED = 65.0                             # as the planner's time estimate (tools/planner/field.js):
 DRIVE_ACCEL, DRIVE_DECEL, SETTLE_S = 40.0, 90.0, 0.1
 LOADING = {'x1': 0, 'x2': 11, 'y1': 96, 'y2': 120}
@@ -359,6 +361,8 @@ def check_plan(path):
                    'flower': lambda: 0.2}.get(kind)
             if dur:
                 d = dur()
+                if kind == 'shoot':
+                    d += max(0.0, SPINUP_S - t_exp)
                 t_exp += d
                 t_worst += d
             if kind == 'goto':
@@ -467,6 +471,8 @@ def check_plan(path):
                 loc = here['name'] if math.dist((here['x'], here['y']), (x, y)) < 3 else f"({x:g}, {y:g})"
                 harvested[loc] = harvested.get(loc, 0) + 1
                 last_collect = loc
+                if sp['y'] > 96 and any(math.dist((POINTS[i]['x'], POINTS[i]['y']), (x, y)) < 3 for i in ('p32', 'p34') if i in POINTS):
+                    add('H3', f"collects at {loc} on a loading-end start (the partner shoots its preload at the garden side first)", labels)
                 if harvested[loc] == 2:
                     add('H2', f"collects at {loc} a second time (each location only once a run)", labels)
                 if pending_flower and not pending_flower['collected']:

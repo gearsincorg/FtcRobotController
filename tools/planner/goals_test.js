@@ -80,5 +80,74 @@ const HAND = {
 };
 for (const [name, goals] of Object.entries(HAND)) check('GOALS-' + name, goals, true);
 
+
+// H3: a loading-end start never harvests a P/L, even when the Harvest order lists one
+for (const at of ['loading', 'corner']) {
+  const gp = GO.doEverything(at); gp.harvest.unshift({ source: 'cornerPL', on: true, optional: false, shot: GO.shotDefault() });
+  const e = GO.expand(gp);
+  ok(!/"(preload|cornerPL)"/.test(JSON.stringify(e.moves.filter(m => m.move !== 'start'))) && e.warnings.some(w => w.text.includes('H3')), 'H3: no P/L harvest from ' + at);
+  ok(PB.build({ moves: [{ id: 'm1', move: 'start', at }, { id: 'm2', move: 'harvest', source: 'cornerPL' }] }).errors.some(x => JSON.stringify(x).includes('H3')), 'H3: a hand-added P/L harvest is an error from ' + at);
+}
+
+// PT1: a partner tip that times out can be tipped by us
+{
+  const base = GO.doEverything('loading'), tip = GO.doEverything('loading'); tip.tips[0].onTimeout = 'tip';
+  const a = GO.expand(base, POINTS), b = GO.expand(tip, POINTS);
+  const wait = ms => ms.find(m => m.move === 'waitUpAt');
+  ok(wait(a.moves).timedOut.length === 1 && wait(a.moves).timedOut[0].move === 'park', 'PT1: default parks on a timeout');
+  const chk = wait(b.moves).timedOut.find(m => m.move === 'tipCheck');
+  ok(!(PB.build({ moves: b.moves }, POINTS).warnings || []).some(w => /to Tilt check/.test(w.text)), 'PT1: the drive to the partner side is on a standard route');
+  ok(chk && chk.move === 'tipCheck' && chk.at === 'tiltCheck' && chk.up[0].move === 'shoot', 'PT1: check the partner side; still up: shoot there');
+  ok(chk.tipped.length > 0 && chk.tipped[0].move === 'shootAt' && chk.tipped[0].at !== 'tiltCheck', 'PT1: already down: back to the next side');
+  ok(chk.up.length > 1 && chk.up[1].move !== 'tipCheck', 'PT1: our shot at the partner side is not checked or retried');
+  ok(JSON.stringify(wait(a.moves).shot) === JSON.stringify(wait(b.moves).shot), 'PT1: the on-time run is unchanged, ids included');
+  const built = PB.build({ moves: b.moves }, POINTS);
+  ok(!built.errors.length, 'PT1: builds without errors' + (built.errors.length ? ': ' + JSON.stringify(built.errors) : ''));
+}
+
+// TP1: Top flower for the garden side: collect only, then carry the balls to a garden spot
+{
+  const gp = GO.doEverything('garden'); gp.harvest.sort((x, y) => (x.source !== 'topFlower') - (y.source !== 'topFlower'));
+  const e = GO.expand(gp, POINTS), r = PB.build({ moves: e.moves }, POINTS);
+  const i = e.moves.findIndex(m => m.move === 'topFlowerCycle'), c = e.moves[i + 1];
+  ok(i >= 0 && e.moves[i].shoot === 'no' && c.move === 'tipCheck' && c.at === 'here' && c.far, 'TP1: garden retry pollen from Top flower is collected, then checked from there');
+  ok(c.tipped[0].move === 'cross' && c.tipped[1].at === 'tiltCheck', 'TP1: garden still up: carry the balls to Tilt check');
+  ok(!r.errors.length, 'TP1: builds without errors' + (r.errors.length ? ': ' + JSON.stringify(r.errors.slice(0, 3)) : ''));
+}
+
+// HC1 / RT1: pick up, then check; still up: shoot it once and assume, no second check
+{
+  const e = GO.expand(GO.doEverything('garden'), POINTS), m = e.moves;
+  const i = m.findIndex(x => x.move === 'tipCheck');
+  ok(m[i - 1].move === 'harvest' && m[i].at === 'tiltCheck' && !m[i].far, 'HC1: the check comes after the next pickup, at Tilt check');
+  ok(m[i].up[0].move === 'shoot' && m[i].up.slice(0, 2).every(x => x.move !== 'tipCheck'), 'RT1: still up: shoot them, no second check');
+  const off = GO.doEverything('garden'); off.tips.forEach(t => { t.check = false; });
+  ok(!JSON.stringify(GO.expand(off, POINTS).moves).includes('tipCheck'), 'RT1: without check & retry the tips are assumed');
+}
+
+// HS1: the harvests a tip is sure to collect are taken in the sequence with the least driving
+{
+  const goals = GO.doEverything('garden');
+  goals.harvest = goals.harvest.slice(0, 3);
+  const e = GO.expand(goals, POINTS), c = e.moves.find(x => x.move === 'tipCheck');
+  const order = l => l.filter(x => x.move === 'harvest' || x.move === 'topFlowerCycle').map(x => x.source || 'topFlower').join();
+  ok(order(c.up).startsWith('leftFlower,topFlower'), 'HS1: after a missed garden shot, Left flower on the way up, then Top flower');
+  ok(order(c.tipped).startsWith('topFlower,leftFlower'), 'HS1: after the tip, Top flower, then Left flower');
+  const listed = GO.expand(Object.assign({}, goals, { reorder: false }), POINTS).moves.find(x => x.move === 'tipCheck');
+  ok(order(listed.up).startsWith('topFlower,leftFlower'), 'HS1: switched off, the listed order is followed');
+}
+
+// SW1 / TP2: shoot where you collect; Suggest finds better goals
+{
+  const goals = GO.doEverything('garden');
+  for (const h of goals.harvest) h.shootHere = true;
+  const e = GO.expand(goals, POINTS), flat = []; (function w(l) { for (const m of l) { flat.push(m); for (const k of (PB.KINDS[m.move] || {}).lists || []) w(m[k] || []); } })(e.moves);
+  ok(!GO.SHOOT_HERE.leftFlower && !GO.SHOOT_HERE.preload, 'SW1: never at Left flower or Alliance P/L (the angle is too steep)');
+  ok(flat.some(m => m.move === 'topFlowerCycle' && m.shoot === 'atFlower'), 'TP2: Top flower shoots while collecting for the loading side');
+  ok(!PB.build({ moves: e.moves }, POINTS).errors.length, 'SW1: builds without errors');
+  const SG = require('./suggest.js'), r = SG.suggest(GO.doEverything('garden'), POINTS, { budget: 60 });
+  ok(r.base.ok && r.tried > 10, 'Suggest: evaluates the plan and its variations');
+}
+
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

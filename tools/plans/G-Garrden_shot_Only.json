@@ -1,0 +1,73 @@
+{
+  "name": "G-Garrden_shot_Only",
+  "version": 1,
+  "startPose": {
+    "point": "G1",
+    "pointId": "p1",
+    "x": 31,
+    "y": 10,
+    "headingDeg": -90
+  },
+  "keepOut": [],
+  "blocks": [
+    {
+      "type": "goto",
+      "label": "",
+      "point": "Tilt check",
+      "pointId": "p3",
+      "x": 24,
+      "y": 24,
+      "headingDeg": -90,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 2700,
+      "move": "g2",
+      "part": "goto"
+    },
+    {
+      "type": "shoot",
+      "minShootTimeMs": 0,
+      "transferOnly": false,
+      "move": "g2",
+      "part": "shoot"
+    }
+  ],
+  "goals": {
+    "version": 1,
+    "start": {
+      "at": "garden",
+      "preload": true,
+      "delayMs": 0,
+      "shot": {
+        "delayMs": 0,
+        "condition": "now",
+        "waitMs": 0
+      }
+    },
+    "tips": [
+      {
+        "side": "garden",
+        "on": true,
+        "by": "us",
+        "volleys": 1,
+        "check": false
+      }
+    ],
+    "harvest": [],
+    "park": {
+      "at": "none"
+    }
+  },
+  "moves": [
+    {
+      "id": "g1",
+      "move": "start",
+      "at": "garden"
+    },
+    {
+      "id": "g2",
+      "move": "shootAt",
+      "at": "tiltCheck"
+    }
+  ]
+}
