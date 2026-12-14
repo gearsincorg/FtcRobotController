@@ -59,7 +59,8 @@ import java.util.List;
  * path from where the robot is to the same end finishes the move.  "(pulsed)" in the telemetry marks it.
  *
  * How each goto ended (arrived / stopped / timed out, and after how long) goes to robot.setLastGotoEnd(),
- * which the auto Follower telemetry line shows.
+ * which the auto Follower telemetry line shows, and to the match-safe auto event log (robot.logGotoEnd(): stop
+ * pose and target too).
  *
  * Cleanup is also done in isFinished(): SolversLib's withTimeout() never calls end() on a
  * command that finished by itself (see CLAUDE.md).
@@ -351,7 +352,9 @@ public class GoToCommand extends CommandBase {
             inner.end(interrupted);   // interrupted: holds the current pose, which also ends the idle state
             speedLimit.set(ownLimit);
         }
-        robot.setLastGotoEnd(String.format("%s %s %d ms%s", legs.get(legs.size() - 1).label, how,
-                System.currentTimeMillis() - startMs, pulsed ? " (pulsed)" : ""));
+        Leg last = legs.get(legs.size() - 1);
+        long ms = System.currentTimeMillis() - startMs;
+        robot.setLastGotoEnd(String.format("%s %s %d ms%s", last.label, how, ms, pulsed ? " (pulsed)" : ""));
+        robot.logGotoEnd(last.label, how, ms, last.x, last.y, last.headingDeg, pulsed);   // auto event log
     }
 }

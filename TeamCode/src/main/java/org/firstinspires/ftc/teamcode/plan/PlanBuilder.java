@@ -127,7 +127,7 @@ public class PlanBuilder {
                 return new ConditionalCommand(
                         sequence(robot, flags, b.getJSONArray("ifUp")),
                         tipped,
-                        robot.vision::checkHive);
+                        robot::checkHiveLogged);   // vision.checkHive() plus a line in the auto event log
             }
             case "setFlag": {
                 String name = b.getString("flag").trim();

@@ -475,7 +475,7 @@
               "blocks": [
                 {
                   "type": "wait",
-                  "ms": 500,
+                  "ms": 650,
                   "move": "m18",
                   "part": "upWait"
                 },

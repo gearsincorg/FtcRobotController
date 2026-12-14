@@ -115,6 +115,56 @@ def print_summary(name, d):
           % (f("cpu_c_start"), f("cpu_c_end"), f("cpu_c_max"), f("cpu_mhz_min"), d.get("gc_count"), d.get("gc_ms"), f("cam_fps_mean")))
 
 
+EVENTS_HUB_DIR = "/sdcard/FIRST/auto_events"
+
+
+def print_events(path):
+    """One auto event log (util/AutoEventLog): one line per goto / hive check, flagging the ones to look at."""
+    import csv
+    print(f"{path.name}:")
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            ev = r.get("event")
+            if ev == "plan":
+                print(f"  {float(r['t_s']):6.2f}  plan {r['label']} {r['how']}".rstrip())
+            elif ev == "goto":
+                err = float(r["err_in"] or 0)
+                flag = ""
+                if r["how"] == "timed out":
+                    flag = "  <-- TIMED OUT"
+                elif r["how"] == "stopped" and err > 1.5:
+                    flag = "  <-- stopped short"
+                print(f"  {float(r['t_s']):6.2f}  goto {r['label'][:22]:22s} {r['how']:13s} {int(r['ms'] or 0):5d} ms"
+                      f"  at ({float(r['x']):5.1f},{float(r['y']):5.1f},{float(r['h']):4.0f})"
+                      f"  target ({float(r['tx']):5.1f},{float(r['ty']):5.1f},{float(r['th']):4.0f})"
+                      f"  off {err:4.1f} in {r['note']}{flag}".rstrip())
+            elif ev == "hive":
+                print(f"  {float(r['t_s']):6.2f}  hive check: {r['how']} ({r['note']})"
+                      f" at ({float(r['x']):5.1f},{float(r['y']):5.1f})")
+
+
+def pull_events(exe, show_all=False):
+    """Pull the auto event logs we don't have yet into tools/logs/events and print the new ones."""
+    r = subprocess.run([exe, "shell", "ls", EVENTS_HUB_DIR], capture_output=True, text=True, timeout=15)
+    names = sorted((n.strip() for n in r.stdout.split() if n.strip().endswith(".events.csv")),
+                   key=lambda n: n.rsplit("_", 1)[-1])
+    dest_dir = LOGS / "events"   # its own folder, so the shooter-log globs (*.csv) never see them
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    new = []
+    for n in names:
+        dest = dest_dir / n
+        if not dest.exists():
+            r = subprocess.run([exe, "pull", EVENTS_HUB_DIR + "/" + n, str(dest)], capture_output=True, text=True,
+                               timeout=60)
+            if r.returncode == 0:
+                new.append(n)
+    shown = names if show_all else new
+    for n in shown:
+        print_events(dest_dir / n)
+    if not shown:
+        print("no new auto event logs" if names else "no auto event logs on the hub")
+
+
 def pull_summaries(exe, show_all=False):
     """Pull the summaries we don't have yet into tools/logs and print the new ones (all of them with show_all)."""
     names = hub_summaries(exe)
@@ -800,6 +850,9 @@ def main():
     ap.add_argument("--csv", type=Path, help="plot a local CSV instead of pulling from the hub")
     ap.add_argument("--summaries", action="store_true",
                     help="only pull and print the loop summary files (written at the end of every run, also with the log OFF)")
+    ap.add_argument("--events", action="store_true",
+                    help="only pull and print the auto event logs (one line per goto, written at the end of every "
+                         "auto, also with the log OFF; tools/logs/events/)")
     ap.add_argument("--index", action="store_true",
                     help="only make missing pages and rewrite tools/logs/index.html (no ADB)")
     ap.add_argument("--stops", metavar="PLAN",
@@ -831,7 +884,11 @@ def main():
         if args.summaries:
             pull_summaries(exe, show_all=True)
             return
+        if args.events:
+            pull_events(exe, show_all=True)
+            return
         pull_summaries(exe)   # new loop summaries too (a run with the log OFF leaves only one of these)
+        pull_events(exe)      # and new auto event logs
         names = hub_files(exe)
         if args.list:
             for n in names:

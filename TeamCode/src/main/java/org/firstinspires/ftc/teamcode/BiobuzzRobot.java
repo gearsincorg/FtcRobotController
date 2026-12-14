@@ -70,6 +70,10 @@ public class BiobuzzRobot {
     public final org.firstinspires.ftc.teamcode.util.HubHealth hubHealth = new org.firstinspires.ftc.teamcode.util.HubHealth();
     public org.firstinspires.ftc.teamcode.util.LoopSummary loopSummary;
 
+    // Match-safe auto event log (util/AutoEventLog): one line per goto / hive check, written once at the end
+    // of the run whatever SHOOTER_LOG is.  Only auto makes one (GFORCE_Auto); null elsewhere.
+    public org.firstinspires.ftc.teamcode.util.AutoEventLog eventLog;
+
     private OpMode  opMode;
 
     public static final ColorRange POLLEN_YELLOW = new ColorRange(
@@ -169,6 +173,7 @@ public class BiobuzzRobot {
     /** End of the run (teleop and auto call it from end()): writes the loop summary file. */
     public void finish() {
         if (loopSummary != null) loopSummary.write();
+        if (eventLog != null) eventLog.write();
     }
 
     /** One telemetry line about the shooter log: its file and row count, or why it isn't logging. */
@@ -235,6 +240,23 @@ public class BiobuzzRobot {
     /** Called by GoToCommand when a goto ends: how it ended, e.g. "Left flower stopped 840 ms".  Shown by pathStatus(). */
     public void setLastGotoEnd(String text) {
         lastGotoEnd = text;
+    }
+
+    /** Called by GoToCommand when a goto ends: one line in the auto event log (if this opmode has one). */
+    public void logGotoEnd(String label, String how, long ms, double tx, double ty, double thDeg, boolean pulsed) {
+        if (eventLog == null) return;
+        Pose p = drive.pose();
+        eventLog.gotoEnd(label, how, ms, p.x(), p.y(), Math.toDegrees(p.heading()), tx, ty, thDeg, pulsed);
+    }
+
+    /** A plan checkHive block: runs the vision check and logs what it decided. */
+    public boolean checkHiveLogged() {
+        boolean up = vision.checkHive();
+        if (eventLog != null) {
+            Pose p = drive.pose();
+            eventLog.hiveCheck(up, vision.getTiltAngleDeg(), p.x(), p.y(), Math.toDegrees(p.heading()));
+        }
+        return up;
     }
 
     /** Throw away the bulk-read cache so the next hardware read is fresh (for reads outside the scheduler). */

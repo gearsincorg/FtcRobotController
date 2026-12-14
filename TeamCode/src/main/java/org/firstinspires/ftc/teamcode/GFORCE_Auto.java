@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 
 import org.firstinspires.ftc.teamcode.plan.PlanBuilder;
+import org.firstinspires.ftc.teamcode.util.AutoEventLog;
 import org.firstinspires.ftc.teamcode.util.LoopProfiler;
 import org.firstinspires.ftc.teamcode.util.RgbIndicators;
 
@@ -46,6 +47,7 @@ public class GFORCE_Auto extends CommandOpMode {
 
         // Initialize Subsystems
         robot.initialize(AUTO_MAX_SPEED);
+        robot.eventLog = new AutoEventLog(this);   // match-safe: one line per goto, written at end()
         rgb = new RgbIndicators(hardwareMap);
 
         // Home the turret at every auto init: it must be centered by hand (pointing straight
@@ -110,6 +112,8 @@ public class GFORCE_Auto extends CommandOpMode {
             // menu showed why), nothing runs: the robot just sits at its start.
             if (robot.config.plan != null) {
                 schedule(PlanBuilder.build(robot, robot.config.plan, robot.config.delaySec));
+                Pose p = robot.drive.pose();   // the plan's start pose, set by build()
+                robot.eventLog.planStart(robot.config.plan.name, p.x(), p.y(), Math.toDegrees(p.heading()));
             }
         }
         robot.updatePose();
@@ -126,7 +130,7 @@ public class GFORCE_Auto extends CommandOpMode {
     /** End of the run (CommandOpMode calls this however it ends, even a stop during init). */
     @Override
     public void end() {
-        robot.finish();   // the loop summary file
+        robot.finish();   // the loop summary file and the auto event log
         if (robot.vision != null) {
             robot.vision.enableAprilTags(false);
             robot.vision.close();   // release the camera and its processing threads when the opmode ends

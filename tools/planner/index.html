@@ -95,6 +95,16 @@
   .tree .blk.drop-after { box-shadow: 0 3px 0 var(--accent); }
   .tree .lh.drop { outline: 2px dashed var(--accent); }
   .small { padding: 0 6px; font-size: 12px; }
+  /* Goals tab */
+  .goal { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 4px 6px; margin: 3px 0; background: var(--panel); }
+  .goal.off { opacity: .5; border-left-color: var(--line); }
+  .goal .gh { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .goal .gh b { flex: 1; }
+  .goal .go { display: flex; gap: 4px 10px; flex-wrap: wrap; font-size: 12px; margin-top: 3px; color: var(--muted); }
+  .goal .go input[type=number] { width: 64px; }
+  .goal[draggable=true] { cursor: grab; }
+  .goal.drop-before { box-shadow: 0 -3px 0 var(--accent); } .goal.drop-after { box-shadow: 0 3px 0 var(--accent); }
+  .gsec { font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 2px; text-transform: uppercase; letter-spacing: .04em; }
   /* save confirmations float over the page so they never change the layout */
   #saveMsg { position: fixed; right: 16px; bottom: 16px; z-index: 10; max-width: min(420px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 8px; background: var(--panel); color: var(--ok); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.25); font-size: 13px; pointer-events: none; }
   #saveMsg:empty { display: none; }
@@ -163,9 +173,14 @@
   <div id="splitter" title="Drag to make the map wider or narrower (double-click: reset)"></div>
   <section id="side">
     <div class="tabs" id="tabBar" role="tablist">
+      <button data-tab="goals" role="tab" title="The plan as goals (start, harvest order, tip order, park): Stinger makes the moves and blocks from them">Goals</button>
       <button data-tab="playbook" class="on" role="tab" title="The plan as playbook moves (tools/playbook/PLAYBOOK.md): the blocks are made from them">Playbook</button>
       <button data-tab="blocks" role="tab" title="The plan's blocks (what the robot runs): the start pose (always the first row), the block list and the selected block">Blocks</button>
       <button data-tab="field" role="tab" title="Partner keep-out zones, the robot's size and the named points">Field</button>
+    </div>
+    <div class="tabpane" id="tab-goals" role="tabpanel" hidden>
+    <div class="card"><h2>Goals</h2><div id="goalsBody" class="lockable"></div></div>
+    <div class="card"><h2>What Stinger made of them</h2><div id="goalsNotes"></div></div>
     </div>
     <div class="tabpane" id="tab-playbook" role="tabpanel">
     <div class="card"><h2>Moves</h2>
@@ -223,6 +238,7 @@
 <script src="points.js"></script>
 <script src="routes.js"></script>
 <script src="moves.js"></script>
+<script src="goals.js"></script>
 <script>
 // One tab each: this page names its own tab, and opening the other page brings its named tab
 // to the front (without reloading it, so unsaved edits are kept) instead of opening a new one.
@@ -278,7 +294,11 @@ const HELP = {
 const START = { start: true };   // selected === START: the start pose row (not a block; kept as plan.startPose in the file)
 let plan, selected = null, addList = null, dragBlock = null, tool = 'sel', drag = null, hits = [], keepDraft = null;
 
-function newPlan() {   // a playbook plan: call pbFill() (needs the named points) to make its start pose and blocks
+function newPlan() {   // a goal plan ("Do Everything", 2026-12-14): call pbFill() (needs the named points) to make its start pose and blocks
+  if (typeof GOALPLAN !== 'undefined') {
+    const goals = GOALPLAN.doEverything('garden');
+    return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [], goals, moves: GOALPLAN.expand(goals).moves };
+  }
   return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [], moves: [{ id: 'm1', move: 'start', at: 'garden' }] };
 }
 function save() { if (typeof animStop === 'function') animStop(); pbSync(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} histNote(); updateDirty(); }   // the browser's working copy; the FILE is only written by Save
@@ -1541,7 +1561,7 @@ function renderKeeps() {
 const nameEl = document.getElementById('planName');
 document.getElementById('btnUndo').onclick = undo; document.getElementById('btnRedo').onclick = redo;
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
-document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('playbook'); renderAll(); markClean(); save(); histReset(); } };
+document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('goals'); renderAll(); markClean(); save(); histReset(); } };
 function openPlanText(text, nameHint) {
   const p = JSON.parse(text);
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
@@ -1800,6 +1820,7 @@ function pbApply() {   // rebuild the blocks after a move edit, keeping the prev
 }
 function pbEdit(fn) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks
   if (plan.locked) { lockedTip(); return; }
+  if (plan.goals) { flash('This plan is made from goals: change it on the Goals tab (or Convert to moves there).'); renderAll(); return; }
   if (pbHand && !confirm('The blocks were changed by hand (blocks added, removed or moved). Rebuilding them from the moves loses those changes (Undo brings them back). Go on?')) { renderAll(); return; }
   fn(); PLAYBOOK.giveIds(plan.moves); pbApply();
 }
@@ -1905,6 +1926,9 @@ function renderMoves() {
     b.onclick = () => { if (plan.locked) { lockedTip(); return; } if (confirm('Rebuild the blocks from the moves? The hand changes are lost (Undo brings them back).')) { pbHand = false; pbApply(); } };
     banner.appendChild(b);
   }
+  if (plan.goals) {
+    banner.innerHTML = '<div class="msg ok">These moves are made from the Goals tab and are rebuilt whenever a goal changes, so they can\'t be edited here. Numbers changed on the Blocks tab or the map are still kept. To edit the moves by hand, use Convert to moves on the Goals tab.</div>';
+  }
   const probs = new Map();   // move id -> [{bad, text}]
   for (const e of pbResult.errors) { if (!probs.has(e.id)) probs.set(e.id, []); probs.get(e.id).push({ bad: true, text: e.text }); }
   for (const e of pbResult.warnings) { if (!probs.has(e.id)) probs.set(e.id, []); probs.get(e.id).push({ bad: false, text: e.text }); }
@@ -1921,7 +1945,8 @@ function renderMoves() {
   const listName = moveAdd ? `“${PLAYBOOK.LIST_LABEL[moveAdd.key]}” of ${PLAYBOOK.describe(PLAYBOOK.findMove(plan.moves, moveAdd.id))}` : 'the main list';
   lab.textContent = 'Add ' + (sel && target.includes(sel) ? `after “${PLAYBOOK.describe(sel)}” (in ${listName})` : 'at the end of ' + listName) + ':';
   add.appendChild(lab);
-  for (const o of PLAYBOOK.nextMoves(worlds, POINTS)) {
+  if (plan.goals) add.innerHTML = '';
+  for (const o of plan.goals ? [] : PLAYBOOK.nextMoves(worlds, POINTS)) {
     const addMove = move => pbEdit(() => {
       const m = JSON.parse(JSON.stringify(move)); m.id = PLAYBOOK.nextMoveId(plan.moves);
       target.splice(at, 0, m); selMoveId = m.id;
@@ -2082,7 +2107,182 @@ function mvListEl(list, name, owner, target, probs) {
   });
   return wrap;
 }
-function renderAll() { animStop(); nameEl.value = plan.name; renderMoves(); renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDeleteButton(); updateDirty(); }
+// ---------- Goals tab (goal planner phase 1, 2026-12-14; tools/planner/goals.js, window.GOALPLAN) ----------
+// plan.goals is the source when it is there: Start, the Tip order, the Harvest order and Park.  Any change re-makes the
+// moves (GOALPLAN.expand, hidden: the Playbook tab shows them read-only) and the blocks from them.  Numbers tuned on the
+// Blocks tab or the map stay with their move (GOALPLAN.carryTune).  Convert to moves drops the goals (one way).
+let goalsResult = null, goalDrag = null;
+function goalsApply() {   // goals -> moves -> blocks
+  const ex = GOALPLAN.expand(plan.goals, POINTS);
+  GOALPLAN.carryTune(plan.moves, ex.moves);
+  plan.moves = ex.moves; goalsResult = ex;
+  pbHand = false; selMoveId = null; moveAdd = null; pbApply();
+}
+function goalsEdit(fn) {
+  if (plan.locked) { lockedTip(); return; }
+  if (pbHand && !confirm('The blocks were changed by hand (blocks added, removed or moved). Rebuilding them from the goals loses those changes (Undo brings them back). Go on?')) { renderAll(); return; }
+  fn(); goalsApply();
+}
+function gEl(tag, props, ...kids) { const e = document.createElement(tag); Object.assign(e, props || {}); for (const k of kids) if (k) e.appendChild(typeof k === 'string' ? document.createTextNode(k) : k); return e; }
+function gSelect(opts, value, onchange) {   // opts: [[value, label]]
+  const s = gEl('select'); for (const [v, l] of opts) s.appendChild(new Option(l, v)); s.value = String(value); s.onchange = () => onchange(s.value); return s;
+}
+function gNum(value, step, onchange, title) { const i = gEl('input', { type: 'number', step, value, title: title || '' }); i.onchange = () => onchange(Math.max(0, parseFloat(i.value) || 0)); return i; }
+function gCheck(value, text, onchange, title) { const c = gEl('input', { type: 'checkbox', checked: !!value }); c.onchange = () => onchange(c.checked); return gEl('label', { title: title || '' }, c, ' ' + text); }
+function gShot(o, what) {   // shot options of a goal that shoots (design doc 3.4)
+  o.shot = o.shot || GOALPLAN.shotDefault();
+  const s = o.shot, box = gEl('span', { className: 'go' });
+  box.appendChild(gEl('label', { title: 'Wait this long before the shot (ms)' }, 'shot delay ms ', gNum(s.delayMs || 0, 100, v => goalsEdit(() => { s.delayMs = v; }))));
+  box.appendChild(gEl('label', { title: 'Shoot now, or wait for the side to be up first (with a timeout: then it parks)' }, 'shot ',
+    gSelect([['now', 'now'], ['waitUp', 'wait for up']], s.condition || 'now', v => goalsEdit(() => { s.condition = v; }))));
+  if (s.condition === 'waitUp') box.appendChild(gEl('label', { title: '0 = wait for ever' }, 'timeout ms ', gNum(s.waitMs || 0, 500, v => goalsEdit(() => { s.waitMs = v; }))));
+  return box;
+}
+function gMoveButtons(list, i) {   // ↑ ↓ for a goal in an ordered list
+  const span = gEl('span');
+  for (const [txt, tip, d] of [['↑', 'Earlier', -1], ['↓', 'Later', 1]]) {
+    const b = gEl('button', { className: 'small', textContent: txt, title: tip });
+    b.onclick = () => { const j = i + d; if (j < 0 || j >= list.length) return; goalsEdit(() => { list.splice(j, 0, list.splice(i, 1)[0]); }); };
+    span.appendChild(b);
+  }
+  return span;
+}
+function gRemove(list, i) { const b = gEl('button', { className: 'small', textContent: '✕', title: 'Remove this goal (or untick it to keep it but leave it out)' }); b.onclick = () => goalsEdit(() => { list.splice(i, 1); }); return b; }
+function gDraggable(row, list, i) {   // drag a goal within its own list
+  row.draggable = true;
+  row.ondragstart = e => { if (plan.locked) { e.preventDefault(); lockedTip(); return; } goalDrag = { list, i }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'goal'); };
+  row.ondragend = () => { goalDrag = null; };
+  const after = e => { const r = row.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+  row.ondragover = e => { if (!goalDrag || goalDrag.list !== list) return; e.preventDefault(); row.classList.toggle('drop-after', after(e)); row.classList.toggle('drop-before', !after(e)); };
+  row.ondragleave = () => row.classList.remove('drop-before', 'drop-after');
+  row.ondrop = e => {
+    e.preventDefault(); row.classList.remove('drop-before', 'drop-after');
+    if (!goalDrag || goalDrag.list !== list) return;
+    const from = goalDrag.i; let to = after(e) ? i + 1 : i; goalDrag = null;
+    if (to === from || to === from + 1) return;
+    goalsEdit(() => { const g = list.splice(from, 1)[0]; list.splice(from < to ? to - 1 : to, 0, g); });
+  };
+}
+function renderGoals() {
+  const body = document.getElementById('goalsBody'), notes = document.getElementById('goalsNotes');
+  if (!body || typeof GOALPLAN === 'undefined') return;
+  body.innerHTML = ''; notes.innerHTML = '';
+  if (!plan.goals) {
+    body.appendChild(gEl('div', { className: 'hint', textContent: plan.moves ? 'This plan is made from playbook moves (Playbook tab), not goals.' : 'This plan was made block by block (Blocks tab), not from goals.' }));
+    const b = gEl('button', { className: 'lockable', textContent: 'Start it again as a goal plan (Do Everything)', title: 'Replace this plan with a goal plan: every goal, in a sensible order, to reorder or switch off. Undo brings the old plan back.' });
+    b.onclick = () => {
+      if (plan.locked) { lockedTip(); return; }
+      if (plan.blocks.length && !confirm('Replace this plan with a new goal plan (Do Everything, start G1)? Undo brings the old one back.')) return;
+      plan.goals = GOALPLAN.doEverything('garden'); plan.moves = []; goalsApply();
+    };
+    body.appendChild(b);
+    notes.appendChild(gEl('div', { className: 'hint', textContent: '—' }));
+    return;
+  }
+  const g = plan.goals;
+  goalsResult = GOALPLAN.expand(g, POINTS);   // its notes (cheap; also right after open / undo)
+
+  // Start
+  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Start' }));
+  const st = g.start = g.start || { at: 'garden', preload: true, delayMs: 0 };
+  const sRow = gEl('div', { className: 'goal' });
+  sRow.appendChild(gEl('div', { className: 'gh' },
+    gEl('label', {}, 'at ', gSelect(GOALPLAN.STARTS.map(k => [k, GOALPLAN.START_LABEL[k]]), st.at || 'garden', v => goalsEdit(() => {
+      // goals still at the old start's Do Everything: take the new start's (a loading start waits for the partner's tip)
+      if (canon(plan.goals) === canon(GOALPLAN.doEverything(st.at || 'garden'))) plan.goals = GOALPLAN.doEverything(v); else st.at = v; }))),
+    gCheck(st.preload !== false, 'preload', v => goalsEdit(() => { st.preload = v; }), 'The robot starts with balls, shot first at the first tip of ours'),
+    gEl('label', { title: 'Wait this long before anything moves (ms), on top of the menu\'s start delay' }, 'start delay ms ', gNum(st.delayMs || 0, 500, v => goalsEdit(() => { st.delayMs = v; })))));
+  if (st.preload !== false) sRow.appendChild(gShot(st, 'preload'));
+  body.appendChild(sRow);
+
+  // Tip order
+  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Tip order' }));
+  g.tips = g.tips || [];
+  g.tips.forEach((t, i) => {
+    const row = gEl('div', { className: 'goal' + (t.on === false ? ' off' : '') });
+    gDraggable(row, g.tips, i);
+    row.appendChild(gEl('div', { className: 'gh' },
+      gCheck(t.on !== false, '', v => goalsEdit(() => { t.on = v; }), 'On / off'),
+      gEl('b', { textContent: `${i + 1}. ${GOALPLAN.SIDE_LABEL[t.side]}` }),
+      gSelect([['us', 'we tip it'], ['partner', 'partner tips it']], t.by || 'us', v => goalsEdit(() => { t.by = v; if (v === 'partner' && t.waitMs === undefined) t.waitMs = 5000; })),
+      gMoveButtons(g.tips, i), gRemove(g.tips, i)));
+    const o = gEl('div', { className: 'go' });
+    if (t.by === 'partner') {
+      o.appendChild(gEl('label', { title: 'How long to wait for the next side to be up (ms; 0 = for ever). If it times out the robot parks.' }, 'wait up to ms ',
+        gNum(t.waitMs ?? 5000, 500, v => goalsEdit(() => { t.waitMs = v; }))));
+    } else {
+      o.appendChild(gEl('label', { title: 'Volleys of ours that tip this side (garden 1: it starts part full; loading 2)' }, 'volleys ',
+        gSelect([[1, '1'], [2, '2'], [3, '3']], t.volleys ?? GOALPLAN.VOLLEYS[t.side], v => goalsEdit(() => { t.volleys = +v; }))));
+      o.appendChild(gCheck(t.check !== false, 'check after', v => goalsEdit(() => { t.check = v; }), 'A hive check after its last volley (750 ms in-flight wait, rule HC1); without it Stinger assumes it tipped'));
+      if (t.check !== false) {
+        o.appendChild(gEl('label', { title: 'Still up after the check: one more harvest and volley at the same side, then check again (rule RT1)' }, 'retries ',
+          gSelect([[0, '0'], [1, '1']], t.retries ?? 1, v => goalsEdit(() => { t.retries = +v; }))));
+        if ((t.retries ?? 1) > 0) o.appendChild(gEl('label', { title: 'Where the retry pollen comes from' }, 'retry pollen ',
+          gSelect([['next', 'next in harvest order']].concat(GOALPLAN.SOURCES.map(k => [k, GOALPLAN.SOURCE_LABEL[k]])), t.retryFrom || 'next', v => goalsEdit(() => { t.retryFrom = v; }))));
+      }
+    }
+    row.appendChild(o);
+    body.appendChild(row);
+  });
+
+  body.appendChild(gEl('div', { className: 'row' }, gEl('span', { className: 'hint', textContent: 'Add a tip (the hive see-saws: after the loading tip the garden side is up again): ' }),
+    ...['garden', 'loading'].map(side => { const b = gEl('button', { className: 'small', textContent: GOALPLAN.SIDE_LABEL[side] });
+      b.onclick = () => goalsEdit(() => { g.tips.push({ side, on: true, by: 'us', volleys: g.tips.some(x => x.side === side) ? 2 : GOALPLAN.VOLLEYS[side], check: true, retries: 1, retryFrom: 'next' }); }); return b; })));
+
+  // Harvest order
+  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Harvest order' }));
+  g.harvest = g.harvest || [];
+  g.harvest.forEach((h, i) => {
+    const row = gEl('div', { className: 'goal' + (h.on === false ? ' off' : '') });
+    gDraggable(row, g.harvest, i);
+    row.appendChild(gEl('div', { className: 'gh' },
+      gCheck(h.on !== false, '', v => goalsEdit(() => { h.on = v; }), 'On / off'),
+      gEl('b', { textContent: `${i + 1}. ${GOALPLAN.SOURCE_LABEL[h.source] || h.source}` }),
+      gCheck(h.optional, 'if time allows', v => goalsEdit(() => { h.optional = v; }), 'Dropped first when a run would go over 30 s (not done yet: a later phase)'),
+      gMoveButtons(g.harvest, i), gRemove(g.harvest, i)));
+    if (h.source !== 'topFlower') row.appendChild(gShot(h, 'harvest'));
+    else row.appendChild(gEl('div', { className: 'go', textContent: 'shot: the top flower cycle shoots at Top flower Shot itself (loading side only)' }));
+    body.appendChild(row);
+  });
+  const missing = GOALPLAN.SOURCES.filter(s => !g.harvest.some(h => h.source === s));
+  if (missing.length) body.appendChild(gEl('div', { className: 'row' }, gEl('span', { className: 'hint', textContent: 'Add: ' }),
+    ...missing.map(s => { const b = gEl('button', { className: 'small', textContent: GOALPLAN.SOURCE_LABEL[s] }); b.onclick = () => goalsEdit(() => { g.harvest.push({ source: s, on: true, optional: false, shot: GOALPLAN.shotDefault() }); }); return b; })));
+
+  // Park
+  body.appendChild(gEl('div', { className: 'gsec', textContent: 'Park' }));
+  g.park = g.park || { at: 'right' };
+  body.appendChild(gEl('div', { className: 'goal' }, gEl('div', { className: 'gh' },
+    gSelect(Object.entries(GOALPLAN.PARK_LABEL), g.park.at || 'none', v => goalsEdit(() => { g.park.at = v; })),
+    gEl('span', { className: 'hint', textContent: 'at the end of every run' }))));
+
+  // buttons
+  const br = gEl('div', { className: 'row' });
+  const rd = gEl('button', { textContent: 'Reset to Do Everything', title: 'Every goal back to the default order for this start' });
+  rd.onclick = () => { if (confirm('Set every goal back to the Do Everything default for this start?')) goalsEdit(() => { plan.goals = GOALPLAN.doEverything(st.at); }); };
+  const cv = gEl('button', { textContent: 'Convert to moves', title: 'Keep the moves and blocks as they are now, drop the goals, and edit the moves by hand on the Playbook tab. One way only.' });
+  cv.onclick = () => { if (plan.locked) { lockedTip(); return; } if (!confirm('Convert to moves? The goals are dropped and the plan becomes an ordinary playbook plan (Undo brings the goals back).')) return; delete plan.goals; goalsResult = null; save(); showTab('playbook'); renderAll(); };
+  br.appendChild(rd); br.appendChild(cv);
+  body.appendChild(br);
+
+  // what Stinger made of them
+  const pr = pbResult || { errors: [], warnings: [] };
+  const n = []; (function w(ms) { for (const m of ms || []) { n.push(m); for (const l of (PLAYBOOK.KINDS[m.move] || {}).lists || []) w(m[l]); } })(plan.moves);
+  const checks = n.filter(m => m.move === 'tipCheck').length;
+  notes.appendChild(gEl('div', { className: 'hint', textContent: `${n.length} moves (Playbook tab, read-only), ${checks} hive check${checks === 1 ? '' : 's'}, so ${countRuns(plan.moves)} possible runs. The time of each is on the Check card; the Sim buttons on the Playbook tab pick the run shown.` }));
+  for (const e of pr.errors) notes.appendChild(gEl('div', { className: 'msg bad', textContent: '⛔ ' + e.text }));
+  for (const e of (goalsResult ? goalsResult.warnings : [])) notes.appendChild(gEl('div', { className: 'msg warn', textContent: '⚠ ' + e.text }));
+  for (const e of pr.warnings) notes.appendChild(gEl('div', { className: 'msg warn', textContent: '⚠ ' + e.text }));
+  for (const e of (goalsResult ? goalsResult.notes : [])) notes.appendChild(gEl('div', { className: 'hint', textContent: e.text }));
+}
+function countRuns(ms) {   // runs through a move list (each check / flag / timed wait doubles the rest)
+  let runs = 1;
+  for (const m of ms || []) {
+    const ls = PLAYBOOK.shownLists(m);
+    if (ls.length) return runs * ls.reduce((s, l) => s + countRuns(m[l]), 0);
+  }
+  return runs;
+}
+function renderAll() { animStop(); nameEl.value = plan.name; renderMoves(); renderGoals(); renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDeleteButton(); updateDirty(); }
 const draftPlan = loadSaved();   // the working copy from the last session, if any
 plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
