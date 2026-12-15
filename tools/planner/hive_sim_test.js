@@ -25,6 +25,20 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
   const res = HS.run({ robots: [{ name: 'A', plan: plan(START_G, [shoot()]) }], points: POINTS });
   ok(res.frames[0].hive.count === 1 && (ev(res, 'volley', 0)[0] || {}).result === 'tip', 'default start: 1/2 already in, the first good garden volley tips');
 }
+// 0b. The hive tips by balls: shooting a full robot while collecting at Top flower (about 8 balls) is worth 2 volleys,
+// so it tips the loading side alone (2026-12-14)
+{
+  const tf = POINTS.find(p => p.id === 'p8') || { x: 48, y: 129 };
+  const at = { x: tf.x, y: tf.y, headingDeg: 90 };
+  const blocks = [{ type: 'parallel', blocks: [{ type: 'sequence', blocks: [{ type: 'collect', timeoutMs: 1000 }] }, { type: 'shoot', minShootTimeMs: 1500 }] }];
+  const res = HS.run({ robots: [{ name: 'A', plan: plan(at, blocks) }], points: POINTS, hive: { startVolleys: 0, gardenUp: true } });
+  const hv = HS.makeHive(Object.assign({}, HS.DEFAULTS, { startVolleys: 0 }));
+  ok(hv.volley(1, true, true, 2).result === 'tip', 'a volley worth 2 (8 balls) tips a side by itself');
+  const hv2 = HS.makeHive(Object.assign({}, HS.DEFAULTS, { startVolleys: 0 }));
+  ok(hv2.volley(1, true, true, 0.5).result === 'good' && hv2.volley(2, true, true, 1).result === 'good' && hv2.volley(3, true, true, 0.5).result === 'tip', '2 + 4 + 2 balls tip it (8 in all)');
+  const h = ev(res, 'harvest', 0)[0] || {};
+  ok(h.got === 4, 'a full robot collecting beside its volley still takes the flower\'s 4 balls');
+}
 // 1. Two good volleys at the garden end tip the hive; the loading robot's wait ends tipTime - seenInterval after.
 {
   const res = run(plan(START_G, [shoot(), shoot()]), plan(START_L, [{ type: 'waitHiveUp', timeoutMs: 10000 }]));

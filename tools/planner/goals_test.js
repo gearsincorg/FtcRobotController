@@ -149,5 +149,18 @@ for (const at of ['loading', 'corner']) {
   ok(r.base.ok && r.tried > 10, 'Suggest: evaluates the plan and its variations');
 }
 
+// SH2 / PD1: worked-out shot spots and planned drives
+{
+  const FK = require('./field.js');
+  ok(FK.shotQuality(24, 24).ok && !FK.shotQuality(15.5, 48).ok && !FK.shotQuality(9.5, 70.5).ok,
+    'SH2: Tilt check is in range, Left flower and Alliance P/L are not (angle)');
+  const pl = FK.planDrive({ x: 58, y: 134 }, { x: 24, y: 24 }, 90);
+  ok(pl.via && pl.via.length >= 1, 'PD1: Loading start to Tilt check goes round the hive');
+  ok(FK.planDrive({ x: 24, y: 24 }, { x: 31, y: 10 }, 90).straight, 'PD1: an open drive stays straight');
+  const goals = Object.assign(GO.doEverything('garden'), { spots: 'computed' });
+  const e = GO.expand(goals, POINTS), b = PB.build({ moves: e.moves }, POINTS);
+  ok(!b.errors.length && !b.warnings.some(w => /no clear way round/.test(w.text)), 'SH2: builds, every drive has a clear way');
+}
+
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exit(bad ? 1 : 0);

@@ -36,7 +36,7 @@
     {
       "type": "shoot",
       "minShootTimeMs": 0,
-      "transferOnly": false,
+      "transferOnly": true,
       "move": "m2",
       "part": "shoot"
     },

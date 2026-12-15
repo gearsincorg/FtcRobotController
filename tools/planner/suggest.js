@@ -23,12 +23,12 @@ const BUDGET = 30;
 
 const clone = v => JSON.parse(JSON.stringify(v));
 const key = g => JSON.stringify([g.harvest.map(h => [h.source, h.on !== false, !!h.shootHere]),
-  g.tips.map(t => [t.on !== false, t.volleys ?? null, t.check !== false && t.retries !== 0]), g.park && g.park.at, g.reorder !== false]);
+  g.tips.map(t => [t.on !== false, t.volleys ?? null, t.check !== false && t.retries !== 0]), g.park && g.park.at, g.reorder !== false, g.spots === 'computed']);
 
 // one candidate: { ok, tips, balls, end, missTips, missEnd, blocks, startPose, errors }
 function evaluate(goals, points) {
   const ex = GO.expand(goals, points);
-  const r = PB.build({ moves: ex.moves }, points);
+  const r = PB.build({ moves: ex.moves, goals }, points);
   if (r.errors.length) return { ok: false, errors: r.errors.map(e => e.text) };
   const plan = { startPose: r.startPose, blocks: r.blocks };
   const robots = [{ name: 'Us', plan }];
@@ -51,6 +51,7 @@ function evaluate(goals, points) {
   const miss = first ? sim({ [first.key]: 'miss' }) : good;
   return { ok: true, tips: good.tips, balls: good.balls, end: good.end, missTips: miss.tips, missBalls: miss.balls, missEnd: miss.end,
     straight: r.warnings.filter(w => /no standard route/.test(w.text)).length,
+    blocked: r.warnings.filter(w => /no clear way round/.test(w.text)).length,
     blocks: r.blocks, startPose: r.startPose, warnings: ex.warnings.concat(r.warnings).map(w => w.text) };
 }
 // after tips: how many of the two runs end (park) within 30 s, so a run that misses the park isn't preferred for balls
@@ -81,6 +82,7 @@ function neighbours(g) {
     const ck = t.check !== false && t.retries !== 0;
     add(`${side} tip ${i + 1}: ${ck ? 'no' : ''} check & retry`, c => { c.tips[i].check = !ck; delete c.tips[i].retries; });
   });
+  add(g.spots === 'computed' ? 'fixed shot spots' : 'work out shot spots (SH2)', c => { c.spots = g.spots === 'computed' ? 'fixed' : 'computed'; });
   if (g.park && g.park.at !== 'none') add(`park ${g.park.at === 'left' ? 'right' : 'left'}`, c => { c.park.at = g.park.at === 'left' ? 'right' : 'left'; });
   return out;
 }

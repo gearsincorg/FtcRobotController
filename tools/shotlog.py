@@ -116,6 +116,103 @@ def print_summary(name, d):
 
 
 EVENTS_HUB_DIR = "/sdcard/FIRST/auto_events"
+BLOCK_EVENTS = ("shoot", "collect", "jiggle", "prune", "waithive")
+MEASURED_JS = ROOT / "tools" / "planner" / "measured.js"
+
+
+def drive_time(length, v=65.0, accel=40.0, decel=90.0, settle=0.1):
+    """Stinger's drive-time estimate (tools/planner/field.js gotoTime; check.py has the same copy)."""
+    import math
+    if length < 0.5:
+        return 0.0
+    up, down = v * v / (2 * accel), v * v / (2 * decel)
+    if up + down <= length:
+        return v / accel + v / decel + (length - up - down) / v + settle
+    peak = math.sqrt(2 * length * accel * decel / (accel + decel))
+    return peak / accel + peak / decel + settle
+
+
+def median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return None if not n else xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def times(write=False):
+    """Step 3 (2026-12-14): measured block times from every auto event log in tools/logs/events, against Stinger's
+    estimate.  --write stores them in tools/planner/measured.js, which Stinger, The Hive and check.py then use in place
+    of their built-in SHOOT_S / SPINUP_S / collect times."""
+    import csv
+    files = sorted((LOGS / "events").glob("*.events.csv"))
+    spin, shoot, feed, coll_full, coll_n, gotos = [], [], [], [], 0, []
+    for path in files:
+        with open(path, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        spin_s, prev = None, None
+        for r in rows:
+            ev, ms = r.get("event"), r.get("ms") or ""
+            ms = float(ms) / 1000 if ms.replace(".", "").isdigit() else None
+            t = float(r["t_s"] or 0)
+            if ev == "spinup" and ms is not None:
+                spin.append(ms)
+                spin_s = ms
+            elif ev == "shoot" and ms is not None:
+                note = r.get("note", "")
+                m = re.search(r"balls (\d+)>", note)
+                if m and int(m.group(1)) > 0 and (spin_s is None or t - ms >= spin_s):   # after spin-up: the volley alone
+                    shoot.append(ms)
+                    fm = re.search(r"feed (\d+)", note)
+                    if fm:
+                        feed.append(int(fm.group(1)) / 1000)
+            elif ev == "collect" and ms is not None:
+                coll_n += 1
+                if r["how"] == "full":
+                    coll_full.append(ms)
+            elif ev == "goto" and ms is not None and prev is not None and r.get("tx"):
+                import math
+                d = math.hypot(float(r["tx"]) - prev[0], float(r["ty"]) - prev[1])
+                if r["how"] in ("arrived", "stopped"):
+                    gotos.append((d, ms, drive_time(d)))
+            if r.get("x"):
+                prev = (float(r["x"]), float(r["y"]))
+    print(f"{len(files)} auto event log(s) in tools/logs/events")
+    def line(name, xs, now):
+        if xs:
+            print(f"  {name:28s} n {len(xs):3d}  median {median(xs):5.2f} s  (min {min(xs):.2f}, max {max(xs):.2f})"
+                  f"   Stinger now {now}")
+        else:
+            print(f"  {name:28s} no data yet   Stinger now {now}")
+    line("spin-up (START -> at speed)", spin, "2.0 s (SPINUP_S)")
+    line("volley (shoot block)", shoot, "1.5 s (SHOOT_S) + spin-up wait")
+    line("  of which aim + first feed", feed, "-")
+    line("collect that filled", coll_full, "its full timeout")
+    if coll_n:
+        print(f"  collects that filled: {len(coll_full)} of {coll_n}")
+    if gotos:
+        err = [ms - est for _, ms, est in gotos]
+        print(f"  gotos (straight-line estimate): n {len(gotos)}, actual - estimate median {median(err):+.2f} s,"
+              f" mean {sum(err) / len(err):+.2f} s  (curved routes read long: the log has no via points)")
+    if not write:
+        if spin or shoot or coll_full:
+            print("  (--times --write stores these in tools/planner/measured.js for Stinger, The Hive and check.py)")
+        return
+    data = {"updated": datetime.now().strftime("%Y-%m-%d %H:%M"), "logs": len(files),
+            "spinupS": round(median(spin), 2) if len(spin) >= 3 else None,
+            "shootS": round(median(shoot), 2) if len(shoot) >= 3 else None,
+            "collectFullS": round(median(coll_full), 2) if len(coll_full) >= 3 else None,
+            "collectFullRate": round(len(coll_full) / coll_n, 2) if coll_n >= 3 else None,
+            "n": {"spinup": len(spin), "shoot": len(shoot), "collect": coll_n, "goto": len(gotos)}}
+    write_measured(data)
+    print(f"Wrote {MEASURED_JS} (a value needs 3 samples or more, else null = Stinger's built-in time)")
+
+
+def write_measured(data):
+    MEASURED_JS.write_text(
+        "// Block times measured on the robot (auto event logs), written by `python tools/shotlog.py --times --write`.\n"
+        "// null = not enough data: Stinger, The Hive (field.js) and check.py use their built-in times.  Commit it.\n"
+        "(function (root) {\nconst M = " + json.dumps(data, indent=1) + ";\n"
+        "if (typeof module !== 'undefined' && module.exports) module.exports = M; else root.MEASURED_TIMES = M;\n"
+        "})(typeof window !== 'undefined' ? window : this);\n", encoding="utf-8")
 
 
 def print_events(path):
@@ -141,6 +238,12 @@ def print_events(path):
             elif ev == "hive":
                 print(f"  {float(r['t_s']):6.2f}  hive check: {r['how']} ({r['note']})"
                       f" at ({float(r['x']):5.1f},{float(r['y']):5.1f})")
+            elif ev == "spinup":
+                print(f"  {float(r['t_s']):6.2f}  flywheel at speed {int(r['ms'] or 0)} ms after START ({r['note']})")
+            elif ev in BLOCK_EVENTS:   # plan/LoggedCommand (2026-12-14)
+                flag = "  <-- TIMED OUT" if r["how"] == "timed out" else ""
+                print(f"  {float(r['t_s']):6.2f}  {ev:8s} {r['label'][:14]:14s} {r['how']:9s} {int(r['ms'] or 0):5d} ms"
+                      f"  at ({float(r['x'] or 0):5.1f},{float(r['y'] or 0):5.1f})  {r['note']}{flag}".rstrip())
 
 
 def pull_events(exe, show_all=False):
@@ -853,6 +956,11 @@ def main():
     ap.add_argument("--events", action="store_true",
                     help="only pull and print the auto event logs (one line per goto, written at the end of every "
                          "auto, also with the log OFF; tools/logs/events/)")
+    ap.add_argument("--times", action="store_true",
+                    help="measured block times (spin-up, volley, collect, goto) from tools/logs/events against "
+                         "Stinger's estimate (no ADB; run --events first to pull)")
+    ap.add_argument("--write", action="store_true",
+                    help="with --times: store them in tools/planner/measured.js (used by Stinger, The Hive, check.py)")
     ap.add_argument("--index", action="store_true",
                     help="only make missing pages and rewrite tools/logs/index.html (no ADB)")
     ap.add_argument("--stops", metavar="PLAN",
@@ -873,6 +981,10 @@ def main():
 
     if args.index:
         build_index()
+        return
+
+    if args.times:
+        times(write=args.write)
         return
 
     if args.csv:

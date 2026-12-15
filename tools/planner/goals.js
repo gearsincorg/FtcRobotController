@@ -36,6 +36,16 @@
 "use strict";
 
 const PB = (typeof module !== 'undefined' && module.exports) ? require('./moves.js') : root.PLAYBOOK;
+const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;
+// Worked-out shot spots (rule SH2, goals.spots = 'computed', 2026-12-14; not yet run on the robot or tried on the field):
+// every place in range on the side's half (field.js shotQuality: the scored shot map, else 24-84 in and within 60 deg of
+// the goal's front) is a candidate, on a SPOT_GRID_IN grid, plus the fixed spots and where the robot already is; the one
+// with the least driving from here and on to the next place wins (a missed shot costs MISS_S, from the spot's hit rate;
+// a fixed spot, which has tuned standard routes, gets NAMED_BONUS_S).  Drives with no standard route are planned
+// around the hive (field.js planDrive).
+const SPOT_GRID_IN = 6, MISS_S = 3, NAMED_BONUS_S = 0.3, OFF_HARVEST_IN = 12;
+const HARVEST_PLACES = ['gardenCorner', 'leftFlower', 'topFlower', 'cornerPL', 'preload'];
+const ONE_TIP_WAIT_MS = 2000;   // CF1: a one-tip plan checks where it shot, after this wait (the hive settles; the old Garden-1Tip-PR)
 const CHECK_WAIT_MS = 750;   // HC1: a check right after our own volley waits for the last ball in flight
 const REORDER_MIN_S = 0.5;   // HS1: the listed order is kept unless another sequence saves more driving than this
 const UNROUTED_S = 5;        // HS1: cost added to a drive with no standard route (straight: it may not be drivable)
@@ -132,11 +142,54 @@ function expand(goals, points) {
   if (tips.length && tips[tips.length - 1].by === 'partner') warn('partnerLast', 'the last tip is the partner’s: nothing of ours follows it, so it is ignored');
 
   // the shot spot for a side, from where the robot is: here if it is one of the side's spots, else the first spot with
-  // a standard route from here, else the first spot (moves.js then warns: driven straight)
-  function spotFor(side, at) {
+  // a standard route from here, else the first spot (moves.js then warns: driven straight).  With goals.spots =
+  // 'computed' (SH2): the cheapest spot in range (bestSpot).  st: the branch's state (for the next place), if known
+  function spotFor(side, at, st) {
     const list = SPOTS[side];
+    if (g.spots === 'computed') { const b = bestSpot(side, at, st); if (b) return b; }
     if (list.includes(at)) return at;
     return list.find(s => ROUTES[s] && ROUTES[s][at]) || list[0];
+  }
+  const byId = {}; for (const p of points || []) byId[p.id] = p;
+  const posOf = loc => PB.xyOf(loc) || byId[PB.LOC[loc] || loc] || null;
+  const sideOf = p => p.y >= FK.HIVE_MID_Y ? 'loading' : 'garden';
+  const driveS = (a, b) => {   // the estimate for a drive from a to b (planned around the hive when no straight way)
+    if (Math.hypot(a.x - b.x, a.y - b.y) < 0.5) return 0;
+    const pl = FK.planDrive(a, b, 90);
+    return pl.none ? Math.hypot(a.x - b.x, a.y - b.y) / 30 + UNROUTED_S : FK.gotoTime({}, pl.len);
+  };
+  const spotCache = new Map();
+  function bestSpot(side, at, st) {
+    const here = posOf(at);
+    if (!here) return null;
+    // where the robot goes after the shot: the next unused harvest's place, else the park
+    const nh = st ? harvests.find(h => !st.used.includes(h.source)) : null;
+    const next = nh ? posOf(nh.source === 'topFlower' ? 'topFlowerShot' : HARVEST_END[nh.source])
+      : parkAt !== 'none' ? posOf(parkAt === 'left' ? 'parkLeft' : 'parkRight') : null;
+    // rule SU1 (2026-12-14, Mr Phil): the run's first shot can't start before the flywheel is up to speed (SPINUP_S from
+    // START, also during the start delay), so a drive there is free up to that time: shooting at the start waits
+    // the whole spin-up, driving to e.g. Garden close first hides it
+    const spin = st && !st.fired ? Math.max(0, FK.SPINUP_S - ((g.start && g.start.delayMs) || 0) / 1000) : 0;
+    const key = [side, at, next ? next.x + ',' + next.y : '', spin].join('|');
+    if (spotCache.has(key)) return spotCache.get(key);
+    const cands = [];
+    const add = (loc, p, bonus) => { const q = FK.shotQuality(p.x, p.y); if (q.ok && q.side === side) cands.push({ loc, p, q, bonus }); };
+    const onHarvest = (x, y) => HARVEST_PLACES.some(l => { const p = posOf(l); return p && Math.hypot(p.x - x, p.y - y) < OFF_HARVEST_IN; });
+    if (sideOf(here) === side && !onHarvest(here.x, here.y)) add(at, here, 0);   // shoot where it is (not in a harvest place: SU1)
+    for (const s of SPOTS[side]) { const p = posOf(s); if (p && s !== at) add(s, p, NAMED_BONUS_S); }
+    const [y0, y1] = side === 'garden' ? [SPOT_GRID_IN, FK.HIVE_MID_Y - SPOT_GRID_IN] : [FK.HIVE_MID_Y + SPOT_GRID_IN, FK.FIELD - SPOT_GRID_IN];
+    // not on a harvest place (within OFF_HARVEST_IN of Garden corner, a flower or a P/L wall spot): shooting there is
+    // the harvest's own "shoot here", and in Garden corner it is the long corner shot (2026-12-14, Mr Phil)
+    for (let x = SPOT_GRID_IN; x <= FK.FIELD_W - SPOT_GRID_IN; x += SPOT_GRID_IN)
+      for (let y = y0; y <= y1; y += SPOT_GRID_IN) if (FK.spotClear(x, y, 90) && !onHarvest(x, y)) add(PB.xyLoc(x, y), { x, y }, 0);
+    let best = null, bestCost = 0;
+    for (const c of cands) {
+      const d = driveS(here, c.p), cost = Math.max(d, spin) + (next ? driveS(c.p, next) : 0) + (1 - c.q.rate) * MISS_S - c.bonus;
+      if (!best || cost < bestCost) { best = c; bestCost = cost; }
+    }
+    const loc = best ? best.loc : null;
+    spotCache.set(key, loc);
+    return loc;
   }
   const startAt = (g.start && g.start.at) || 'garden';
   // the next harvest: the next unused one in the Harvest order, or (HS1) the first of the cheapest sequence of the ones
@@ -157,8 +210,10 @@ function expand(goals, points) {
   }
   const sequences = l => l.length < 2 ? [l] : l.flatMap((h, i) => sequences(l.filter((_, j) => j !== i)).map(rest => [h, ...rest]));
   // where a check is made from, after a pickup: at the garden end by Tilt check, at the loading end from Top flower Shot
-  const checkEnd = st => SPOTS.loading.includes(st.at) || st.at === 'cornerPL' ? 'loading' : 'garden';
-  const checkSpot = st => st.here && st.here.at === st.at ? 'here' : checkEnd(st) === 'garden' ? 'tiltCheck' : st.at === 'topFlowerShot' ? 'here' : 'topFlowerShot';
+  const checkEnd = st => SPOTS.loading.includes(st.at) || st.at === 'cornerPL' || st.at === 'topFlower' || (PB.xyOf(st.at) && PB.xyOf(st.at).y >= FK.HIVE_MID_Y) ? 'loading' : 'garden';
+  // after a Left flower harvest the check is made right there (rule HC2, 2026-12-14, Mr Phil: a clear view, and the
+  // harvest gives the hive time to settle); then the robot drives to the shot spot
+  const checkSpot = st => st.here && st.here.at === st.at ? 'here' : st.at === 'leftFlower' ? 'here' : checkEnd(st) === 'garden' ? 'tiltCheck' : st.at === 'topFlowerShot' || st.at === 'topFlower' ? 'here' : 'topFlowerShot';
   // seconds of driving to collect seq in this order: the first `shots` harvests are shot at side, a further one is
   // taken to the check spot.  Built as real moves and timed by their gotos (timeout = estimate + margin)
   function driveCost(st, seq, side, shots) {
@@ -169,34 +224,49 @@ function expand(goals, points) {
     seq.forEach((h, i) => {
       const last = i >= shots;
       const shot = harvestMoves(s, h, moves, last || side !== 'loading');
-      if (last) { const at = checkSpot(s); if (at !== 'here') { moves.push(mv({ move: 'goto', to: PB.LOC[at] })); s.at = at; } }
+      // the last pickup is taken to the check.  A check made at Left flower (HC2) is followed by a drive to the shot
+      // spot (the retry), which the usual check spots don't need, so that drive is counted too (2026-12-14)
+      if (last) { const at = checkSpot(s); if (at !== 'here') { moves.push(mv({ move: 'goto', to: PB.LOC[at] })); s.at = at; }
+        else if (s.at === 'leftFlower') shotMoves(s, side, shotDefault(), moves); }
       else if (!shot) shotMoves(s, side, shotDefault(), moves);
     });
     nextId = save;
-    const built = PB.build({ moves: head.concat(moves) }, points), mine = new Set(moves.map(m => m.id));
+    const built = PB.build({ moves: head.concat(moves), goals: g }, points), mine = new Set(moves.map(m => m.id));
     const margin = 1.5, sum = bs => bs.reduce((t, b) => t
       + (b.type === 'goto' && mine.has(b.move) ? b.timeoutMs / 1000 - margin
         : b.type === 'path' && mine.has(b.move) ? b.blocks.reduce((a, leg) => a + leg.timeoutMs / 1000, 0) - margin
         : sum(b.blocks || [])), 0);
-    const straight = built.warnings.filter(w => mine.has(w.id) && /no standard route/.test(w.text)).length;
+    const straight = built.warnings.filter(w => mine.has(w.id) && /no clear way round/.test(w.text)).length;
     return sum(built.blocks) + straight * UNROUTED_S;
   }
   // the moves of one harvest.  hold: keep the balls (Top flower's cycle otherwise shoots at Top flower Shot itself;
   // returns true when it did)
   function harvestMoves(st, h, out, hold) {
+    if (h.source !== 'topFlower') flushShot(st, out);
     st.used.push(h.source);
     if (h.source === 'topFlower') {
-      if (st.at === 'topFlowerShot' || st.at === 'loadingShot1') { if (!st.flowerDown) out.push(mv({ move: 'flower', position: 'down' })); }
-      else if (['gardenCorner', 'tiltCheck', 'leftFlower'].includes(st.at)) out.push(mv({ move: 'cross', to: 'loading' }));
-      else { out.push(mv({ move: 'goto', to: PB.LOC.topFlowerShot }), mv({ move: 'flower', position: 'down' })); }
-      out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: 'no' }, hold ? { shoot: 'no' } : h.shootHere ? { shoot: 'atFlower' } : {})));
-      st.at = 'topFlowerShot'; st.flowerDown = false; st.here = null;
+      // already at Top flower Shot / Loading shot 1: lower the flower there; from anywhere else (or with a volley still
+      // to shoot, which is then shot at the flower) the cycle drives straight to the flower, with no stop at Top flower
+      // Shot (2026-12-14, Mr Phil: was a cross / goto / shot there, then a short run in)
+      const shotFirst = !!st.flowerShot; st.flowerShot = false;
+      const there = !shotFirst && (st.at === 'topFlowerShot' || st.at === 'loadingShot1');
+      if (there && !st.flowerDown) out.push(mv({ move: 'flower', position: 'down' }));
+      out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: shotFirst ? 'atFlower' : 'no' }, there ? {} : { approach: 'direct' },
+        hold ? { shoot: 'no' } : h.shootHere ? { shoot: 'atFlower' } : {})));
+      // shot at the flower: the cycle ends there (no drive back out to Top flower Shot, 2026-12-14, Mr Phil)
+      st.at = !hold && h.shootHere ? 'topFlower' : 'topFlowerShot'; st.flowerDown = false; st.here = null;
       return !hold;
     }
-    out.push(mv({ move: 'harvest', source: h.source }));
+    out.push(mv(Object.assign({ move: 'harvest', source: h.source }, h.source === 'leftFlower' ? { approach: 'direct' } : {})));   // LF1
     st.at = HARVEST_END[h.source]; st.flowerDown = h.source === 'leftFlower';
     st.here = h.shootHere && SHOOT_HERE[h.source] ? { at: st.at, side: SHOOT_HERE[h.source] } : null;
     return false;
+  }
+  // a volley that shotMoves() left for the Top flower cycle, when something else comes first: shoot it at Top flower Shot
+  function flushShot(st, out) {
+    if (!st.flowerShot) return;
+    st.flowerShot = false;
+    out.push(mv({ move: 'shootAt', at: 'topFlowerShot' }));
   }
   // a volley at side with shot options s; returns the list the run carries on in (a timed-out wait parks in its own branch)
   // downAfter: the next harvest is Top flower, so a shot at Top flower Shot lowers the flower on the way (as the hand
@@ -205,8 +275,8 @@ function expand(goals, points) {
   function shotMoves(st, side, s, out, downAfter, onTimeout) {
     s = s || shotDefault();
     const here = st.here && st.here.at === st.at && st.here.side === side;   // shoot where it collected
-    const spot = here ? st.at : spotFor(side, st.at);
-    st.here = null;
+    const spot = here ? st.at : spotFor(side, st.at, st);
+    st.here = null; st.fired = true;
     if (s.delayMs > 0) out.push(mv({ move: 'wait', ms: s.delayMs }));
     toGarden(st, side, spot, out);
     if (s.condition === 'waitUp') {
@@ -217,6 +287,12 @@ function expand(goals, points) {
       return out;
     }
     const down = downAfter && spot === 'topFlowerShot' && spot !== st.at;
+    if (down) {
+      // the Top flower cycle comes next: shoot at the flower instead, so the robot drives straight there with no stop
+      // at Top flower Shot (2026-12-14, Mr Phil); harvestMoves() takes it up (flushShot() if something else comes first)
+      st.at = spot; st.flowerDown = false; st.flowerShot = true;
+      return out;
+    }
     out.push(spot === st.at ? mv({ move: 'shoot' }) : mv(Object.assign({ move: 'shootAt', at: spot }, down ? { flowerDown: 'onTheWay' } : {})));
     st.at = spot; st.flowerDown = down;
     return out;
@@ -224,7 +300,8 @@ function expand(goals, points) {
   // from a loading shot spot with no route to the garden spot, a straight drive hits the hive legs: take the standard
   // crossing (by Garden lane) first
   function toGarden(st, side, spot, out) {
-    if (side !== 'garden' || !SPOTS.loading.includes(st.at) || (ROUTES[spot] || {})[st.at]) return;
+    const atLoading = SPOTS.loading.includes(st.at) || (PB.xyOf(st.at) && PB.xyOf(st.at).y >= FK.HIVE_MID_Y);
+    if (side !== 'garden' || !atLoading || (ROUTES[spot] || {})[st.at]) return;
     out.push(mv({ move: 'cross', to: 'garden' }));
     st.at = 'gardenLane';
   }
@@ -243,7 +320,7 @@ function expand(goals, points) {
   }
   // PT1: the wait for the partner's tip timed out: drive to their side; if it is still up, tip it ourselves
   function tipIt(st, ni, list) {
-    const side = tips[st.tip].side, spot = side === 'garden' ? 'tiltCheck' : spotFor(side, st.at);
+    const side = tips[st.tip].side, spot = side === 'garden' ? 'tiltCheck' : spotFor(side, st.at, st);
     toGarden(cloneSt(st), side, spot, list);
     const m = mv({ move: 'tipCheck', at: spot, waitMs: CHECK_WAIT_MS, up: [], tipped: [] });
     list.push(m);
@@ -296,11 +373,12 @@ function expand(goals, points) {
       }
       const more = st.volleys + 1 < (t.volleys ?? VOLLEYS[t.side]);   // this tip needs another volley after this one
       // what comes next, as seen from the shot spot
-      const peek = more ? pickHarvest(Object.assign(cloneSt(st), { at: spotFor(t.side, st.at), flowerDown: false }), t, st.volleys + 1) : null;
+      const peek = more ? pickHarvest(Object.assign(cloneSt(st), { at: spotFor(t.side, st.at, st), flowerDown: false }), t, st.volleys + 1) : null;
       out = shotMoves(st, t.side, st.shot, out, !!peek && peek.source === 'topFlower');
       st.pollen = false; st.shot = null; st.volleys++;
       if (finishVolley(st, out)) return;
     }
+    flushShot(st, out);
     out.push(...parkMoves());
   }
   // after a volley: once the tip has had its planned volleys, pick up the next harvest, check nearby and branch (tipped:
@@ -308,12 +386,29 @@ function expand(goals, points) {
   function finishVolley(st, out) {
     const t = tips[st.tip] && tipAt(st, st.tip);
     if (!t || st.volleys < (t.volleys ?? VOLLEYS[t.side])) return false;
-    const h = t.by === 'partner' || t.check === false || t.retries === 0 ? null : pickHarvest(st, null);
+    if (t.by === 'partner' || t.check === false || t.retries === 0) { advance(st); return false; }
+    // rule CF1 (2026-12-15, Mr Phil): a plan with only one tip of ours checks first, where it shot, after
+    // ONE_TIP_WAIT_MS; tipped: nothing is left to do (park); still up: then collect the retry and shoot it.  Harvesting
+    // before the check (HC1) only pays off when the volley missed
+    // (no harvest left for a retry: no check, as before)
+    const r1 = tips.filter(x => x.on !== false && x.by !== 'partner').length === 1 ? pickHarvest(st, null) : null;
+    if (r1) {
+      const m = mv({ move: 'tipCheck', at: 'here', waitMs: ONE_TIP_WAIT_MS, up: [], tipped: [] });
+      out.push(m);
+      const done = cloneSt(st); advance(done); run(done, m.tipped);
+      const still = cloneSt(st);
+      if (!harvestMoves(still, r1, m.up, true)) shotMoves(still, t.side, Object.assign({}, r1.shot, { condition: 'now' }), m.up);
+      advance(still); run(still, m.up);
+      return true;
+    }
+    const h = pickHarvest(st, null);
     if (!h) { advance(st); return false; }
     harvestMoves(st, h, out, true);
     const end = checkEnd(st), at = checkSpot(st);
     const far = end !== t.side;   // the other end reads the other side: "up" there means ours has tipped
-    const m = mv(Object.assign({ move: 'tipCheck', at, waitMs: 0, up: [], tipped: [] }, far ? { far: true } : {}));
+    // at Left flower: the tool stays down through the check, the next drive raises it (flowerUp no)
+    const m = mv(Object.assign({ move: 'tipCheck', at, waitMs: 0, up: [], tipped: [] }, far ? { far: true } : {},
+      at === 'here' && st.at === 'leftFlower' ? { flowerUp: 'no' } : {}));
     out.push(m);
     if (at !== 'here') { st.at = at; st.flowerDown = false; st.here = null; }
     st.pollen = true; st.shot = h.shot;

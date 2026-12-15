@@ -112,7 +112,7 @@ let bad = 0;
 for (const [name, moves] of CASES) {
   const file = path.join(TOOLS, 'plans', name + '.json');
   const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const mine = { moves: PB.giveIds(JSON.parse(JSON.stringify(moves))) };
+  const mine = { moves: PB.giveIds(JSON.parse(JSON.stringify(moves))), goals: plan.goals };   // goals: a goal plan's rules (SP1, EN1)
   const r = PB.build(mine, POINTS);
   let d = firstDiff(strip(r.blocks), strip(plan.blocks)) || firstDiff(r.startPose, plan.startPose);
   const msgs = r.errors.map(e => 'ERROR ' + e.text).concat(r.warnings.map(w => 'warn ' + w.text));

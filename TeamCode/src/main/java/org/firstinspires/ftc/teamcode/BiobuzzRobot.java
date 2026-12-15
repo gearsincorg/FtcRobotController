@@ -73,6 +73,11 @@ public class BiobuzzRobot {
     // Match-safe auto event log (util/AutoEventLog): one line per goto / hive check, written once at the end
     // of the run whatever SHOOTER_LOG is.  Only auto makes one (GFORCE_Auto); null elsewhere.
     public org.firstinspires.ftc.teamcode.util.AutoEventLog eventLog;
+    private boolean spinupLogged = false;   // the event log's spinup line (first time at speed after START)
+
+    // Practice shot scoring on gamepad 2 (util/ShotScorer: L1 miss, L2 hit, Share undo; one press per ball), in every
+    // opmode that calls update().  Writes /sdcard/FIRST/shot_scores/ only when the scorer presses something.
+    public org.firstinspires.ftc.teamcode.util.ShotScorer scorer;
 
     private OpMode  opMode;
 
@@ -121,6 +126,8 @@ public class BiobuzzRobot {
         shooter.setBoostSupplier(() -> intake.isShooting() || intake.isFull());
 
         // Start on the alliance chosen in the auto setup menu (Share / Options still override).
+        scorer = new org.firstinspires.ftc.teamcode.util.ShotScorer(opMode);
+
         config = new AutoConfig(opMode);
         config.initialize();
 
@@ -164,6 +171,11 @@ public class BiobuzzRobot {
         if (!DRIVE_UPDATE_FIRST) driveUpdate();
         if (startPoseSet) savedPose = drive.pose();   // for the next opmode (see savedPose)
         hubHealth.poke(vision);
+        if (scorer != null) scorer.update(intake, shooter, drive);
+        if (eventLog != null && !spinupLogged && eventLog.started() && shooter.getTargetRPM() > 0 && shooter.isAtSpeed()) {
+            spinupLogged = true;
+            eventLog.spinup(shooter.getActualRPM());
+        }
         if (shooterLog != null) shooterLog.row(shooter, intake, drive, vision);   // after the subsystems ran this loop
         if (loopSummary == null) loopSummary = new org.firstinspires.ftc.teamcode.util.LoopSummary(opMode, hubHealth);
         loopSummary.record();

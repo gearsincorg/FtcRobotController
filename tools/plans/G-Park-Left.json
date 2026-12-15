@@ -22,7 +22,8 @@
       "via": [],
       "timeoutMs": 2700,
       "move": "g2",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     }
   ],
   "goals": {
@@ -41,7 +42,8 @@
     "harvest": [],
     "park": {
       "at": "left"
-    }
+    },
+    "spots": "computed"
   },
   "moves": [
     {

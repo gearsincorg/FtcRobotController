@@ -149,6 +149,8 @@ public class GFORCE_Auto extends CommandOpMode {
         // Follower : FOLLOWING busy  G1A_NT_2 > point2 (2/2)
         telemetry.addData("Follower", "%s%s  %s", robot.drive.mode(),
                 robot.drive.isBusy() ? " busy" : "", robot.pathStatus());
+        String score = robot.scorer.status();   // gamepad 2 shot scoring (L1 miss, L2 hit), once used
+        if (score != null) telemetry.addData("Score", score);
         telemetry.update();
     }
 }

@@ -13,21 +13,31 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Tilt check",
-      "pointId": "p3",
-      "x": 24,
-      "y": 24,
-      "headingDeg": -90,
+      "point": "Garden close",
+      "pointId": "p17",
+      "x": 12.5,
+      "y": 14,
+      "headingDeg": 270,
       "maxSpeed": 0,
-      "via": [],
-      "timeoutMs": 2700,
+      "via": [
+        {
+          "x": 23.5,
+          "y": 14
+        },
+        {
+          "x": 19,
+          "y": 13.5
+        }
+      ],
+      "timeoutMs": 2800,
       "move": "g2",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     },
     {
       "type": "shoot",
       "minShootTimeMs": 0,
-      "transferOnly": false,
+      "transferOnly": true,
       "move": "g2",
       "part": "shoot"
     },
@@ -39,21 +49,16 @@
       "x": 6.5,
       "y": 6.5,
       "headingDeg": -90,
-      "maxSpeed": 40,
-      "via": [
-        {
-          "x": 8.5,
-          "y": 15
-        }
-      ],
-      "timeoutMs": 3000,
+      "maxSpeed": 0,
+      "via": [],
+      "timeoutMs": 2500,
       "untilStopped": true,
       "move": "g3",
       "part": "goto"
     },
     {
       "type": "collect",
-      "timeoutMs": 2000,
+      "timeoutMs": 1500,
       "jiggleMs": 0,
       "move": "g3",
       "part": "collect"
@@ -75,7 +80,8 @@
       ],
       "timeoutMs": 3000,
       "move": "g4",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     },
     {
       "type": "checkHive",
@@ -95,45 +101,28 @@
           "part": "flower"
         },
         {
-          "type": "path",
-          "blocks": [
+          "type": "goto",
+          "label": "",
+          "point": "Left flower",
+          "pointId": "p6",
+          "x": 15.5,
+          "y": 48,
+          "headingDeg": 180,
+          "maxSpeed": 0,
+          "via": [
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower approach",
-              "pointId": "p26",
-              "x": 24,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 40,
-              "via": [],
-              "timeoutMs": 2000,
-              "move": "g10",
-              "part": "stage"
+              "x": 20,
+              "y": 28
             },
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower",
-              "pointId": "p6",
-              "x": 15.5,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 30,
-              "via": [
-                {
-                  "x": 23,
-                  "y": 48
-                }
-              ],
-              "timeoutMs": 1200,
-              "untilStopped": true,
-              "move": "g10",
-              "part": "contact"
+              "x": 29.5,
+              "y": 48
             }
           ],
+          "timeoutMs": 3100,
+          "untilStopped": true,
           "move": "g10",
-          "part": "path"
+          "part": "in"
         },
         {
           "type": "collect",
@@ -155,21 +144,15 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Tilt check",
-              "pointId": "p3",
-              "x": 24,
-              "y": 24,
-              "headingDeg": -90,
+              "x": 30,
+              "y": 36,
+              "headingDeg": 90,
               "maxSpeed": 0,
-              "via": [
-                {
-                  "x": 24.5,
-                  "y": 49
-                }
-              ],
-              "timeoutMs": 3100,
+              "via": [],
+              "timeoutMs": 2800,
               "move": "g11",
-              "part": "goto"
+              "part": "goto",
+              "untilStopped": true
             },
             {
               "type": "sequence",
@@ -216,19 +199,11 @@
           "y": 96,
           "headingDeg": 90,
           "maxSpeed": 0,
-          "via": [
-            {
-              "x": 23.5,
-              "y": 38
-            },
-            {
-              "x": 20,
-              "y": 89
-            }
-          ],
-          "timeoutMs": 4000,
+          "via": [],
+          "timeoutMs": 3800,
           "move": "g12",
-          "part": "goto"
+          "part": "goto",
+          "untilStopped": true
         }
       ],
       "ifTipped": [
@@ -252,45 +227,28 @@
           "part": "flower"
         },
         {
-          "type": "path",
-          "blocks": [
+          "type": "goto",
+          "label": "",
+          "point": "Left flower",
+          "pointId": "p6",
+          "x": 15.5,
+          "y": 48,
+          "headingDeg": 180,
+          "maxSpeed": 0,
+          "via": [
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower approach",
-              "pointId": "p26",
-              "x": 24,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 40,
-              "via": [],
-              "timeoutMs": 2000,
-              "move": "g6",
-              "part": "stage"
+              "x": 20,
+              "y": 28
             },
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower",
-              "pointId": "p6",
-              "x": 15.5,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 30,
-              "via": [
-                {
-                  "x": 23,
-                  "y": 48
-                }
-              ],
-              "timeoutMs": 1200,
-              "untilStopped": true,
-              "move": "g6",
-              "part": "contact"
+              "x": 29.5,
+              "y": 48
             }
           ],
+          "timeoutMs": 3100,
+          "untilStopped": true,
           "move": "g6",
-          "part": "path"
+          "part": "in"
         },
         {
           "type": "collect",
@@ -312,21 +270,15 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Tilt check",
-              "pointId": "p3",
-              "x": 24,
-              "y": 24,
-              "headingDeg": -90,
+              "x": 30,
+              "y": 36,
+              "headingDeg": 90,
               "maxSpeed": 0,
-              "via": [
-                {
-                  "x": 24.5,
-                  "y": 49
-                }
-              ],
-              "timeoutMs": 3100,
+              "via": [],
+              "timeoutMs": 2800,
               "move": "g7",
-              "part": "goto"
+              "part": "goto",
+              "untilStopped": true
             },
             {
               "type": "sequence",
@@ -367,19 +319,11 @@
           "y": 96,
           "headingDeg": 90,
           "maxSpeed": 0,
-          "via": [
-            {
-              "x": 23.5,
-              "y": 38
-            },
-            {
-              "x": 20,
-              "y": 89
-            }
-          ],
-          "timeoutMs": 4000,
+          "via": [],
+          "timeoutMs": 3800,
           "move": "g8",
-          "part": "goto"
+          "part": "goto",
+          "untilStopped": true
         }
       ],
       "move": "g4",
@@ -444,7 +388,8 @@
     ],
     "park": {
       "at": "right"
-    }
+    },
+    "spots": "computed"
   },
   "moves": [
     {
@@ -455,7 +400,7 @@
     {
       "id": "g2",
       "move": "shootAt",
-      "at": "tiltCheck"
+      "at": "gardenClose"
     },
     {
       "id": "g3",
@@ -475,12 +420,13 @@
         {
           "id": "g10",
           "move": "harvest",
-          "source": "leftFlower"
+          "source": "leftFlower",
+          "approach": "direct"
         },
         {
           "id": "g11",
           "move": "waitUpAt",
-          "at": "tiltCheck",
+          "at": "xy:30,36",
           "waitMs": 0,
           "shot": [],
           "timedOut": []
@@ -503,12 +449,13 @@
         {
           "id": "g6",
           "move": "harvest",
-          "source": "leftFlower"
+          "source": "leftFlower",
+          "approach": "direct"
         },
         {
           "id": "g7",
           "move": "shootAt",
-          "at": "tiltCheck"
+          "at": "xy:30,36"
         },
         {
           "id": "g8",

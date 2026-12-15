@@ -22,7 +22,8 @@
       "via": [],
       "timeoutMs": 2700,
       "move": "g2",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     },
     {
       "type": "shoot",
@@ -56,7 +57,8 @@
     "harvest": [],
     "park": {
       "at": "none"
-    }
+    },
+    "spots": "computed"
   },
   "moves": [
     {

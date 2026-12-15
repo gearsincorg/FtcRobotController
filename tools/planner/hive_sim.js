@@ -4,7 +4,9 @@
 //
 // Hive model (tools/playbook/PLAYBOOK.md, "Field terms"):
 //   - The garden side starts up with `startVolleys` already in it (the match starts that way), so one good volley tips
-//     it the first time.  A good volley into the side that is up adds 1 to its count; at `volleysToTip` the hive
+//     it the first time.  The real hive tips by the number of balls in it (Mr Phil, 2026-12-14); the settings stay in
+//     volleys, one volley = CAPACITY (4) balls, a full robot.  A good volley into the side that is up adds its balls / 4
+//     to the count (a full robot 1; shooting while collecting at a flower about 8 balls, 2); at `volleysToTip` the hive
 //     starts to tip (T0).  It is fully tipped at T0 + `tipTime`, when the up side swaps and the count restarts.  After
 //     the second tip (the loading side) the hive is back where it started (it see-saws).
 //   - Which side a volley goes into: the turret aims at the nearer goal, so y < 72 (where the robot is when the volley
@@ -51,17 +53,18 @@ function makeHive(opt) {
     return garden ? h.gardenUp : !h.gardenUp;
   };
   // A volley ends: returns what it did.
-  h.volley = (t, garden, good) => {
-    const side = sideName(garden);
+  // n: how many volleys' worth of balls it shot (balls / CAPACITY)
+  h.volley = (t, garden, good, n = 1) => {
+    const side = sideName(garden), of = () => `${+(h.count * CAPACITY).toFixed(1)}/${opt.volleysToTip * CAPACITY} balls`;
     if (!good) return { result: 'miss', text: `volley into the ${side} side: MISS` };
     if (h.tip) return { result: 'wasted', text: `volley into the ${side} side: wasted (the hive is moving)` };
     if (garden !== h.gardenUp) return { result: 'wasted', text: `volley into the ${side} side: wasted (that side is down)` };
-    h.count++;
-    if (h.count >= opt.volleysToTip) {
+    h.count += n;
+    if (h.count >= opt.volleysToTip - 1e-9) {
       h.tip = { t0: t, garden };
-      return { result: 'tip', text: `volley into the ${side} side: ${h.count}/${opt.volleysToTip}, TIP ${h.tips + 1} starts (${garden ? 'first tip: garden side' : 'second tip: loading side'})` };
+      return { result: 'tip', text: `volley into the ${side} side: ${of()}, TIP ${h.tips + 1} starts (${garden ? 'first tip: garden side' : 'second tip: loading side'})` };
     }
-    return { result: 'good', text: `volley into the ${side} side: ${h.count}/${opt.volleysToTip}` };
+    return { result: 'good', text: `volley into the ${side} side: ${of()}` };
   };
   h.snapshot = t => ({ gardenUp: h.gardenUp, count: h.count, tip: h.tip ? { ...h.tip, f: Math.min(1, (t - h.tip.t0) / opt.tipTime) } : null,
     seen: { garden: h.isUp(t, true), loading: h.isUp(t, false) } });
@@ -184,28 +187,37 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
         const dur = Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000);
         let loaded = 0, volley = null, rec = null;   // balls on board when the volley starts; its R.volleys entry
         const end = t => {
-          if (R.balls > rec.balls) rec.balls = R.balls;   // collected during the volley (shooting while collecting)
-          const v = loaded > 0 || R.balls > 0 ? hive.volley(t, atGarden(R.pose), good) : { result: 'empty', text: 'shoot: NO BALLS' };
+          // collected during the volley (shooting while collecting): the volley shoots those as well as what it started with
+          rec.balls = Math.max(rec.balls, R.balls, loaded + rec.gotDuring);
+          R.shooting--;
+          const v = loaded > 0 || R.balls > 0 ? hive.volley(t, atGarden(R.pose), good, rec.balls / CAPACITY) : { result: 'empty', text: 'shoot: NO BALLS' };
           if (!yard.unlimited) R.balls = 0;
           say(t, 'volley', v.text, key, { result: v.result, at: { x: R.pose.x, y: R.pose.y } });
         };
         // R.volleys: when each volley ran, for the page's animation.  No shot before the flywheel is up to speed
         // (SPINUP_S from START: the robots start together, whatever their start delay)
-        return { start(t) { const w = Math.max(0, SPINUP_S - t); loaded = R.balls; rec = { key, t0: t + w, t1: t + w + dur, good, balls: loaded }; R.volleys.push(rec);
+        return { start(t) { const w = Math.max(0, SPINUP_S - t); loaded = R.balls; rec = { key, t0: t + w, t1: t + w + dur, good, balls: loaded, gotDuring: 0 }; R.volleys.push(rec);
+          R.shooting = (R.shooting || 0) + 1; R.volley = rec;
           volley = timed(key, w + dur, end); volley.start(t); }, update: t => volley.update(t) };
       }
       case 'collect': {
         let spot = null, mine = false;
-        const c = timed(key, (b.timeoutMs || 0) / 1000, t => {
+        const c = timed(key, FK.collectTime(b), t => {   // measured.js, else its timeout
           if (!spot) { say(t, 'harvest', 'collect: no balls here', key, { got: 0 }); return; }
-          if (mine) { const got = CAPACITY - R.balls; R.balls = CAPACITY; say(t, 'harvest', `harvest ${spot.name}: +${got} balls`, key, { got, spot: spot.name }); }
+          // a collect beside a volley (shooting while collecting, 2026-12-14) takes the spot's balls even when the robot
+          // started full: the volley makes room as it shoots
+          const during = R.shooting > 0;
+          if (mine && !during && R.balls >= CAPACITY) { mine = false; yard.taken.delete(spot.name); }   // full: it leaves it
+          if (mine) { const got = during ? CAPACITY : CAPACITY - R.balls; R.balls = CAPACITY;
+            if (during && R.volley) R.volley.gotDuring += got; say(t, 'harvest', `harvest ${spot.name}: +${got} balls`, key, { got, spot: spot.name }); }
           else if (yard.taken.has(spot.name)) say(t, 'harvest', `harvest ${spot.name}: nothing, ${yard.taken.get(spot.name) === idx ? 'this robot' : 'the other robot'} already took it`, key, { got: 0, spot: spot.name });
           else say(t, 'harvest', `harvest ${spot.name}: already full`, key, { got: 0, spot: spot.name });
         });
         return {
           start(t) {   // the first robot to start collecting there gets the spot
             spot = yard.spots.find(s => Math.hypot(s.x - R.pose.x, s.y - R.pose.y) <= SPOT_RADIUS) || null;
-            mine = !!spot && !yard.taken.has(spot.name) && R.balls < CAPACITY;
+            // (a full robot holds the spot until its collect ends: a volley beside it may make room, see above)
+            mine = !!spot && !yard.taken.has(spot.name);
             if (mine) yard.taken.set(spot.name, idx);
             c.start(t);
           },

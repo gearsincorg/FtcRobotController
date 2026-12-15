@@ -106,7 +106,7 @@
   <section>
     <div class="card"><h2>Hive</h2>
       <div class="row">
-        <label title="Good volleys into the up side that start a tip (from either robot)">volleys to tip <input type="number" id="hvN" min="1" step="1"></label>
+        <label title="Full robots' worth of balls (4 each) shot into the up side that start a tip (from either robot); the hive tips by balls, so a volley of 8 (shooting while collecting) counts 2">volleys to tip <input type="number" id="hvN" min="1" step="1"></label>
         <label title="Volleys already in the garden side when the match starts">in at start <input type="number" id="hv0" min="0" step="1"></label>
         <label title="From the volley that starts the tip to the hive fully tipped">tip time <input type="number" id="hvT" min="0" step="0.1"> s</label>
         <label title="The shot side still reads up this long after the tip starts; the waiting side reads up this long before it ends">seen interval <input type="number" id="hvS" min="0" step="0.05"> s</label>
@@ -120,6 +120,7 @@
   </section>
 </main>
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
+<script src="measured.js"></script>
 <script src="field.js"></script>
 <script src="points.js"></script>
 <script src="hive_sim.js"></script>
@@ -323,7 +324,7 @@ function ui() {
   if (!res) return;
   const f = HS.frameAt(res, anim.t), h = f.hive;
   const side = g => `<b style="color:var(${h.seen[g] ? '--up' : '--down'})">${g} side ${h.seen[g] ? 'reads UP' : 'reads down'}</b>`;
-  $('hiveNow').innerHTML = `${side('garden')} · ${side('loading')} · ${h.tip ? `TIPPING ${Math.round(h.tip.f * 100)}% (shot into ${h.tip.garden ? 'garden' : 'loading'})` : `${h.gardenUp ? 'garden' : 'loading'} side up, ${h.count}/${state.hive.volleysToTip}`}`;
+  $('hiveNow').innerHTML = `${side('garden')} · ${side('loading')} · ${h.tip ? `TIPPING ${Math.round(h.tip.f * 100)}% (shot into ${h.tip.garden ? 'garden' : 'loading'})` : `${h.gardenUp ? 'garden' : 'loading'} side up, ${+(h.count * HS.CAPACITY).toFixed(1)}/${state.hive.volleysToTip * HS.CAPACITY} balls`}`;
   document.querySelectorAll('.ev').forEach(el => el.classList.toggle('future', +el.dataset.t > anim.t + 1e-9));
   [0, 1].forEach(r => {
     const now = $('now' + r); if (!now) return;

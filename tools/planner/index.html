@@ -170,7 +170,8 @@
       <button id="btnLock" title="Lock this plan (saved in the plan file): nothing on the map or in the blocks can be changed until it is unlocked. Named points can still be edited in their table.">Lock</button>
       <span class="hint" id="toolHint"></span>
     </div>
-    <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label></div>
+    <div class="row"><label><input type="checkbox" id="snapOn" checked> Snap to named points (within 4 in; hold Alt to place freely)</label>
+      <label title="Where shooting works: shaded cells are in range (green) or scored bad (red), dots are scored practice shots (gamepad 2 on the robot; python tools/shotscore.py): green hit, red miss, hollow = taken while moving"><input type="checkbox" id="shotMapOn"> Shot map</label> <span class="hint" id="shotMapInfo"></span></div>
     <div class="legend"><span><i style="background:var(--main)"></i>main path</span><span><i style="background:var(--alt1)"></i>branch that will run</span><span><i style="background:var(--alt2)"></i>won't run with the Sim choices (dashed)</span><span><i style="background:var(--keepline)"></i>partner keep-out</span><span><i style="background:#e8b923"></i>flowers</span><span><i style="background:#6b7280"></i>hive legs</span></div>
     <div class="hint">Field elements are from the game manual (TU06) and drawn to about ±1 in. The hive legs are treated as obstacles (a goto whose robot footprint touches them warns, like a keep-out zone); the garden, loading zone and flowers are reference only.</div>
   </section>
@@ -238,6 +239,8 @@
 </main>
 
 <div id="saveMsg" role="status"></div>
+<script src="measured.js"></script>
+<script src="shotmap.js"></script>
 <script src="field.js"></script>
 <script src="points.js"></script>
 <script src="routes.js"></script>
@@ -774,7 +777,7 @@ function simulate() {
         return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time, ghosts: [] };
       }
       case 'shoot': return { pos, time: Math.max(0, FIELDKIT.SPINUP_S - at) + Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };   // no shot before the flywheel is up to speed
-      case 'collect': return { pos, time: (b.timeoutMs || 0) / 1000 };
+      case 'collect': return { pos, time: FIELDKIT.collectTime(b) };   // measured.js, else its timeout
       case 'prune': return { pos, time: 2 * (b.ms || 0) / 1000 };
       case 'jiggle': return { pos, time: (b.ms || 0) / 1000 };
       case 'wait': return { pos, time: (b.ms || 0) / 1000 };
@@ -944,6 +947,29 @@ const ALT_COLORS = ['--main', '--alt1', '--alt2'];
 const DW = () => rotated ? cv.height : cv.width, DH = () => rotated ? cv.width : cv.height;   // size of the drawing space
 function drawArtifacts() { FIELDKIT.drawArtifacts({ cx, px, py, DH: DH(), red: css('--keepline'), mute: css('--muted') }); }   // field.js
 
+// Shot map (step 1 of the optimiser, 2026-12-14): field.js shotQuality on a 6 in grid, and the scored practice shots
+// (tools/planner/shotmap.js, from python tools/shotscore.py).  The switch is kept in localStorage plannerShotMap.
+const shotMapBox = document.getElementById('shotMapOn');
+shotMapBox.checked = localStorage.getItem('plannerShotMap') === '1';
+shotMapBox.onchange = () => { localStorage.setItem('plannerShotMap', shotMapBox.checked ? '1' : '0'); draw(); };
+(() => { const m = FIELDKIT.SHOT_MAP, n = (m.shots || []).length, h = (m.shots || []).filter(s => s.hit).length;
+  document.getElementById('shotMapInfo').textContent = n ? `${n} scored shots, ${Math.round(100 * h / n)}% in${m.updated ? ' (' + m.updated + ')' : ''}` : 'no scored shots yet: shading is the rule of thumb'; })();
+function drawShotMap() {
+  if (!shotMapBox.checked) return;
+  const G = 6;
+  for (let x = 0; x < FIELD_W; x += G) for (let y = 0; y < FIELD; y += G) {
+    const q = FIELDKIT.shotQuality(x + G / 2, y + G / 2);
+    if (!q.n && !q.inRange) continue;
+    cx.fillStyle = q.n >= FIELDKIT.SHOT.MIN_SHOTS ? (q.ok ? `rgba(22,163,74,${0.15 + 0.35 * q.rate})` : 'rgba(220,38,38,.28)') : 'rgba(22,163,74,.10)';
+    cx.fillRect(px(x), py(y + G), px(x + G) - px(x), py(y) - py(y + G));
+  }
+  for (const s of FIELDKIT.SHOT_MAP.shots || []) {
+    const moving = (s.v || 0) > FIELDKIT.SHOT.STILL_IN_S;
+    cx.strokeStyle = cx.fillStyle = s.hit ? '#16a34a' : '#dc2626'; cx.lineWidth = 1.5;
+    cx.beginPath(); cx.arc(px(s.x), py(s.y), 3.5, 0, 7); moving ? cx.stroke() : cx.fill();
+  }
+}
+
 let labelHits = [];   // named-point name boxes (canvas px), drawn last so they're on top
 const textProto = CanvasRenderingContext2D.prototype.fillText;
 function toScreen(u, v) { return rotated ? { x: v, y: DW() - u } : { x: u, y: v }; }
@@ -964,6 +990,7 @@ function draw() {
     if (v) cx.fillText(v, 2, py(v) - 2);
   }
   cx.fillStyle = 'rgba(128,128,128,.18)'; cx.fillRect(px(FIELD_W), 0, DW() - px(FIELD_W), DH());   // past the centre line: off the red half
+  drawShotMap();
   drawArtifacts();
   cx.strokeStyle = css('--ink'); cx.lineWidth = 3; cx.setLineDash([]);   // field perimeter (the red half: x 0..72 to the centre line, y 0..144)
   cx.strokeRect(px(0) + 1.5, py(FIELD) + 1.5, px(FIELD_W) - px(0) - 3, py(0) - py(FIELD) - 3);
@@ -1709,6 +1736,7 @@ document.getElementById('btnProject').onclick = async () => {
   await chooseProject();
 };
 async function projectReady() {
+  let staleNote = null;
   try {
     await dirAt(PLANS_DIR, true);
     await loadSettings(); await loadPointsFromFolder(); await refreshPlanList();
@@ -1716,10 +1744,11 @@ async function projectReady() {
       try {
         const t = await readText(PLANS_DIR + '/' + (plan.name || 'plan').replace(/[^\w\-]+/g, '_') + '.json');
         if (canon(JSON.parse(t)) === canon(plan)) markClean();
+        else staleNote = 'This is the browser’s working copy of ' + plan.name + ', and it differs from its file. To see the file, pick it in Open plan… (unsaved changes here are lost).';
       } catch (e) { /* no file yet: stays unsaved */ }
     }
     document.getElementById('btnProject').textContent = 'Change folder';
-    projStatus('Project folder: ' + projectDir.name + ' ✓   plans → tools/plans · points + settings → tools/planner', 'ok');
+    projStatus('Project folder: ' + projectDir.name + ' ✓   plans → tools/plans · points + settings → tools/planner' + (staleNote ? '   ⚠ ' + staleNote : ''), staleNote ? 'warn' : 'ok');
   } catch (e) { projectDir = null; projStatus('Project folder problem: ' + e.message, 'warn'); }
 }
 
@@ -2284,6 +2313,8 @@ function renderGoals() {
   body.appendChild(gEl('div', { className: 'gsec gharvest', textContent: 'Harvest order' }));
   body.appendChild(gCheck(plan.goals.reorder !== false, 'reorder to save driving', v => goalsEdit(() => { plan.goals.reorder = v; }),
     'The order below says which harvests are used; the ones a tip is sure to collect are taken in the sequence with the least driving (rule HS1). Off: exactly the listed order'));
+  body.appendChild(gCheck(plan.goals.spots === 'computed', 'work out shot spots (SH2)', v => goalsEdit(() => { plan.goals.spots = v ? 'computed' : 'fixed'; }),
+    'Shoot from the place in range with the least driving (from here and on to the next harvest), using the shot map (Field tab) where there are scored shots, else 24-84 in from the goal and within 60 deg of its front; drives with no standard route are planned around the hive (rule SH2). Off: the fixed shot spots'));
   g.harvest = g.harvest || [];
   g.harvest.forEach((h, i) => {
     const ok = GOALPLAN.allowed(st.at || 'garden', h.source);
@@ -2367,8 +2398,22 @@ plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
 if (!draftPlan) pbFill(); else pbSync();
+// a goal plan's blocks are made from its goals: on a reload, make them again with the planner code as it is now (a
+// rule or route change since the working copy was kept would otherwise stay hidden until the next goal edit;
+// 2026-12-14).  Tuned values stay with their moves.  When the blocks differ from what the goals make now (pbHand: a
+// planner change looks the same as a hand edit), it asks first, after the page is up, so Undo can bring them back.
+const goalRebuildAsk = !!(draftPlan && plan.goals && typeof GOALPLAN !== 'undefined' && pbHand);
+if (draftPlan && plan.goals && !pbHand && typeof GOALPLAN !== 'undefined') {
+  try { const ex = GOALPLAN.expand(plan.goals, POINTS); GOALPLAN.carryTune(plan.moves, ex.moves); plan.moves = ex.moves; goalsResult = ex; pbFill(); }
+  catch (e) { console.warn('goal rebuild on reload failed', e); }
+}
 savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
 setTool('sel'); simFresh(); renderAll(); histReset();
+if (goalRebuildAsk) setTimeout(() => {
+  if (confirm('The blocks of ' + plan.name + ' are not what its goals make with the planner as it is now (the planner has changed since this working copy was kept, or blocks were changed by hand).\n\nRebuild them from the goals? Tuned numbers are kept; Undo brings the old blocks back.')) {
+    pbHand = false; goalsApply();
+  }
+}, 300);
 restoreProject();
 window.addEventListener('resize', () => applyZoom());
 zoom = 0; applyZoom();

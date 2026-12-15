@@ -4,10 +4,26 @@
 (function (root) {
 "use strict";
 // Only the RED half of the field is shown and allowed: x 0..72 (the centre line), y 0..144.
-const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65, SHOOT_S = 1.5;
+// Block times measured on the robot (tools/planner/measured.js, written by `python tools/shotlog.py --times --write`
+// from the auto event logs, 2026-12-14): a measured value (3 samples or more) replaces the built-in one below.
+const MEASURED = (() => {
+  if (typeof module !== 'undefined' && module.exports) { try { return require('./measured.js'); } catch (e) { return null; } }
+  return root.MEASURED_TIMES || null;
+})() || {};
+const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 65;
+// A volley: 1.5 s built in, or the median shoot block measured after spin-up (aim + feed + clearing).
+const SHOOT_S = MEASURED.shootS > 0 ? MEASURED.shootS : 1.5;
 // The flywheel spins up from START (tracking starts on the first loop, 2026-12-14) and reaches speed about 2.0 s later
 // (8 autos of 2026-12-07: 1.8-2.1 s), so no shot feeds before then: driving in that time is free.
-const SPINUP_S = 2.0;
+const SPINUP_S = MEASURED.spinupS > 0 ? MEASURED.spinupS : 2.0;
+// A collect waits for a full intake, at most timeoutMs: built in, its whole timeout; measured, the typical time a
+// collect that filled took, weighted by how often collects fill (the rest run to the timeout).
+function collectTime(b) {
+  const t = (b.timeoutMs || 0) / 1000;
+  if (!(MEASURED.collectFullS > 0)) return t;
+  const r = MEASURED.collectFullRate >= 0 ? MEASURED.collectFullRate : 1;
+  return Math.min(t, r * MEASURED.collectFullS + (1 - r) * t);
+}
 // Drive-time model: speed up at DRIVE_ACCEL to the move's top speed, brake at DRIVE_DECEL, plus SETTLE_S to finish.
 // Fitted 2026-12-08 to 39 plan gotos in the 2026-12-07 FULL_LOG autos (17:00-17:45, with pulsed braking): average
 // error 0.2 s a move, no bias (the old length / 45 in/s was 0.57 s short, 0.15 s for a 7 in move that took 0.9).
@@ -109,6 +125,121 @@ function robotsOverlap(p, q, r) {
   return true;
 }
 
+// ---------- where shooting works (step 1 of the optimiser, 2026-12-14; not yet checked on the field) ----------
+// Scored practice shots (gamepad 2 L1 miss / L2 hit, util/ShotScorer on the robot; `python tools/shotscore.py` writes
+// tools/planner/shotmap.js).  { updated, shots: [{x, y, g: 'garden'|'loading', hit: 1|0, v: in/s, d: in}] }
+const SHOT_MAP = (() => {
+  if (typeof module !== 'undefined' && module.exports) { try { return require('./shotmap.js'); } catch (e) { return null; } }
+  return root.SHOT_MAP || null;
+})() || { shots: [] };
+// Until there are enough scored shots near a spot, a spot is "in range" by this rule of thumb: 24-84 in from the goal
+// at the robot's end (about the measured shot table, 20.6-84.2 in) and at most 60 deg off the goal's front.  The goals
+// face their own end of the field (garden goal -y, loading goal +y): from Left flower (80 deg) and Alliance P/L
+// (107 deg, behind the goal) the angle is too steep (Mr Phil, 2026-12-14); every spot shot from now is within 53 deg.
+const SHOT = { MIN_IN: 24, MAX_IN: 84, MAX_ANGLE_DEG: 60,
+  NEAR_IN: 9,          // scored shots within this distance of a spot count for it
+  MIN_SHOTS: 3,        // at least this many, else the rule of thumb decides
+  MIN_RATE: 0.6,       // a spot with scored shots is good when at least this share went in
+  STILL_IN_S: 10,      // shots taken slower than this count as standing (moving shots are shown, not used for spots)
+  PRIOR_RATE: 0.85 };  // the hit rate assumed for an in-range spot with no data
+// The goal a robot at (x, y) shoots into, the side, and the unit vector the goal faces
+function shotGoal(x, y) {
+  const loading = y >= HIVE_MID_Y;
+  return { side: loading ? 'loading' : 'garden', g: GOALS[loading ? 1 : 0], fy: loading ? 1 : -1 };
+}
+// How good a standing shot from (x, y) is: { ok, rate, n (scored shots used), dist, angle, inRange, side }
+function shotQuality(x, y, map) {
+  const { side, g, fy } = shotGoal(x, y);
+  const dx = x - g.x, dy = y - g.y, dist = Math.hypot(dx, dy) || 1e-9;
+  const angle = Math.acos(Math.max(-1, Math.min(1, dy * fy / dist))) * 180 / Math.PI;
+  const inRange = dist >= SHOT.MIN_IN && dist <= SHOT.MAX_IN && angle <= SHOT.MAX_ANGLE_DEG;
+  let n = 0, hits = 0;
+  for (const s of (map || SHOT_MAP).shots || []) {
+    if (s.g !== side || (s.v || 0) > SHOT.STILL_IN_S || Math.hypot(s.x - x, s.y - y) > SHOT.NEAR_IN) continue;
+    n++; hits += s.hit ? 1 : 0;
+  }
+  const rate = n >= SHOT.MIN_SHOTS ? hits / n : inRange ? SHOT.PRIOR_RATE : 0;
+  return { ok: n >= SHOT.MIN_SHOTS ? rate >= SHOT.MIN_RATE : inRange, rate, n, dist, angle, inRange, side };
+}
+
+// ---------- drives planned around obstacles (step 2, 2026-12-14; not yet run on the robot) ----------
+// For a goto with no standard route: straight if the robot's footprint stays clear of the hive legs and the walls,
+// else the shortest curve through ONE via point (a grid every 4 in), else through two (every 8 in).  The robot is taken
+// as the circle it sweeps when it turns about its spin center (frame corners + clearance), so a planned drive is clear
+// whatever the heading does on the way.  Walls: the frame's half width, with no clearance (the robot drives along a
+// wall nose first), and not within the turning circle of either end (starts, parks and harvest spots sit against a
+// wall or in a corner).
+const WALLS = [{ x1: -40, y1: -40, x2: 0, y2: FIELD + 40 }, { x1: FIELD_W, y1: -40, x2: FIELD_W + 40, y2: FIELD + 40 },
+               { x1: -40, y1: -40, x2: FIELD_W + 40, y2: 0 }, { x1: -40, y1: FIELD, x2: FIELD_W + 40, y2: FIELD + 40 }];
+// Planned drives also stay out from under the hive (its footprint, x 47.3 to the centre line): it tips, and the
+// standard routes never go there.  Stricter than the Check card, which only treats the leg strip as solid.
+const NO_DRIVE = OBSTACLES.concat([{ label: 'under the hive', x1: ART.hiveX, y1: ART.hiveY1, x2: FIELD_W, y2: ART.hiveY2 }]);
+const planCache = new Map();
+const sweep = r => Math.hypot(r.O + r.L / 2, r.W / 2);   // spin center to the furthest frame corner
+const nearRect = (x, y, k) => Math.hypot(Math.max(k.x1 - x, 0, x - k.x2), Math.max(k.y1 - y, 0, y - k.y2));
+function driveClear(p0, b, hDeg, r) {
+  r = r || DEFAULT_ROBOT;
+  const pts = pathPts(p0, b), R = sweep(r);
+  let walked = 0;
+  const total = plen(pts);
+  for (let i = 1; i < pts.length - 1; i++) {
+    walked += Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
+    const p = pts[i];
+    if (NO_DRIVE.some(k => nearRect(p.x, p.y, k) < R + r.C)) return false;
+    if (walked > R && total - walked > R && WALLS.some(k => nearRect(p.x, p.y, k) < r.W / 2)) return false;
+  }
+  return true;
+}
+// Can the robot stand at (x, y) facing hDeg to shoot: clear of the hive (and under it) and of the loading zone (where
+// the robots park, rule K2) with its clearance, frame inside the walls?
+function spotClear(x, y, hDeg, r) {
+  r = r || DEFAULT_ROBOT;
+  const h = hDeg * Math.PI / 180, bare = Object.assign({}, r, { C: 0 });
+  return !NO_DRIVE.concat([ART.loadingZone]).some(k => robotHits(x, y, h, k, r)) && !WALLS.some(k => robotHits(x, y, h, k, bare));
+}
+// { straight: true } | { via: [[x, y]...], len } | { none: true }
+function planDrive(p0, p1, hDeg, r) {
+  const key = [p0.x, p0.y, p1.x, p1.y, hDeg].map(v => Math.round(v * 2) / 2).join(',');
+  if (planCache.has(key)) return planCache.get(key);
+  const end = { x: p1.x, y: p1.y };
+  let res = null;
+  if (driveClear(p0, end, hDeg, r)) res = { straight: true, len: Math.hypot(p1.x - p0.x, p1.y - p0.y) };
+  const tryVia = via => { const b = { x: p1.x, y: p1.y, via: via.map(([x, y]) => ({ x, y })) };
+    const len = plen(pathPts(p0, b));
+    if ((!res || len < res.len) && driveClear(p0, b, hDeg, r)) res = { via, len }; };
+  if (!res) for (let x = 4; x <= FIELD_W - 4; x += 4) for (let y = 4; y <= FIELD - 4; y += 4) tryVia([[x, y]]);
+  if (!res) {
+    const g = []; for (let x = 4; x <= FIELD_W - 4; x += 8) for (let y = 4; y <= FIELD - 4; y += 8) g.push([x, y]);
+    for (const a of g) for (const c of g) tryVia([a, c]);
+  }
+  res = res || { none: true };
+  if (planCache.size > 5000) planCache.clear();
+  planCache.set(key, res);
+  return res;
+}
+
+// One goto from p0 that ends at p1 coming in square (heading inDeg along the last stretch), for a flower approach with
+// no stop and no point in between (2026-12-14, Mr Phil: straight to Top flower).  The last via point sits on the line
+// straight behind p1, so the curve's end is square; the first (if any) is on an 8 in grid.  Shortest clear one wins.
+// { via: [[x, y]...], len } | { none: true }
+function planSquareDrive(p0, p1, inDeg, hDeg, r) {
+  const key = ['sq', p0.x, p0.y, p1.x, p1.y, inDeg, hDeg].map(v => Math.round(v * 2) / 2).join(',');
+  if (planCache.has(key)) return planCache.get(key);
+  const a = inDeg * Math.PI / 180, ux = Math.cos(a), uy = Math.sin(a);
+  let res = null;
+  const tryVia = via => { const b = { x: p1.x, y: p1.y, via: via.map(([x, y]) => ({ x, y })) };
+    const len = plen(pathPts(p0, b));
+    if ((!res || len < res.len) && driveClear(p0, b, hDeg, r)) res = { via, len }; };
+  const backs = [14, 18, 24].map(d => [+(p1.x - ux * d).toFixed(1), +(p1.y - uy * d).toFixed(1)]);
+  for (const c of backs) tryVia([c]);
+  const g = []; for (let x = 4; x <= FIELD_W - 4; x += 8) for (let y = 4; y <= FIELD - 4; y += 8) g.push([x, y]);
+  for (const c of backs) for (const q of g) tryVia([q, c]);
+  res = res || { none: true };
+  if (planCache.size > 5000) planCache.clear();
+  planCache.set(key, res);
+  return res;
+}
+
 // ---------- drawing (the page passes its canvas context and inch -> canvas px helpers) ----------
 // g = { cx, px, py, DH (height of the drawing space, px), red, mute (colors) }
 function drawArtifacts(g) {
@@ -163,7 +294,7 @@ function drawRobot(g, r, x, y, hDeg, col, w) {
   cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
-const FK = { FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
+const FK = { MEASURED, collectTime, SHOT_MAP, SHOT, shotGoal, shotQuality, driveClear, planDrive, planSquareDrive, spotClear, FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
   DEFAULT_ROBOT, num, pathPts, plen, gotoTime, pathTimes, poseAlong, robotHits, robotsOverlap, drawArtifacts, drawRobot };
 if (typeof module !== 'undefined' && module.exports) module.exports = FK; else root.FIELDKIT = FK;
 })(typeof window !== 'undefined' ? window : this);

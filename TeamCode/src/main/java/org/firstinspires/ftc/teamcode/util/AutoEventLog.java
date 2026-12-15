@@ -26,14 +26,18 @@ import java.util.Locale;
  *
  * CSV columns: t_s,event,label,how,ms,x,y,h,tx,ty,th,err_in,note
  *   t_s      seconds since the plan started (START, before any menu delay)
- *   event    plan / goto / hive
- *   label    goto: the leg's label (point name); hive: "check"; plan: the plan name
- *   how      goto: arrived / stopped (untilStopped) / timed out / already there; hive: up / tipped
- *   ms       goto: how long it ran
+ *   event    plan / goto / hive / spinup / shoot / collect / jiggle / prune / waithive
+ *   label    goto: the leg's label (point name); hive: "check"; plan: the plan name; a block: its move part, if any
+ *   how      goto: arrived / stopped (untilStopped) / timed out / already there; hive: up / tipped;
+ *            shoot: empty (all fired) / left N (balls still in) ; collect: full / timed out; waithive: up / timed out;
+ *            any block: cut off (interrupted, e.g. a jiggle ended by its collect)
+ *   ms       goto / block: how long it ran; spinup: ms from START until the flywheel was first at speed
  *   x,y,h    pose when it ended (h in degrees)
  *   tx,ty,th goto: its target (the last leg's end pose)
  *   err_in   goto: distance from the stop pose to the target (in)
- *   note     "pulsed" when the stop was pulse-braked; hive: the tilt in degrees
+ *   note     "pulsed" when the stop was pulse-braked; hive: the tilt in degrees; a block: "balls 4>0 feed 320"
+ *            (ball count before > after, and for a shoot the ms until the first ball was fed)
+ * The block lines (2026-12-14, NOT yet run on the robot) come from plan/LoggedCommand.
  *
  * `python tools/shotlog.py --events` pulls and prints them (tools/logs/*.events.csv).
  */
@@ -71,6 +75,21 @@ public class AutoEventLog {
                 t(), clean(label), how, ms, x, y, hDeg, tx, ty, thDeg,
                 Math.hypot(tx - x, ty - y), pulsed ? "pulsed" : ""));
     }
+
+    /** A plan block ended (plan/LoggedCommand): shoot, collect, jiggle, prune, waithive. */
+    public void block(String kind, String label, String how, long ms, double x, double y, double hDeg, String note) {
+        add(String.format(Locale.US, "%.2f,%s,%s,%s,%d,%.1f,%.1f,%.0f,,,,,%s",
+                t(), kind, clean(label), clean(how), ms, x, y, hDeg, clean(note)));
+    }
+
+    /** The flywheel was at speed for the first time since START (ms after the plan started). */
+    public void spinup(double rpm) {
+        if (startMs < 0) return;
+        add(String.format(Locale.US, "%.2f,spinup,flywheel,at speed,%d,,,,,,,,%.0f rpm",
+                t(), System.currentTimeMillis() - startMs, rpm));
+    }
+
+    public boolean started() { return startMs >= 0; }
 
     /** A checkHive block decided. */
     public void hiveCheck(boolean up, double tiltDeg, double x, double y, double hDeg) {

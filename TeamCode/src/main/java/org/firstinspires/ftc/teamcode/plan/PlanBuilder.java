@@ -74,6 +74,11 @@ public class PlanBuilder {
                 b.getDouble("headingDeg"), via, b.optDouble("maxSpeed", 0), b.optBoolean("untilStopped", false));
     }
 
+    private static Command logged(BiobuzzRobot robot, String kind, JSONObject b, Command c,
+                                  java.util.function.Supplier<String> how) {
+        return new LoggedCommand(robot, kind, b.optString("part", ""), c, how);
+    }
+
     private static Command sequence(BiobuzzRobot robot, java.util.Set<String> flags, JSONArray list) throws Exception {
         SequentialCommandGroup seq = new SequentialCommandGroup();
         for (int i = 0; i < list.length(); i++) seq.addCommands(block(robot, flags, list.getJSONObject(i)));
@@ -95,22 +100,26 @@ public class PlanBuilder {
                 }
                 return new GoToCommand(robot, legs).withTimeout(total);
             }
+            // shoot, collect, jiggle, prune and waitHiveUp leave a line in the auto event log (LoggedCommand), with
+            // how long they took, for calibrating Stinger's block times (python tools/shotlog.py --times)
             case "shoot":
-                return b.optBoolean("transferOnly", false)
+                return logged(robot, "shoot", b, b.optBoolean("transferOnly", false)
                         ? robot.aimAndShootTransferOnlyCommand()
-                        : robot.aimAndShootCommand(b.optLong("minShootTimeMs", 0));
+                        : robot.aimAndShootCommand(b.optLong("minShootTimeMs", 0)),
+                        () -> robot.intake.isEmpty() ? "empty" : "left " + robot.intake.ballCount());
             case "collect": {
                 long timeout = b.optLong("timeoutMs", 2000);
                 int jiggle = b.optInt("jiggleMs", 0);
-                return jiggle > 0
+                return logged(robot, "collect", b, jiggle > 0
                         ? new ParallelDeadlineGroup(robot.intake.intakeUntilFullCommand(timeout),
                                                     new JiggleCommand(robot, jiggle))
-                        : robot.intake.intakeUntilFullCommand(timeout);
+                        : robot.intake.intakeUntilFullCommand(timeout),
+                        () -> robot.intake.isFull() ? "full" : "timed out");
             }
             case "jiggle":
-                return new JiggleCommand(robot, b.optInt("ms", 1000));
+                return logged(robot, "jiggle", b, new JiggleCommand(robot, b.optInt("ms", 1000)), null);
             case "prune":
-                return new PruneCommand(robot, b.optDouble("power", 0.4), b.optInt("ms", 250));
+                return logged(robot, "prune", b, new PruneCommand(robot, b.optDouble("power", 0.4), b.optInt("ms", 250)), null);
             case "flower":
                 switch (b.getString("position")) {
                     case "up":   return robot.intake.flowerUpCommand();
@@ -142,8 +151,9 @@ public class PlanBuilder {
             }
             case "waitHiveUp": {
                 long timeout = b.optLong("timeoutMs", 0);
-                return timeout > 0 ? robot.vision.waitForTipUpCommand(timeout)
-                                   : robot.vision.waitForTipUpCommand();
+                return logged(robot, "waithive", b, timeout > 0 ? robot.vision.waitForTipUpCommand(timeout)
+                                                                : robot.vision.waitForTipUpCommand(),
+                        () -> robot.vision.isHiveUp() ? "up" : "timed out");
             }
             case "parallel": {
                 JSONArray kids = b.getJSONArray("blocks");

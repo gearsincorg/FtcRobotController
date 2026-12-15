@@ -13,16 +13,17 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Garden shot",
-      "pointId": "p27",
-      "x": 54.5,
-      "y": 13.5,
-      "headingDeg": -90,
+      "point": "Tilt check",
+      "pointId": "p3",
+      "x": 24,
+      "y": 24,
+      "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 2200,
+      "timeoutMs": 3200,
       "move": "g2",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     },
     {
       "type": "waitHiveUp",
@@ -48,21 +49,22 @@
           "pointId": "p9",
           "x": 11.5,
           "y": 120,
-          "headingDeg": -60,
+          "headingDeg": 90,
           "maxSpeed": 0,
           "via": [
             {
-              "x": 69.5,
-              "y": 127
+              "x": 24,
+              "y": 63
             },
             {
-              "x": 58.5,
-              "y": 119.5
+              "x": 30,
+              "y": 112
             }
           ],
-          "timeoutMs": 5100,
+          "timeoutMs": 4400,
           "move": "g4",
-          "part": "goto"
+          "part": "goto",
+          "untilStopped": true
         }
       ],
       "ifTipped": [
@@ -73,21 +75,22 @@
           "pointId": "p9",
           "x": 11.5,
           "y": 120,
-          "headingDeg": -60,
+          "headingDeg": 90,
           "maxSpeed": 0,
           "via": [
             {
-              "x": 69.5,
-              "y": 127
+              "x": 24,
+              "y": 63
             },
             {
-              "x": 58.5,
-              "y": 119.5
+              "x": 30,
+              "y": 112
             }
           ],
-          "timeoutMs": 5100,
+          "timeoutMs": 4400,
           "move": "g3",
-          "part": "goto"
+          "part": "goto",
+          "untilStopped": true
         }
       ],
       "move": "g2",
@@ -118,7 +121,8 @@
     "harvest": [],
     "park": {
       "at": "left"
-    }
+    },
+    "spots": "computed"
   },
   "moves": [
     {
@@ -129,7 +133,7 @@
     {
       "id": "g2",
       "move": "waitUpAt",
-      "at": "gardenShot",
+      "at": "tiltCheck",
       "waitMs": 5000,
       "shot": [
         {

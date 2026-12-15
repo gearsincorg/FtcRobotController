@@ -27,7 +27,8 @@
       ],
       "timeoutMs": 2800,
       "move": "g2",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     }
   ],
   "goals": {
@@ -46,7 +47,8 @@
     "harvest": [],
     "park": {
       "at": "right"
-    }
+    },
+    "spots": "computed"
   },
   "moves": [
     {

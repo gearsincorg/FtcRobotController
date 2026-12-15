@@ -13,16 +13,17 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Loading shot 1",
-      "pointId": "p11",
-      "x": 58,
+      "point": "Top flower Shot",
+      "pointId": "p19",
+      "x": 48,
       "y": 120,
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [],
-      "timeoutMs": 2700,
+      "timeoutMs": 2800,
       "move": "g2",
-      "part": "goto"
+      "part": "goto",
+      "untilStopped": true
     },
     {
       "type": "waitHiveUp",
@@ -55,14 +56,9 @@
           "x": 48,
           "y": 129,
           "headingDeg": 90,
-          "maxSpeed": 40,
-          "via": [
-            {
-              "x": 48,
-              "y": 119.5
-            }
-          ],
-          "timeoutMs": 2700,
+          "maxSpeed": 0,
+          "via": [],
+          "timeoutMs": 2500,
           "untilStopped": true,
           "move": "g5",
           "part": "in"
@@ -75,7 +71,7 @@
               "blocks": [
                 {
                   "type": "collect",
-                  "timeoutMs": 2000,
+                  "timeoutMs": 1000,
                   "jiggleMs": 1000,
                   "move": "g5",
                   "part": "collect"
@@ -93,7 +89,7 @@
             },
             {
               "type": "shoot",
-              "minShootTimeMs": 2500,
+              "minShootTimeMs": 1500,
               "transferOnly": false,
               "move": "g5",
               "part": "shoot"
@@ -103,25 +99,48 @@
           "part": "par"
         },
         {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g5",
-          "part": "out"
-        },
-        {
-          "type": "flower",
-          "position": "up",
-          "move": "g5",
-          "part": "flower"
-        },
+          "type": "parallel",
+          "blocks": [
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Park left",
+              "pointId": "p9",
+              "x": 11.5,
+              "y": 120,
+              "headingDeg": 180,
+              "maxSpeed": 0,
+              "via": [],
+              "timeoutMs": 3300,
+              "move": "g6",
+              "part": "goto",
+              "untilStopped": true
+            },
+            {
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "wait",
+                  "ms": 650,
+                  "move": "g6",
+                  "part": "upWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "up",
+                  "move": "g6",
+                  "part": "flowerUp"
+                }
+              ],
+              "move": "g6",
+              "part": "upSeq"
+            }
+          ],
+          "move": "g6",
+          "part": "upPar"
+        }
+      ],
+      "ifTipped": [
         {
           "type": "goto",
           "label": "",
@@ -133,24 +152,9 @@
           "maxSpeed": 0,
           "via": [],
           "timeoutMs": 3300,
-          "move": "g6",
-          "part": "goto"
-        }
-      ],
-      "ifTipped": [
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Park left",
-          "pointId": "p9",
-          "x": 11.5,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 3500,
           "move": "g3",
-          "part": "goto"
+          "part": "goto",
+          "untilStopped": true
         }
       ],
       "move": "g2",
@@ -199,7 +203,8 @@
     ],
     "park": {
       "at": "left"
-    }
+    },
+    "spots": "computed"
   },
   "moves": [
     {
@@ -210,7 +215,7 @@
     {
       "id": "g2",
       "move": "waitUpAt",
-      "at": "loadingShot1",
+      "at": "topFlowerShot",
       "waitMs": 15000,
       "shot": [
         {
