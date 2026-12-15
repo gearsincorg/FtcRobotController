@@ -129,7 +129,7 @@ function staticSegs(plan) {
 // they start, and a sequence moves straight on to the next child in the same tick.
 function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard: { spots, taken: Map spot name -> robot, unlimited }
   const sp = plan.startPose || { x: 0, y: 0 };
-  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, balls: CAPACITY, flags: new Set(), active: new Set(), driven: [], volleys: [], done: false, endT: null };
+  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, balls: CAPACITY, flags: new Set(), active: new Set(), driven: [], flowerLog: [], volleys: [], done: false, endT: null };
   const say = (t, kind, text, key, extra) => emit(Object.assign({ t, robot: idx, kind, text, key }, extra || {}));
   const timed = (key, dur, onEnd) => {
     let t0 = 0;
@@ -227,7 +227,10 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
       case 'prune': return timed(key, 2 * (b.ms || 0) / 1000);
       case 'jiggle': return timed(key, (b.ms || 0) / 1000);
       case 'wait': return timed(key, (b.ms || 0) / 1000);
-      case 'flower': return timed(key, 0.2);
+      case 'flower': {   // R.flowerLog: when the flower was commanded down / up (the page draws the path thicker while it is down)
+        const k = timed(key, 0.2);
+        return { start(t) { R.flowerLog.push({ t, down: b.position === 'down' }); k.start(t); }, update: k.update };
+      }
       case 'setFlag': return instant(t => { const f = String(b.flag || '').trim(); if (f) { R.flags.add(f); say(t, 'flag', `flag '${f}' set`, key); } });
       case 'checkHive': {
         const up = seq(b.ifUp, `${key}.ifUp`), tipped = seq(b.ifTipped, `${key}.ifTipped`); let kid = null;
@@ -320,11 +323,22 @@ function run(opts) {
     if (R.pose.x > FIELD_W) warnings.push({ robot: R.idx, text: `${R.name}: ends past the centre line` });
   }
   return { dt, end: t, frames, events, warnings, hive: hiveOpt, spots: yard.spots,
-    robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven, volleys: R.volleys })) };
+    robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven, flowerLog: R.flowerLog, volleys: R.volleys })) };
 }
 // The frame at time t (frames are dt apart from 0).
 function frameAt(res, t) { const i = Math.max(0, Math.min(res.frames.length - 1, Math.round(t / res.dt))); return res.frames[i]; }
 
-const HS = { DEFAULTS, CAPACITY, run, frameAt, listShoots, staticSegs, applyPoints, makeHive };
+// Intervals [t0, t1] within [a, b] during which the flower was commanded down (log from a 'flower' block; up at the start)
+function flowerDownSpans(log, a, b) {
+  const out = []; let down = false, from = null;
+  const ev = [...(log || [])].sort((x, y) => x.t - y.t);
+  for (const e of ev) {
+    if (e.down && !down) { down = true; from = e.t; }
+    else if (!e.down && down) { down = false; out.push([from, e.t]); }
+  }
+  if (down) out.push([from, Infinity]);
+  return out.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([x, y]) => y > x);
+}
+const HS = { flowerDownSpans, DEFAULTS, CAPACITY, run, frameAt, listShoots, staticSegs, applyPoints, makeHive };
 if (typeof module !== 'undefined' && module.exports) module.exports = HS; else root.HIVESIM = HS;
 })(typeof window !== 'undefined' ? window : this);

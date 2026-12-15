@@ -162,6 +162,7 @@ public class IntakeSubsystem extends SubsystemBase {
     // Shoot released with balls still seen this long afterwards: no clearing for them, so a ball shifting
     // between sensors while collecting can't open the gate and get shot.
     private static final double CLEAR_DISARM_MS        = 300;
+    
 
     // TODO tune on the robot.
     public static final double GATE_CLOSED         = 0.33;
@@ -171,15 +172,12 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double GATE_OPEN_LEAD_MS  = 75;
 
     // Flower Intake servo ("flower"): UP from init, each teleop L1 press toggles UP / DOWN.
-    // BUMPER: the flower arm used as a deflector so nectars don't catch on the front while
-    // driving in auto (flowerBumpCommand()).
     public static final double FLOWER_UP           = 0.035;
-    public static final double FLOWER_BUMPER       = 0.45;  // pushes the Nectar
     public static final double FLOWER_DOWN         = 0.50;
-    public static final long   FLOWER_MOVE_MS      = 200;   // flowerUp/Down/BumpCommand wait this long for the servo
+    public static final long   FLOWER_MOVE_MS      = 200;   // flowerUp/DownCommand wait this long for the servo
 
     public enum FlowerPosition {
-        UP(FLOWER_UP, "UP"), DOWN(FLOWER_DOWN, "DN"), BUMPER(FLOWER_BUMPER, "BMP");
+        UP(FLOWER_UP, "UP"), DOWN(FLOWER_DOWN, "DN");
         public final double servo;
         public final String shortName;
         FlowerPosition(double servo, String shortName) { this.servo = servo; this.shortName = shortName; }
@@ -336,7 +334,7 @@ public class IntakeSubsystem extends SubsystemBase {
         } else if (sim != null) {
             opMode.telemetry.addLine("SIMULATED BALL SENSORS");
         }
-        // Balls : 3  [ - X X X ]  INTAKING  PACKED  flwr UP   (UP / DN / BMP)
+        // Balls : 3  [ - X X X ]  INTAKING  PACKED  flwr UP   (UP / DN)
         opMode.telemetry.addData("Balls", "%d  [ %s]  %s%s  flwr %s", ballCount, pattern,
                 (autoEjecting ? mode + " +AUTO EJECT" : mode.toString()) + (isInferredFull() ? "(1+4)" : ""),
                 isPacked() ? "  PACKED" : "", flowerPosition.shortName);
@@ -356,7 +354,7 @@ public class IntakeSubsystem extends SubsystemBase {
 
     // == Flower Intake ========================================================
 
-    /** Move the flower servo to UP, DOWN or BUMPER. */
+    /** Move the flower servo to UP or DOWN. */
     public void setFlower(FlowerPosition position) {
         flowerPosition = position;
         if (flower != null) flower.setPosition(position.servo);
@@ -365,7 +363,7 @@ public class IntakeSubsystem extends SubsystemBase {
     /** Flower servo DOWN (true) or UP (false). */
     public void setFlowerDown(boolean down) { setFlower(down ? FlowerPosition.DOWN : FlowerPosition.UP); }
 
-    /** DOWN goes UP; UP or BUMPER goes DOWN. */
+    /** DOWN goes UP; UP goes DOWN. */
     public void toggleFlower()       { setFlowerDown(flowerPosition != FlowerPosition.DOWN); }
     public FlowerPosition getFlower() { return flowerPosition; }
 
@@ -778,13 +776,6 @@ public class IntakeSubsystem extends SubsystemBase {
     public Command flowerDownCommand() {
         return new SequentialCommandGroup(
                 new InstantCommand(() -> setFlowerDown(true)), new WaitCommand(FLOWER_MOVE_MS));
-    }
-
-    /** Flower to BUMPER (auto: deflects nectars off the front while driving); ends FLOWER_MOVE_MS
-     *  later, once the servo has had time to get there. */
-    public Command flowerBumpCommand() {
-        return new SequentialCommandGroup(
-                new InstantCommand(() -> setFlower(FlowerPosition.BUMPER)), new WaitCommand(FLOWER_MOVE_MS));
     }
 
     public Command passCommand() {

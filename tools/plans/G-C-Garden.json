@@ -13,23 +13,14 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Garden close",
-      "pointId": "p17",
-      "x": 12.5,
-      "y": 14,
-      "headingDeg": 270,
+      "point": "Tilt check",
+      "pointId": "p3",
+      "x": 24,
+      "y": 24,
+      "headingDeg": -90,
       "maxSpeed": 0,
-      "via": [
-        {
-          "x": 23.5,
-          "y": 14
-        },
-        {
-          "x": 19,
-          "y": 13.5
-        }
-      ],
-      "timeoutMs": 2800,
+      "via": [],
+      "timeoutMs": 2700,
       "move": "g2",
       "part": "goto",
       "untilStopped": true
@@ -50,15 +41,20 @@
       "y": 6.5,
       "headingDeg": -90,
       "maxSpeed": 0,
-      "via": [],
-      "timeoutMs": 2500,
+      "via": [
+        {
+          "x": 8.5,
+          "y": 15
+        }
+      ],
+      "timeoutMs": 3000,
       "untilStopped": true,
       "move": "g3",
       "part": "goto"
     },
     {
       "type": "collect",
-      "timeoutMs": 1500,
+      "timeoutMs": 2000,
       "jiggleMs": 0,
       "move": "g3",
       "part": "collect"
@@ -95,34 +91,54 @@
           "part": "shoot"
         },
         {
-          "type": "flower",
-          "position": "down",
-          "move": "g10",
-          "part": "flower"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Left flower",
-          "pointId": "p6",
-          "x": 15.5,
-          "y": 48,
-          "headingDeg": 180,
-          "maxSpeed": 0,
-          "via": [
+          "type": "parallel",
+          "blocks": [
             {
-              "x": 20,
-              "y": 28
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "wait",
+                  "ms": 300,
+                  "move": "g10",
+                  "part": "dnWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "down",
+                  "move": "g10",
+                  "part": "flower"
+                }
+              ],
+              "move": "g10",
+              "part": "dnSeq"
             },
             {
-              "x": 29.5,
-              "y": 48
+              "type": "goto",
+              "label": "",
+              "point": "Left flower",
+              "pointId": "p6",
+              "x": 15.5,
+              "y": 48,
+              "headingDeg": 180,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 23,
+                  "y": 30.5
+                },
+                {
+                  "x": 24.5,
+                  "y": 49.5
+                }
+              ],
+              "timeoutMs": 3100,
+              "untilStopped": true,
+              "move": "g10",
+              "part": "in"
             }
           ],
-          "timeoutMs": 3100,
-          "untilStopped": true,
           "move": "g10",
-          "part": "in"
+          "part": "dnPar"
         },
         {
           "type": "collect",
@@ -144,12 +160,19 @@
             {
               "type": "goto",
               "label": "",
-              "x": 30,
-              "y": 36,
-              "headingDeg": 90,
+              "point": "Tilt check",
+              "pointId": "p3",
+              "x": 24,
+              "y": 24,
+              "headingDeg": -90,
               "maxSpeed": 0,
-              "via": [],
-              "timeoutMs": 2800,
+              "via": [
+                {
+                  "x": 24.5,
+                  "y": 49
+                }
+              ],
+              "timeoutMs": 3100,
               "move": "g11",
               "part": "goto",
               "untilStopped": true
@@ -159,7 +182,7 @@
               "blocks": [
                 {
                   "type": "wait",
-                  "ms": 650,
+                  "ms": 200,
                   "move": "g11",
                   "part": "upWait"
                 },
@@ -199,8 +222,17 @@
           "y": 96,
           "headingDeg": 90,
           "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 3800,
+          "via": [
+            {
+              "x": 23.5,
+              "y": 38
+            },
+            {
+              "x": 20,
+              "y": 89
+            }
+          ],
+          "timeoutMs": 4000,
           "move": "g12",
           "part": "goto",
           "untilStopped": true
@@ -221,34 +253,54 @@
           "part": "shoot"
         },
         {
-          "type": "flower",
-          "position": "down",
-          "move": "g6",
-          "part": "flower"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Left flower",
-          "pointId": "p6",
-          "x": 15.5,
-          "y": 48,
-          "headingDeg": 180,
-          "maxSpeed": 0,
-          "via": [
+          "type": "parallel",
+          "blocks": [
             {
-              "x": 20,
-              "y": 28
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "wait",
+                  "ms": 300,
+                  "move": "g6",
+                  "part": "dnWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "down",
+                  "move": "g6",
+                  "part": "flower"
+                }
+              ],
+              "move": "g6",
+              "part": "dnSeq"
             },
             {
-              "x": 29.5,
-              "y": 48
+              "type": "goto",
+              "label": "",
+              "point": "Left flower",
+              "pointId": "p6",
+              "x": 15.5,
+              "y": 48,
+              "headingDeg": 180,
+              "maxSpeed": 0,
+              "via": [
+                {
+                  "x": 23,
+                  "y": 30.5
+                },
+                {
+                  "x": 24.5,
+                  "y": 49.5
+                }
+              ],
+              "timeoutMs": 3100,
+              "untilStopped": true,
+              "move": "g6",
+              "part": "in"
             }
           ],
-          "timeoutMs": 3100,
-          "untilStopped": true,
           "move": "g6",
-          "part": "in"
+          "part": "dnPar"
         },
         {
           "type": "collect",
@@ -270,12 +322,19 @@
             {
               "type": "goto",
               "label": "",
-              "x": 30,
-              "y": 36,
-              "headingDeg": 90,
+              "point": "Tilt check",
+              "pointId": "p3",
+              "x": 24,
+              "y": 24,
+              "headingDeg": -90,
               "maxSpeed": 0,
-              "via": [],
-              "timeoutMs": 2800,
+              "via": [
+                {
+                  "x": 24.5,
+                  "y": 49
+                }
+              ],
+              "timeoutMs": 3100,
               "move": "g7",
               "part": "goto",
               "untilStopped": true
@@ -285,7 +344,7 @@
               "blocks": [
                 {
                   "type": "wait",
-                  "ms": 650,
+                  "ms": 200,
                   "move": "g7",
                   "part": "upWait"
                 },
@@ -319,8 +378,17 @@
           "y": 96,
           "headingDeg": 90,
           "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 3800,
+          "via": [
+            {
+              "x": 23.5,
+              "y": 38
+            },
+            {
+              "x": 20,
+              "y": 89
+            }
+          ],
+          "timeoutMs": 4000,
           "move": "g8",
           "part": "goto",
           "untilStopped": true
@@ -389,7 +457,7 @@
     "park": {
       "at": "right"
     },
-    "spots": "computed"
+    "spots": "fixed"
   },
   "moves": [
     {
@@ -400,7 +468,7 @@
     {
       "id": "g2",
       "move": "shootAt",
-      "at": "gardenClose"
+      "at": "tiltCheck"
     },
     {
       "id": "g3",
@@ -426,7 +494,7 @@
         {
           "id": "g11",
           "move": "waitUpAt",
-          "at": "xy:30,36",
+          "at": "tiltCheck",
           "waitMs": 0,
           "shot": [],
           "timedOut": []
@@ -455,7 +523,7 @@
         {
           "id": "g7",
           "move": "shootAt",
-          "at": "xy:30,36"
+          "at": "tiltCheck"
         },
         {
           "id": "g8",

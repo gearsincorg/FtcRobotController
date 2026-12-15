@@ -3,5 +3,5 @@
   "robotWidthIn": 12,
   "robotClearanceIn": 1,
   "robotCenterAheadIn": 1.5,
-  "snapToPoints": true
+  "snapToPoints": false
 }

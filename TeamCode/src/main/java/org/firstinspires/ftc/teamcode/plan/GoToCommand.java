@@ -48,7 +48,7 @@ import java.util.List;
  * follower's own cap, then the ramp) and puts it back when it finishes.  Pedro's maxDecelerationConstraint
  * is meant to do this but doesn't work (ForesightConfig.md).
  *
- * Pulsed braking (2026-12-07; PULSE_BRAKE): from speed, the end of a move is braked by switching the motors
+ * Pulsed braking (2026-12-07; PULSE_BRAKE; not on a goto that ends until stopped, since 2026-12-15): from speed, the end of a move is braked by switching the motors
  * between brake and coast, loop by loop, which stopped from 66 in/s at about 105 in/s^2 without tipping
  * (all four braking, or Pedro's reverse power, is about 200 and tips it).  It starts when the distance left is
  * what a PULSE_DECEL_IN_S2 stop needs, but ONLY if the rest of the path is nearly straight (PULSE_MAX_BEND_IN),
@@ -236,7 +236,9 @@ public class GoToCommand extends CommandBase {
         }
         inner.execute();
         limitSpeed();
-        if (PULSE_BRAKE && !pulsed && timeToPulse()) {
+        // (2026-12-15, Mr Phil) no pulsed braking on a goto that ends until stopped, i.e. one that runs into a wall or
+        // flower: it must arrive with real power to fully engage; the pulse stopped it 1.5-2.7 in short of the flower
+        if (PULSE_BRAKE && !pulsed && !legs.get(legs.size() - 1).untilStopped && timeToPulse()) {
             pulsing = true;
             pulsed = true;
             pulseBrake = true;

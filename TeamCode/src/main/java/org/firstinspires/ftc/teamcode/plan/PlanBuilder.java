@@ -31,7 +31,7 @@ import org.json.JSONObject;
  *   collect    timeoutMs (2000), jiggleMs (0): wait for a full intake, jiggling for jiggleMs
  *   jiggle     ms (1000): strafe left/right to shake balls in (JiggleCommand); usually inside a parallel
  *   prune      power (0.4), ms (250)
- *   flower     position: up | down | bump (required)
+ *   flower     position: up | down (required)
  *   wait       ms (1000)
  *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now;
  *              remember (flag name, optional): that flag is SET when the hive is tipped
@@ -124,7 +124,7 @@ public class PlanBuilder {
                 switch (b.getString("position")) {
                     case "up":   return robot.intake.flowerUpCommand();
                     case "down": return robot.intake.flowerDownCommand();
-                    default:     return robot.intake.flowerBumpCommand();
+                    default:     throw new IllegalArgumentException("flower position must be up or down");
                 }
             case "wait":
                 return new WaitCommand(b.optLong("ms", 1000));

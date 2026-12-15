@@ -197,8 +197,8 @@ public class AutoPlan {
                     break;
                 case "flower":
                     String pos = b.getString("position");
-                    if (!pos.equals("up") && !pos.equals("down") && !pos.equals("bump"))
-                        throw new Exception(at + ": position must be up, down or bump");
+                    if (!pos.equals("up") && !pos.equals("down"))
+                        throw new Exception(at + ": position must be up or down");
                     break;
                 case "checkHive":
                     check(b.getJSONArray("ifUp"), at + ".ifUp");

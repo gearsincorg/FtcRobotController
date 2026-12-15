@@ -91,7 +91,7 @@ computed as if no move went faster than 40 in/s. `moves.js` is the source.
 - `collect t/j`: timeout / jiggle ms
 - `prune P ms`
 - `wait ms`
-- `flower up|down|bump`
+- `flower up|down`
 - `shoot [min]`: `minShootTimeMs`
 - `parallel {…}`, `sequence {…}`, `path {…}`, `checkHive remember=… {up: … | tipped: …}`
 
@@ -129,7 +129,7 @@ The flower is UP from init.
 - `topFlowerShot` with `flowerDown = onTheWay` (2026-12-07): `parallel(goto, flower down)`, or with `flowerDelayMs`
   `parallel(goto, sequence(wait flowerDelayMs, flower down))`, then `shoot`; the flower is then down, so a
   `topFlowerCycle` can follow (e.g. a Mary plan arriving from Park right). The tool sticks out ~6 in while it is down,
-  so use the delay to keep it up until the robot is clear (the `cross` move bumps then lowers it after 1.6-1.8 s).
+  so use the delay to keep it up until the robot is clear (the `cross` move lowers it on the way, at least 1 s before the path ends).
 - A shot at the garden end is a first-tip shot (H1).
 
 ### Raw blocks
@@ -207,7 +207,7 @@ Built-in flower rules (F1–F4):
 - Only the drive: no shot, no flower change. The robot runs it as a plain `goto` block.
 
 ### `flower(position)` (Stinger: **flower**)
-- Only `flower up | down | bump`. A `topFlowerCycle` is offered once the flower is down (at Top flower Shot / Loading
+- Only `flower up | down`. A `topFlowerCycle` is offered once the flower is down (at Top flower Shot / Loading
   shot 1 with the flower up, Stinger shows it grayed out with the tip "lower Flower to enable"; since 2026-12-10).
 
 ### `waitForUp(at, timeoutMs, fallback)` (Stinger: **wait for up, shoot at**)
@@ -228,10 +228,10 @@ Built-in flower rules (F1–F4):
 
 ### `cross(direction, from)`: change ends on the x ≈ 32 lane (between the alliance wall and the hive legs)
 - **`toLoading`** (from `leftFlower`, `gardenCorner` or `tiltCheck`): one goto to Top flower Shot on the standard route
-  `routes.topFlowerShot[from]`, with the flower bumped and then lowered on the way (2026-12-14; it was a path through
+  `routes.topFlowerShot[from]`, with the flower lowered on the way (down at least 1 s before the end) (2026-12-14; it was a path through
   the Flower lane point, left over from the old fast-then-slow driving):
   ```
-  parallel { goto [Top flower Shot] (route from routes.js) ; sequence { flower bump ; wait 1800 (1600 from leftFlower) ; flower down } }
+  parallel { goto [Top flower Shot] (route from routes.js) ; sequence { wait (drive time - 1.2 s, 0 if shorter) ; flower down } }
   ```
 - **`toGarden` from `topFlowerShot`**: `goto [Garden lane](32,56,h-180) via 33.5,118;32.5,101 max50 t3000`. It is
   normally followed by `harvest(leftFlower, from gardenLane)`.
@@ -373,7 +373,7 @@ both).
    that already used the old route keep their path as a tuned value when next opened, until Reset tuned values.
    Also routed: the Garden corner approach (`routes.gardenCorner`) and leg 1 of the Left flower approach, to its
    staging point (`routes.leftStage`); leg 2, the straight square run in to the flower (F2), stays fixed. Not routed
-   (fixed in `moves.js`): cross (its flower-bump wait is timed to the path) and the top flower cycle.
+   (fixed in `moves.js`): cross (its flower-down wait is timed to the path, down at least 1 s before the end) and the top flower cycle.
 5. Check the time and warnings, run `python tools/playbook/check.py tools/plans/<name>.json`, Save, commit, push with
    `python tools/plan_push.py push`.
 6. A new kind of move goes into `moves.js` (the move's case in `build()`), then `node tools/planner/moves_test.js` must

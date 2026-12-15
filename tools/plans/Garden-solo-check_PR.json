@@ -159,62 +159,88 @@
           "part": "shoot"
         },
         {
-          "type": "flower",
-          "position": "up",
-          "move": "m7",
-          "part": "flower"
-        },
-        {
-          "type": "flower",
-          "position": "down",
-          "move": "m19",
-          "part": "flower"
-        },
-        {
-          "type": "path",
+          "type": "parallel",
           "blocks": [
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower approach",
-              "pointId": "p26",
-              "x": 24,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 40,
-              "via": [
+              "type": "sequence",
+              "blocks": [
                 {
-                  "x": 28.5,
-                  "y": 108
+                  "type": "wait",
+                  "ms": 200,
+                  "move": "m19",
+                  "part": "raiseWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "up",
+                  "move": "m19",
+                  "part": "raiseUp"
+                },
+                {
+                  "type": "wait",
+                  "ms": 1600,
+                  "move": "m19",
+                  "part": "lowerWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "down",
+                  "move": "m19",
+                  "part": "lowerDown"
                 }
               ],
-              "timeoutMs": 3500,
               "move": "m19",
-              "part": "stage"
+              "part": "raiseSeq"
             },
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower",
-              "pointId": "p6",
-              "x": 15.5,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 30,
-              "via": [
+              "type": "path",
+              "blocks": [
                 {
-                  "x": 23,
-                  "y": 48
+                  "type": "goto",
+                  "label": "",
+                  "point": "Left flower approach",
+                  "pointId": "p26",
+                  "x": 24,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 40,
+                  "via": [
+                    {
+                      "x": 28.5,
+                      "y": 108
+                    }
+                  ],
+                  "timeoutMs": 3500,
+                  "move": "m19",
+                  "part": "stage"
+                },
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Left flower",
+                  "pointId": "p6",
+                  "x": 15.5,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 30,
+                  "via": [
+                    {
+                      "x": 23,
+                      "y": 48
+                    }
+                  ],
+                  "timeoutMs": 1100,
+                  "untilStopped": true,
+                  "move": "m19",
+                  "part": "contact"
                 }
               ],
-              "timeoutMs": 1100,
-              "untilStopped": true,
               "move": "m19",
-              "part": "contact"
+              "part": "path"
             }
           ],
           "move": "m19",
-          "part": "path"
+          "part": "raisePar"
         },
         {
           "type": "collect",
@@ -422,62 +448,88 @@
           "part": "shoot"
         },
         {
-          "type": "flower",
-          "position": "up",
-          "move": "m10",
-          "part": "flower"
-        },
-        {
-          "type": "flower",
-          "position": "down",
-          "move": "m11",
-          "part": "flower"
-        },
-        {
-          "type": "path",
+          "type": "parallel",
           "blocks": [
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower approach",
-              "pointId": "p26",
-              "x": 24,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 40,
-              "via": [
+              "type": "sequence",
+              "blocks": [
                 {
-                  "x": 28.5,
-                  "y": 108
+                  "type": "wait",
+                  "ms": 200,
+                  "move": "m11",
+                  "part": "raiseWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "up",
+                  "move": "m11",
+                  "part": "raiseUp"
+                },
+                {
+                  "type": "wait",
+                  "ms": 1600,
+                  "move": "m11",
+                  "part": "lowerWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "down",
+                  "move": "m11",
+                  "part": "lowerDown"
                 }
               ],
-              "timeoutMs": 3500,
               "move": "m11",
-              "part": "stage"
+              "part": "raiseSeq"
             },
             {
-              "type": "goto",
-              "label": "",
-              "point": "Left flower",
-              "pointId": "p6",
-              "x": 15.5,
-              "y": 48,
-              "headingDeg": 180,
-              "maxSpeed": 30,
-              "via": [
+              "type": "path",
+              "blocks": [
                 {
-                  "x": 23,
-                  "y": 48
+                  "type": "goto",
+                  "label": "",
+                  "point": "Left flower approach",
+                  "pointId": "p26",
+                  "x": 24,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 40,
+                  "via": [
+                    {
+                      "x": 28.5,
+                      "y": 108
+                    }
+                  ],
+                  "timeoutMs": 3500,
+                  "move": "m11",
+                  "part": "stage"
+                },
+                {
+                  "type": "goto",
+                  "label": "",
+                  "point": "Left flower",
+                  "pointId": "p6",
+                  "x": 15.5,
+                  "y": 48,
+                  "headingDeg": 180,
+                  "maxSpeed": 30,
+                  "via": [
+                    {
+                      "x": 23,
+                      "y": 48
+                    }
+                  ],
+                  "timeoutMs": 1100,
+                  "untilStopped": true,
+                  "move": "m11",
+                  "part": "contact"
                 }
               ],
-              "timeoutMs": 1100,
-              "untilStopped": true,
               "move": "m11",
-              "part": "contact"
+              "part": "path"
             }
           ],
           "move": "m11",
-          "part": "path"
+          "part": "raisePar"
         },
         {
           "type": "collect",
@@ -525,7 +577,7 @@
             {
               "type": "shoot",
               "minShootTimeMs": 0,
-              "transferOnly": false,
+              "transferOnly": true,
               "move": "m20",
               "part": "shoot"
             },

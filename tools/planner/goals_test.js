@@ -143,7 +143,7 @@ for (const at of ['loading', 'corner']) {
   for (const h of goals.harvest) h.shootHere = true;
   const e = GO.expand(goals, POINTS), flat = []; (function w(l) { for (const m of l) { flat.push(m); for (const k of (PB.KINDS[m.move] || {}).lists || []) w(m[k] || []); } })(e.moves);
   ok(!GO.SHOOT_HERE.leftFlower && !GO.SHOOT_HERE.preload, 'SW1: never at Left flower or Alliance P/L (the angle is too steep)');
-  ok(flat.some(m => m.move === 'topFlowerCycle' && m.shoot === 'atFlower'), 'TP2: Top flower shoots while collecting for the loading side');
+  ok(!GO.SHOOT_HERE.topFlower, 'TP2: no shooting while collecting at Top flower any more (2026-12-15): the first shot is at the flower, with the minimum time');
   ok(!PB.build({ moves: e.moves }, POINTS).errors.length, 'SW1: builds without errors');
   const SG = require('./suggest.js'), r = SG.suggest(GO.doEverything('garden'), POINTS, { budget: 60 });
   ok(r.base.ok && r.tried > 10, 'Suggest: evaluates the plan and its variations');

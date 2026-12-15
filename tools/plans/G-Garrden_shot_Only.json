@@ -58,7 +58,7 @@
     "park": {
       "at": "none"
     },
-    "spots": "computed"
+    "spots": "fixed"
   },
   "moves": [
     {

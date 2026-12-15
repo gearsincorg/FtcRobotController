@@ -43,7 +43,7 @@
     "park": {
       "at": "left"
     },
-    "spots": "computed"
+    "spots": "fixed"
   },
   "moves": [
     {

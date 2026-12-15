@@ -128,14 +128,13 @@ def cross_to_loading(frm):
     if frm == 'leftFlower':
         legs = path(G('Garden lane', 90, [(28, 48.5), (31.0172, 52)], 30), G('Flower lane', 90, (), 55),
                     G('Top flower Shot', 90, [(35.5, 122.5), (49.5, 111.5)], 40))
-        bump = 1600
     elif frm == 'gardenCorner':   # from the corner: swing out east into the lane first
         legs = path(G('Flower lane', 90, [(34, 20)], 55), G('Top flower Shot', 90, [(35.5, 123.5), (49.5, 110.5)], 40))
-        bump = 1800
     else:   # from Tilt check
         legs = path(G('Flower lane', 90, [(34, 45)], 55), G('Top flower Shot', 90, [(35.5, 123.5), (49.5, 110.5)], 40))
-        bump = 1800
-    return [par(legs, seq(flower('bump'), wait(bump), flower('down')))]
+    # 2026-12-15: no bump position any more; the flower goes down at the start of the drive, which is at least 1 s
+    # before the path ends (the planner's cross move times it later when the drive is long)
+    return [par(legs, flower('down'))]
 
 
 def cross_to_garden():

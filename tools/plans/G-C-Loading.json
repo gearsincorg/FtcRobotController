@@ -19,7 +19,12 @@
       "y": 120,
       "headingDeg": 90,
       "maxSpeed": 0,
-      "via": [],
+      "via": [
+        {
+          "x": 56.5,
+          "y": 121
+        }
+      ],
       "timeoutMs": 2800,
       "move": "g2",
       "part": "goto",
@@ -64,39 +69,33 @@
           "part": "in"
         },
         {
-          "type": "parallel",
-          "blocks": [
-            {
-              "type": "sequence",
-              "blocks": [
-                {
-                  "type": "collect",
-                  "timeoutMs": 1000,
-                  "jiggleMs": 1000,
-                  "move": "g5",
-                  "part": "collect"
-                },
-                {
-                  "type": "prune",
-                  "power": 0.4,
-                  "ms": 250,
-                  "move": "g5",
-                  "part": "prune"
-                }
-              ],
-              "move": "g5",
-              "part": "seq"
-            },
-            {
-              "type": "shoot",
-              "minShootTimeMs": 1500,
-              "transferOnly": false,
-              "move": "g5",
-              "part": "shoot"
-            }
-          ],
+          "type": "collect",
+          "timeoutMs": 1000,
+          "jiggleMs": 1000,
           "move": "g5",
-          "part": "par"
+          "part": "collect"
+        },
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Top flower Shot",
+          "pointId": "p19",
+          "x": 48,
+          "y": 120,
+          "headingDeg": 90,
+          "maxSpeed": 0,
+          "via": [],
+          "timeoutMs": 2500,
+          "move": "g5",
+          "part": "out",
+          "untilStopped": true
+        },
+        {
+          "type": "shoot",
+          "minShootTimeMs": 1500,
+          "transferOnly": false,
+          "move": "g5",
+          "part": "shoot"
         },
         {
           "type": "parallel",
@@ -121,7 +120,7 @@
               "blocks": [
                 {
                   "type": "wait",
-                  "ms": 650,
+                  "ms": 200,
                   "move": "g6",
                   "part": "upWait"
                 },
@@ -204,7 +203,7 @@
     "park": {
       "at": "left"
     },
-    "spots": "computed"
+    "spots": "fixed"
   },
   "moves": [
     {
@@ -226,8 +225,7 @@
         {
           "id": "g5",
           "move": "topFlowerCycle",
-          "firstShot": "no",
-          "shoot": "atFlower"
+          "firstShot": "no"
         },
         {
           "id": "g6",

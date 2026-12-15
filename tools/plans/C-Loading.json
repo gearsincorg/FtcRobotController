@@ -105,24 +105,44 @@
           "part": "shoot"
         },
         {
-          "type": "flower",
-          "position": "up",
-          "move": "m3",
-          "part": "flower"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Park left",
-          "pointId": "p9",
-          "x": 11.5,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 3200,
+          "type": "parallel",
+          "blocks": [
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Park left",
+              "pointId": "p9",
+              "x": 11.5,
+              "y": 120,
+              "headingDeg": 90,
+              "maxSpeed": 0,
+              "via": [],
+              "timeoutMs": 3200,
+              "move": "m4",
+              "part": "goto"
+            },
+            {
+              "type": "sequence",
+              "blocks": [
+                {
+                  "type": "wait",
+                  "ms": 200,
+                  "move": "m4",
+                  "part": "upWait"
+                },
+                {
+                  "type": "flower",
+                  "position": "up",
+                  "move": "m4",
+                  "part": "flowerUp"
+                }
+              ],
+              "move": "m4",
+              "part": "upSeq"
+            }
+          ],
           "move": "m4",
-          "part": "goto"
+          "part": "upPar"
         }
       ],
       "ifTipped": [

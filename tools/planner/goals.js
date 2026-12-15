@@ -63,7 +63,7 @@ const VOLLEYS = { garden: 1, loading: 2 };   // volleys of ours that tip a side 
 
 // Shot spots by side (today's fixed spots; SH2 / computed spots come in a later phase).  Garden: Tilt check first
 // (in the shot band), loading: Top flower Shot first (on the way to and from most harvests).
-const SPOTS = { garden: ['tiltCheck', 'gardenClose', 'gardenShot', 'gardenShot2'],
+const SPOTS = { garden: ['tiltCheck', 'gardenClose', 'gardenShot', 'gardenShot2', 'gardenShot3'],
                 loading: ['topFlowerShot', 'loadingShot1', 'flowerLane'] };
 // The place each harvest leaves the robot (moves.js locations)
 const HARVEST_END = { gardenCorner: 'gardenCorner', leftFlower: 'leftFlower', preload: 'preload', cornerPL: 'cornerPL',
@@ -78,7 +78,8 @@ const PL_SOURCES = ['preload', 'cornerPL'];
 // Shoot where you collect (rules SW1, TP2; 2026-12-14, not yet tried on the field): harvests that end within shooting
 // range of the goal at their end can shoot there (the turret aims, so the heading doesn't matter); the side they shoot.
 // Not Left flower or Alliance P/L: the angle to the goal is too steep there (Mr Phil, 2026-12-14)
-const SHOOT_HERE = { cornerPL: 'loading', topFlower: 'loading' };
+// (topFlower was in it until 2026-12-15: shooting while collecting there is gone, the first shot at the flower comes first)
+const SHOOT_HERE = { cornerPL: 'loading' };
 const allowed = (at, source) => !(LOADING_STARTS.includes(at) && PL_SOURCES.includes(source));
 
 const shotDefault = () => ({ delayMs: 0, condition: 'now', waitMs: 0 });
@@ -146,6 +147,9 @@ function expand(goals, points) {
   // 'computed' (SH2): the cheapest spot in range (bestSpot).  st: the branch's state (for the next place), if known
   function spotFor(side, at, st) {
     const list = SPOTS[side];
+    // leaving Corner harvest for the garden side hive (2026-12-15, Mr Phil): ALWAYS Garden shot 3, whatever else is
+    // cheaper (he moves that point as the shot data comes in)
+    if (side === 'garden' && at === 'cornerPL') return 'gardenShot3';
     if (g.spots === 'computed') { const b = bestSpot(side, at, st); if (b) return b; }
     if (list.includes(at)) return at;
     return list.find(s => ROUTES[s] && ROUTES[s][at]) || list[0];
@@ -252,9 +256,9 @@ function expand(goals, points) {
       const there = !shotFirst && (st.at === 'topFlowerShot' || st.at === 'loadingShot1');
       if (there && !st.flowerDown) out.push(mv({ move: 'flower', position: 'down' }));
       out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: shotFirst ? 'atFlower' : 'no' }, there ? {} : { approach: 'direct' },
-        hold ? { shoot: 'no' } : h.shootHere ? { shoot: 'atFlower' } : {})));
+        hold ? { shoot: 'no' } : {})));
       // shot at the flower: the cycle ends there (no drive back out to Top flower Shot, 2026-12-14, Mr Phil)
-      st.at = !hold && h.shootHere ? 'topFlower' : 'topFlowerShot'; st.flowerDown = false; st.here = null;
+      st.at = 'topFlowerShot'; st.flowerDown = false; st.here = null;
       return !hold;
     }
     out.push(mv(Object.assign({ move: 'harvest', source: h.source }, h.source === 'leftFlower' ? { approach: 'direct' } : {})));   // LF1

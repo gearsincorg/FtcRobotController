@@ -26,7 +26,7 @@ Rule ids (as in PLAYBOOK.md):
   T3 every run fits in 30 s (expected time, as the planner estimates it; worst case = every goto
      taking its full timeout is listed too)
   O1 no goto's footprint touches the hive legs (as the planner's obstacle check)
-  S2 a shoot with a minimum shoot time (minShootTimeMs > 0) only straight after collecting at Top flower
+  S2 a shoot with a minimum shoot time (minShootTimeMs > 0) only at Top flower or straight after collecting there
      (pollen released from the flower arrives with gaps that would end the volley early); else a plain shoot
   GC1 a shoot whose next action is the drive into Garden corner is transfer only (transferOnly), or it
      also shoots the garden pollen as the intake takes it in
@@ -483,7 +483,9 @@ def check_plan(path):
                 x, y, h = nx, ny, nh
             elif kind == 'shoot':
                 min_ms = ev[1].get('minShootTimeMs') or 0
-                if min_ms > 0 and last_collect != 'Top flower':
+                # (2026-12-15: the first shot AT the Top flower, before its collect, has the minimum time: it gives the flower
+                # time to dump into the intake, which only runs once a ball has been shot)
+                if min_ms > 0 and last_collect != 'Top flower' and math.dist((x, y), (48.0, 129.0)) > 12:
                     add('S2', f"shoot at {here_name(x, y)} has minShootTimeMs {min_ms:g} but doesn't follow a Top flower collect (use a plain shoot)", labels)
                 last_collect = None
                 gc1_shoot = None if ev[1].get('transferOnly') else here_name(x, y)

@@ -73,7 +73,7 @@ public class VisionSubsystem extends SubsystemBase {
     //          scrcpy running, more.
     //  false : no preview is drawn (the camera still streams to the
     //          processors); scrcpy shows no camera picture.
-    private static final boolean LIVE_VIEW = true;
+    private static final boolean LIVE_VIEW = false;
 
     // #########################################################################
     // ##  END OF FEATURE SWITCHES

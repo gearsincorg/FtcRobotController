@@ -62,6 +62,12 @@ window.PLAN_POINTS = {
       "y": 24
     },
     {
+      "id": "p35",
+      "name": "Garden shot 3",
+      "x": 29.5,
+      "y": 29
+    },
+    {
       "id": "p10",
       "name": "L1",
       "x": 58,
@@ -138,12 +144,6 @@ window.PLAN_POINTS = {
       "name": "Top flower Shot",
       "x": 48,
       "y": 120
-    },
-    {
-      "id": "p35",
-      "name": "Garden shot 3",
-      "x": 30.5,
-      "y": 32
     }
   ]
 };

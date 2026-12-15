@@ -274,7 +274,7 @@ const SCHEMA = {
   collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0]] },
   jiggle:     { label: 'jiggle',     fields: [['ms','num',1000]] },
   prune:      { label: 'prune',      fields: [['power','num',0.4],['ms','num',250]] },
-  flower:     { label: 'flower',     fields: [['position','select','down',['up','down','bump']]] },
+  flower:     { label: 'flower',     fields: [['position','select','down',['up','down']]] },
   wait:       { label: 'wait',       fields: [['ms','num',1000]] },
   checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [['remember','text','']] },   // remember: optional flag name, set when the hive is tipped
   setFlag:    { label: 'set flag',   fields: [['flag','text','']] },
