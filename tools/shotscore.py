@@ -4,7 +4,7 @@ On the robot a scorer presses gamepad 2 once per ball: L1 miss, L2 hit, Share un
 (util/ShotScorer, in teleop, auto and Shooter Calibration).  Each press is a row in
 /sdcard/FIRST/shot_scores/<OpMode>_<stamp>.csv with where the robot was when that ball left.
 
-    python tools/shotscore.py            pull new files into tools/shot_scores/ (commit them), rebuild
+    python tools/shotscore.py            pull new files into BiobuzzLogs/shot_scores/ (commit them), rebuild
                                          tools/planner/shotmap.js (commit it) and print hit rates
     python tools/shotscore.py --no-pull  only rebuild and print, from the files already here
 
@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shotcal import find_adb  # noqa: E402  (same ADB lookup as shotcal.py)
 
 ROOT = Path(__file__).resolve().parent.parent
-LOCAL = ROOT / "tools" / "shot_scores"
+from datarepo import data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
+LOCAL = data_dir("shot_scores")
 MAP_JS = ROOT / "tools" / "planner" / "shotmap.js"
 HUB_DIR = "/sdcard/FIRST/shot_scores"
 GOALS = {"garden": (59.375, 55.5, -1), "loading": (59.375, 88.5, 1)}   # field.js GOALS, and the way each goal faces
@@ -97,7 +98,7 @@ def table(title, shots, key, bands):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--no-pull", action="store_true", help="don't use ADB: rebuild from tools/shot_scores only")
+    ap.add_argument("--no-pull", action="store_true", help="don't use ADB: rebuild from BiobuzzLogs/shot_scores only")
     args = ap.parse_args()
     if not args.no_pull:
         pull()

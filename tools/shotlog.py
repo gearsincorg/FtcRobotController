@@ -3,18 +3,18 @@
 
 Every opmode run that uses BiobuzzRobot writes one CSV row per loop to
 /sdcard/FIRST/shooter_log/<OpMode>_<yyyyMMdd-HHmmss>.csv on the Control Hub (newest 10 kept).
-This tool pulls one into tools/logs/ (the CSV is git-ignored) and writes tools/logs/<name>.html (committed): flywheel
+This tool pulls one into BiobuzzLogs/logs/ (the CSV is git-ignored) and writes BiobuzzLogs/logs/<name>.html (committed): flywheel
 target, commanded and actual RPM over time, with gate-open periods shaded, boost and ramp periods
 marked, and the ball count.  Hover for every value in that loop, including why a shot was blocked.
 It also prints a summary: loop time, and for each ball fired, how far the flywheel dipped and how
 long it took to get back within tolerance.
 
-Every run also rewrites tools/logs/index.html: a list of every log page in tools/logs/ (newest
+Every run also rewrites BiobuzzLogs/logs/index.html: a list of every log page in BiobuzzLogs/logs/ (newest
 first) with its opmode, date, time, duration and loop count, each linking to its page.  A CSV in
-tools/logs/ with no page yet gets its page made first.
+BiobuzzLogs/logs/ with no page yet gets its page made first.
 
 Usage:
-  python tools/shotlog.py              pull every hub log not yet in tools/logs (and the newest again,
+  python tools/shotlog.py              pull every hub log not yet in BiobuzzLogs/logs (and the newest again,
                                        in case it was still being written), plot them, summarise the
                                        newest, update the index
   python tools/shotlog.py --list       list the logs on the hub
@@ -42,7 +42,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shotcal import find_adb  # noqa: E402  (same ADB lookup as shotcal.py)
 
 ROOT = Path(__file__).resolve().parent.parent
-LOGS = ROOT / "tools" / "logs"
+from datarepo import data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
+LOGS = data_dir("logs")
 HUB_DIR = "/sdcard/FIRST/shooter_log"
 INDEX = LOGS / "index.html"
 RPM_TOLERANCE = 200          # ShooterSubsystem.RPM_TOLERANCE (isAtSpeed)
@@ -139,7 +140,7 @@ def median(xs):
 
 
 def times(write=False):
-    """Step 3 (2026-12-14): measured block times from every auto event log in tools/logs/events, against Stinger's
+    """Step 3 (2026-12-14): measured block times from every auto event log in BiobuzzLogs/logs/events, against Stinger's
     estimate.  --write stores them in tools/planner/measured.js, which Stinger, The Hive and check.py then use in place
     of their built-in SHOOT_S / SPINUP_S / collect times."""
     import csv
@@ -175,7 +176,7 @@ def times(write=False):
                     gotos.append((d, ms, drive_time(d)))
             if r.get("x"):
                 prev = (float(r["x"]), float(r["y"]))
-    print(f"{len(files)} auto event log(s) in tools/logs/events")
+    print(f"{len(files)} auto event log(s) in BiobuzzLogs/logs/events")
     def line(name, xs, now):
         if xs:
             print(f"  {name:28s} n {len(xs):3d}  median {median(xs):5.2f} s  (min {min(xs):.2f}, max {max(xs):.2f})"
@@ -247,7 +248,7 @@ def print_events(path):
 
 
 def pull_events(exe, show_all=False):
-    """Pull the auto event logs we don't have yet into tools/logs/events and print the new ones."""
+    """Pull the auto event logs we don't have yet into BiobuzzLogs/logs/events and print the new ones."""
     r = subprocess.run([exe, "shell", "ls", EVENTS_HUB_DIR], capture_output=True, text=True, timeout=15)
     names = sorted((n.strip() for n in r.stdout.split() if n.strip().endswith(".events.csv")),
                    key=lambda n: n.rsplit("_", 1)[-1])
@@ -269,7 +270,7 @@ def pull_events(exe, show_all=False):
 
 
 def pull_summaries(exe, show_all=False):
-    """Pull the summaries we don't have yet into tools/logs and print the new ones (all of them with show_all)."""
+    """Pull the summaries we don't have yet into BiobuzzLogs/logs and print the new ones (all of them with show_all)."""
     names = hub_summaries(exe)
     LOGS.mkdir(parents=True, exist_ok=True)
     new = []
@@ -749,7 +750,7 @@ def write_html(rows, src, quiet=False):
         print(f"\nPlot: {out}")
 
 
-# == Index of every log page in tools/logs =====================================
+# == Index of every log page in BiobuzzLogs/logs =====================================
 
 INDEX_PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -810,11 +811,14 @@ def fmt_duration(s):
 
 
 def build_index():
-    """Make a page for any CSV in tools/logs without one, then rewrite tools/logs/index.html."""
+    """Make a page for any CSV in BiobuzzLogs/logs without one, then rewrite BiobuzzLogs/logs/index.html."""
     if not LOGS.is_dir():
         return
     for csv_path in sorted(LOGS.glob("*.csv")):
         if not csv_path.with_suffix(".html").exists():
+            with open(csv_path, newline="") as f:
+                if "shooter_mode" not in f.readline():
+                    continue   # empty, or not a shooter log (e.g. a calibration CSV left here)
             rows = read_rows(csv_path)
             if rows:
                 write_html(rows, csv_path, quiet=True)
@@ -955,19 +959,19 @@ def main():
                     help="only pull and print the loop summary files (written at the end of every run, also with the log OFF)")
     ap.add_argument("--events", action="store_true",
                     help="only pull and print the auto event logs (one line per goto, written at the end of every "
-                         "auto, also with the log OFF; tools/logs/events/)")
+                         "auto, also with the log OFF; BiobuzzLogs/logs/events/)")
     ap.add_argument("--times", action="store_true",
-                    help="measured block times (spin-up, volley, collect, goto) from tools/logs/events against "
+                    help="measured block times (spin-up, volley, collect, goto) from BiobuzzLogs/logs/events against "
                          "Stinger's estimate (no ADB; run --events first to pull)")
     ap.add_argument("--write", action="store_true",
                     help="with --times: store them in tools/planner/measured.js (used by Stinger, The Hive, check.py)")
     ap.add_argument("--index", action="store_true",
-                    help="only make missing pages and rewrite tools/logs/index.html (no ADB)")
+                    help="only make missing pages and rewrite BiobuzzLogs/logs/index.html (no ADB)")
     ap.add_argument("--stops", metavar="PLAN",
                     help="also print each stop of the log against this plan's gotos (needs a FULL_LOG run; "
                          "e.g. TEST-BrakeStops)")
     ap.add_argument("--rebuild", action="store_true",
-                    help="remake every page from its CSV in tools/logs, then the index (no ADB)")
+                    help="remake every page from its CSV in BiobuzzLogs/logs, then the index (no ADB)")
     args = ap.parse_args()
 
     if args.rebuild:
@@ -1027,7 +1031,7 @@ def main():
                         write_html(old, pulled, quiet=True)
             have = len(names) - len(wanted)
             if have:
-                print(f"({have} older log(s) already in tools/logs)")
+                print(f"({have} older log(s) already in BiobuzzLogs/logs)")
             path = LOGS / newest
 
     rows = read_rows(path)

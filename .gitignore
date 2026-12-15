@@ -79,13 +79,12 @@ lint/generated/
 lint/outputs/
 lint/tmp/
 # lint/reports/
-# Shooter logs pulled from the hub (tools/shotlog.py): the CSVs stay local, the HTML plots
-# (which hold all the data) are committed.
-tools/logs/*.csv
-tools/logs/*.csv.nopage
-tools/logs/*.summary.txt
-# Turret Link runs (tools/turretlink.py): only the journal is committed.
-tools/turret_runs/*.csv
-tools/turret_runs/*.json
+# Logs and test data live in their own repo since 2026-12-15 (gearsincorg/BiobuzzLogs, cloned next to this
+# one; see tools/datarepo.py). Ignore the old folders so nothing lands here by mistake.
+tools/logs/
+tools/shot_scores/
+tools/brake_runs/
+tools/turret_runs/
+tools/shotcal_archive/
 
 __pycache__/

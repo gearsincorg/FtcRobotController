@@ -2,8 +2,8 @@
 """Tune the turret from the PC, through the "Turret Link" opmode (tuning build, util/TurretLinkOpMode.java).
 
 PC on the Control Hub's Wi-Fi, opmode started (THE TURRET MOVES BY ITSELF).  Each command connects, runs
-one thing, prints what it measured, and leaves.  Every test is saved in tools/turret_runs/ (CSV + JSON,
-git-ignored) with a line in tools/turret_runs/journal.md (committed).  Angles are degrees from the
+one thing, prints what it measured, and leaves.  Every test is saved in BiobuzzLogs/turret_runs/ (CSV + JSON,
+git-ignored) with a line in BiobuzzLogs/turret_runs/journal.md (committed).  Angles are degrees from the
 turret's zero.
 
   python tools/turretlink.py status
@@ -31,7 +31,9 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS = ROOT / "tools" / "turret_runs"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from datarepo import data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
+RUNS = data_dir("turret_runs")
 HOST, PORT = "192.168.43.1", 8123
 HEARTBEAT_S = 0.1
 TICK_DEG = 360 / (28 * (40 / 20) * (176 / 24))     # one turret encoder tick
@@ -278,7 +280,7 @@ def save(kind, result, params, summary, note):
     with open(RUNS / "journal.md", "a", encoding="utf-8") as f:
         f.write(f"- `{name}` {statistics.mean(volts):.1f} V | {g} | {result['end']} | {summary}"
                 + (f" | {note}" if note else "") + "\n")
-    print(f"Saved tools/turret_runs/{name}.csv")
+    print(f"Saved BiobuzzLogs/turret_runs/{name}.csv")
 
 
 def run_test(link, kind, limit, note="", events=(), show=True, **args):

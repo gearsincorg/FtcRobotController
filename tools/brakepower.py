@@ -4,7 +4,7 @@
   python tools/brakepower.py              pull the newest run from the hub and summarise it
   python tools/brakepower.py --csv FILE   summarise a local file
 
-Runs are kept in tools/brake_runs/ (CSVs git-ignored).
+Runs are kept in BiobuzzLogs/brake_runs/ (CSVs git-ignored).
 """
 import argparse
 import csv
@@ -16,7 +16,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shotcal import find_adb  # noqa: E402
 
-RUNS = Path(__file__).resolve().parent / "brake_runs"
+from datarepo import data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
+RUNS = data_dir("brake_runs")
 HUB_DIR = "/sdcard/FIRST/brake_test"
 SKIP_S = 0.03       # as the opmode: the command takes a moment to act
 MIN_SPEED = 25.0    # as the opmode: deceleration is measured down to this speed (in/s)
