@@ -27,9 +27,10 @@ public class GFORCE_Auto extends CommandOpMode {
     // up, purple = tipped down, off = tags not seen).
     private RgbIndicators rgb;
     private static final long RGB_PHASE_MS = 1000;
-    // While init is still waiting for the first camera frame both indicators flash yellow, 2 times a second
-    // (250 ms on, 250 ms off).
-    private static final long RGB_FLASH_HALF_MS = 250;
+    // While init is still waiting for the first camera frame both indicators cycle red, white, blue, each
+    // on for RGB_FLASH_STEP_MS (was a yellow flash until 2026-12-15).
+    private static final long RGB_FLASH_STEP_MS = 200;
+    private static final double[] RGB_NO_FRAME = {RgbIndicators.RED, RgbIndicators.WHITE, RgbIndicators.BLUE};
 
     // Loop (cycle) time: the time between initialize_loop() / run() calls, and a smoothed average
     // (same as teleop's Cycle line).  The average starts again at START so the run's isn't mixed with init's.
@@ -92,9 +93,9 @@ public class GFORCE_Auto extends CommandOpMode {
 
         long now = System.currentTimeMillis();
         if (robot.vision.isWaitingForFrame()) {
-            // The camera has not given a frame yet (the Hive line says so): flash yellow twice a second
+            // The camera has not given a frame yet (the Hive line says so): red, white, blue, 200 ms each,
             // until one arrives, then the normal init display below takes over.
-            rgb.set((now / RGB_FLASH_HALF_MS) % 2 == 0 ? RgbIndicators.YELLOW : RgbIndicators.OFF);
+            rgb.set(RGB_NO_FRAME[(int) ((now / RGB_FLASH_STEP_MS) % RGB_NO_FRAME.length)]);
             return;
         }
         boolean showAlliance = (now / RGB_PHASE_MS) % 2 == 0;

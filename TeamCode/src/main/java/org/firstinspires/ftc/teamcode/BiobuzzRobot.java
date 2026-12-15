@@ -41,7 +41,7 @@ public class BiobuzzRobot {
     //  TINY_LOG : the same file with only the flywheel, state, gate and boost
     //             columns (cheaper; not measured).
     //  OFF      : no log.  Use this for competition.
-    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.OFF;
+    public static final ShooterLog.Mode SHOOTER_LOG = ShooterLog.Mode.FULL_LOG;
 
     // ---- DRIVE_UPDATE_FIRST ------------------------------------- Match: true
     //  true  : the pose is read at the START of each loop, so the turret aims
@@ -75,7 +75,7 @@ public class BiobuzzRobot {
     public org.firstinspires.ftc.teamcode.util.AutoEventLog eventLog;
     private boolean spinupLogged = false;   // the event log's spinup line (first time at speed after START)
 
-    // Practice shot scoring on gamepad 2 (util/ShotScorer: L1 miss, L2 hit, Share undo; one press per ball), in every
+    // Practice shot scoring on gamepad 2 (util/ShotScorer: L1 miss, R1 hit, Share undo; one press per ball), in every
     // opmode that calls update().  Writes /sdcard/FIRST/shot_scores/ only when the scorer presses something.
     public org.firstinspires.ftc.teamcode.util.ShotScorer scorer;
 
