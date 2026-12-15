@@ -3,13 +3,14 @@
 
 Every opmode run that uses BiobuzzRobot writes one CSV row per loop to
 /sdcard/FIRST/shooter_log/<OpMode>_<yyyyMMdd-HHmmss>.csv on the Control Hub (newest 10 kept).
-This tool pulls one into BiobuzzLogs/logs/ (the CSV is git-ignored) and writes BiobuzzLogs/logs/<name>.html (committed): flywheel
+This tool pulls one into BiobuzzLogs/logs/ (raw data; the CSV is git-ignored) and writes BiobuzzLogs/web/<name>.html
+(generated pages, committed): flywheel
 target, commanded and actual RPM over time, with gate-open periods shaded, boost and ramp periods
 marked, and the ball count.  Hover for every value in that loop, including why a shot was blocked.
 It also prints a summary: loop time, and for each ball fired, how far the flywheel dipped and how
 long it took to get back within tolerance.
 
-Every run also rewrites BiobuzzLogs/logs/index.html: a list of every log page in BiobuzzLogs/logs/ (newest
+Every run also rewrites BiobuzzLogs/web/index.html: a list of every log page in BiobuzzLogs/web/ (newest
 first) with its opmode, date, time, duration and loop count, each linking to its page.  A CSV in
 BiobuzzLogs/logs/ with no page yet gets its page made first.
 
@@ -43,9 +44,21 @@ from shotcal import find_adb  # noqa: E402  (same ADB lookup as shotcal.py)
 
 ROOT = Path(__file__).resolve().parent.parent
 from datarepo import data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
-LOGS = data_dir("logs")
+LOGS = data_dir("logs")   # raw data: CSVs, summaries, events/
+WEB = data_dir("web")     # generated pages: one per log, and the index
 HUB_DIR = "/sdcard/FIRST/shooter_log"
-INDEX = LOGS / "index.html"
+INDEX = WEB / "index.html"
+
+
+def page_path(src):
+    """The page for a log CSV: web/<name>.html."""
+    return WEB / (Path(src).stem + ".html")
+
+
+def is_shooter_log(path):
+    """True if the CSV has the shooter log header (not empty, not e.g. a calibration CSV left in logs/)."""
+    with open(path, newline="") as f:
+        return "shooter_mode" in f.readline()
 RPM_TOLERANCE = 200          # ShooterSubsystem.RPM_TOLERANCE (isAtSpeed)
 NUMERIC = ["t_s", "dt_ms", "target_rpm", "command_rpm", "actual_rpm", "rpm_err", "ramping", "boosting",
            "at_speed", "ready", "gate_pos", "gate_open", "balls", "shoot_held", "dist_in", "hood_deg",
@@ -744,7 +757,7 @@ def write_html(rows, src, quiet=False):
                 .replace("__NAME__", html.escape(src.name))
                 .replace("__ROWS__", str(len(rows)))
                 .replace("__DUR__", f"{dur:.1f}"))
-    out = src.with_suffix(".html")
+    out = page_path(src)
     out.write_text(page, encoding="utf-8")
     if not quiet:
         print(f"\nPlot: {out}")
@@ -811,19 +824,18 @@ def fmt_duration(s):
 
 
 def build_index():
-    """Make a page for any CSV in BiobuzzLogs/logs without one, then rewrite BiobuzzLogs/logs/index.html."""
+    """Make a page in BiobuzzLogs/web for any CSV in BiobuzzLogs/logs without one, then rewrite web/index.html."""
     if not LOGS.is_dir():
         return
     for csv_path in sorted(LOGS.glob("*.csv")):
-        if not csv_path.with_suffix(".html").exists():
-            with open(csv_path, newline="") as f:
-                if "shooter_mode" not in f.readline():
-                    continue   # empty, or not a shooter log (e.g. a calibration CSV left here)
+        if not page_path(csv_path).exists():
+            if not is_shooter_log(csv_path):
+                continue   # empty, or not a shooter log (e.g. a calibration CSV left here)
             rows = read_rows(csv_path)
             if rows:
                 write_html(rows, csv_path, quiet=True)
-                print(f"Made missing page {csv_path.with_suffix('.html').name}")
-    pages = [p for p in LOGS.glob("*.html") if p.name != INDEX.name]
+                print(f"Made missing page {page_path(csv_path).name}")
+    pages = [p for p in WEB.glob("*.html") if p.name != INDEX.name]
     infos = [(p,) + page_info(p) for p in pages]
     infos.sort(key=lambda i: (i[2] or datetime.min, i[0].name), reverse=True)
     rows = []
@@ -966,20 +978,22 @@ def main():
     ap.add_argument("--write", action="store_true",
                     help="with --times: store them in tools/planner/measured.js (used by Stinger, The Hive, check.py)")
     ap.add_argument("--index", action="store_true",
-                    help="only make missing pages and rewrite BiobuzzLogs/logs/index.html (no ADB)")
+                    help="only make missing pages and rewrite BiobuzzLogs/web/index.html (no ADB)")
     ap.add_argument("--stops", metavar="PLAN",
                     help="also print each stop of the log against this plan's gotos (needs a FULL_LOG run; "
                          "e.g. TEST-BrakeStops)")
     ap.add_argument("--rebuild", action="store_true",
-                    help="remake every page from its CSV in BiobuzzLogs/logs, then the index (no ADB)")
+                    help="remake every page in BiobuzzLogs/web from its CSV in BiobuzzLogs/logs, then the index (no ADB)")
     args = ap.parse_args()
 
     if args.rebuild:
         for csv_path in sorted(LOGS.glob("*.csv")):
+            if not is_shooter_log(csv_path):
+                continue
             rows = read_rows(csv_path)
             if rows:
                 write_html(rows, csv_path, quiet=True)
-                print(f"Remade {csv_path.with_suffix('.html').name}")
+                print(f"Remade {page_path(csv_path).name}")
         build_index()
         return
 
@@ -1022,7 +1036,7 @@ def main():
             # is summarised below.
             newest = names[-1]
             wanted = [n for n in names if n == newest
-                      or not ((LOGS / n).exists() or (LOGS / n).with_suffix(".html").exists())]
+                      or not ((LOGS / n).exists() or page_path(n).exists())]
             for n in wanted:
                 pulled = pull(exe, n)
                 if n != newest:
