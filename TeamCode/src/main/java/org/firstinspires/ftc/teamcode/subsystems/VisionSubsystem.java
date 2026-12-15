@@ -113,8 +113,9 @@ public class VisionSubsystem extends SubsystemBase {
     // Camera mount: degrees the camera looks up from horizontal (robot level).  The turret only yaws
     // it, which doesn't change the tilt.  Calibrate: with the hive up, the init Hive line's tilt should
     // stay near 0 seen square-on and from 30-40 deg to each side; if it changes with the viewing
-    // angle, adjust this.
-    public static double CAMERA_PITCH_DEG = 45;
+    // angle, adjust this.  35 since 2026-12-15: the camera was tilted down another 10 deg, its center
+    // now 55 deg down from vertical (was 45).
+    public static double CAMERA_PITCH_DEG = 35;
     // The hive tag's angle against gravity with the hive up (hiveAngleDeg()).  The tag is on the
     // underside of the hive, facing down; measured on the field 2026-12-08 (flat reads about 30 deg
     // of tilt).  Calibrate: the init Hive line's "ang" with the hive up.
@@ -363,6 +364,19 @@ public class VisionSubsystem extends SubsystemBase {
      */
     public boolean isHiveUp() {
         return getTiltAngleDeg() < TILT_THRESHOLD_DEG;
+    }
+
+    /** What the camera says about the hive: the cluster not seen, or seen and up, or seen and tipped down. */
+    public enum HiveState { NOT_SEEN, UP, DOWN }
+
+    /**
+     * The hive state, keeping "not seen" apart from "down" (isHiveUp() counts both as not up, which is what a
+     * plan's checkHive wants).  Same cluster, hold window and threshold as isHiveUp(): UP exactly when
+     * isHiveUp() is true.
+     */
+    public HiveState getHiveState() {
+        if (targetCluster == null) return HiveState.NOT_SEEN;
+        return (hiveTiltDeg(targetCluster.ftcPose) < TILT_THRESHOLD_DEG) ? HiveState.UP : HiveState.DOWN;
     }
 
     /**

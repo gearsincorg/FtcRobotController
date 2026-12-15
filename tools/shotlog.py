@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shotcal import find_adb  # noqa: E402  (same ADB lookup as shotcal.py)
 
 ROOT = Path(__file__).resolve().parent.parent
-from datarepo import data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
+from datarepo import REPO, data_dir  # noqa: E402  (the BiobuzzLogs repo, next to this one)
 LOGS = data_dir("logs")   # raw data: CSVs, summaries, events/
 WEB = data_dir("web")     # generated pages: one per log, and the index
 HUB_DIR = "/sdcard/FIRST/shooter_log"
@@ -307,7 +307,7 @@ def pull(exe, name):
     r = subprocess.run([exe, "pull", HUB_DIR + "/" + name, str(dest)], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         fail("adb pull failed:\n" + (r.stderr or r.stdout).strip())
-    print(f"Pulled {name} -> {dest.relative_to(ROOT)}")
+    print(f"Pulled {name} -> {dest.relative_to(REPO.parent)}")
     return dest
 
 

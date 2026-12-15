@@ -19,6 +19,7 @@ public class RgbIndicators {
     public static final double YELLOW = 0.388;
     public static final double GREEN  = 0.5;
     public static final double BLUE   = 0.611;
+    public static final double PURPLE = 0.722;   // goBILDA's "violet" (2026-12-15, not yet seen on the robot)
 
     private final Servo left, right;
     private double last = Double.NaN;

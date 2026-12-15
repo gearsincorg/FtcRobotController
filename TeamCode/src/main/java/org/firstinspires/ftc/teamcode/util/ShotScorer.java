@@ -22,7 +22,7 @@ import java.util.Locale;
  *
  * A "scorer" watches the goal with gamepad 2 and presses, once per ball:
  *   L1 (left bumper)   MISS
- *   L2 (left trigger)  HIT (in the goal)
+ *   R1 (right bumper)  HIT (in the goal)   (was L2 until 2026-12-15)
  *   Share              undo the last press
  * Each press is matched to the oldest ball not yet scored that left the robot in the last SCORE_WINDOW_MS (a ball
  * "leaves" when the ball count drops while shoot is held), and one CSV row is written with where the robot was and
@@ -37,7 +37,7 @@ import java.util.Locale;
  *   result  hit / miss / undo (undo: the row with id = matched is void; `matched` then holds that id)
  *   goal    garden / loading: the goal at the robot's end (y below / above 72)
  * Every row is appended and flushed as it is pressed (only when the scorer presses, so it costs nothing in a match).
- * `python tools/shotscore.py` pulls them into tools/shot_scores/ and builds Stinger's shot map (tools/planner/shotmap.js).
+ * `python tools/shotscore.py` pulls them into BiobuzzLogs/shot_scores/ and builds Stinger's shot map (tools/planner/shotmap.js).
  *
  * Works in every opmode that calls BiobuzzRobot.update() (teleop, auto, Shooter Calibration); gamepad 2 is not used
  * for anything else.
@@ -60,7 +60,7 @@ public class ShotScorer {
     private final ArrayDeque<Ball> pending = new ArrayDeque<>();
     private Ball lastBall = null;
     private int lastCount = -1;
-    private boolean l1, l2, share;           // last loop's buttons (edge detection)
+    private boolean l1, r1, share;           // last loop's buttons (edge detection)
     private int nextId = 1, lastId = 0, hits = 0, misses = 0;
     private boolean lastHit;
     private String lastResult = null;
@@ -89,11 +89,11 @@ public class ShotScorer {
 
         Gamepad g = opMode.gamepad2;
         if (g == null) return;
-        boolean nl1 = g.left_bumper, nl2 = g.left_trigger > 0.5, nshare = g.share;
+        boolean nl1 = g.left_bumper, nr1 = g.right_bumper, nshare = g.share;   // L1 miss, R1 hit
         if (nl1 && !l1) mark(false, now, intake, shooter, drive, g);
-        if (nl2 && !l2) mark(true, now, intake, shooter, drive, g);
+        if (nr1 && !r1) mark(true, now, intake, shooter, drive, g);
         if (nshare && !share) undo(now, g);
-        l1 = nl1; l2 = nl2; share = nshare;
+        l1 = nl1; r1 = nr1; share = nshare;
     }
 
     private Ball snapshot(long now, IntakeSubsystem intake, ShooterSubsystem shooter, Follower drive) {

@@ -1,6 +1,6 @@
 """Pull the practice shot scores from the robot and build Stinger's shot map.
 
-On the robot a scorer presses gamepad 2 once per ball: L1 miss, L2 hit, Share undoes the last press
+On the robot a scorer presses gamepad 2 once per ball: L1 miss, R1 hit, Share undoes the last press
 (util/ShotScorer, in teleop, auto and Shooter Calibration).  Each press is a row in
 /sdcard/FIRST/shot_scores/<OpMode>_<stamp>.csv with where the robot was when that ball left.
 
@@ -80,7 +80,7 @@ def write_map(shots, files):
             "shots": [{k: s[k] for k in ("x", "y", "g", "hit", "v", "d")} for s in shots]}
     MAP_JS.write_text(
         "// Scored practice shots for Stinger's shot map, written by `python tools/shotscore.py` from the robot's\n"
-        "// /sdcard/FIRST/shot_scores/ (gamepad 2: L1 miss, L2 hit).  Don't edit by hand; commit it.\n"
+        "// /sdcard/FIRST/shot_scores/ (gamepad 2: L1 miss, R1 hit).  Don't edit by hand; commit it.\n"
         "(function (root) {\nconst M = " + json.dumps(data) + ";\n"
         "if (typeof module !== 'undefined' && module.exports) module.exports = M; else root.SHOT_MAP = M;\n"
         "})(typeof window !== 'undefined' ? window : this);\n", encoding="utf-8")

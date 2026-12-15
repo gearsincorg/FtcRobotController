@@ -213,7 +213,7 @@ public class GFORCE_Teleop extends CommandOpMode {
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Vel", "x %5.1f  y %5.1f  turn %5.2f", vel.vx, vel.vy, vel.omega);
         telemetry.addData("Log", robot.shooterLogStatus());
-        String score = robot.scorer.status();   // gamepad 2 shot scoring (L1 miss, L2 hit), once used
+        String score = robot.scorer.status();   // gamepad 2 shot scoring (L1 miss, R1 hit), once used
         if (score != null) telemetry.addData("Score", score);
         if (handZeroShown && handZeroTimer.seconds() < HAND_ZERO_SHOW_S) {
             telemetry.addData("Home", "turret ZEROED here by hand (Touchpad + D-pad left)");

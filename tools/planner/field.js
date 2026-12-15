@@ -126,7 +126,7 @@ function robotsOverlap(p, q, r) {
 }
 
 // ---------- where shooting works (step 1 of the optimiser, 2026-12-14; not yet checked on the field) ----------
-// Scored practice shots (gamepad 2 L1 miss / L2 hit, util/ShotScorer on the robot; `python tools/shotscore.py` writes
+// Scored practice shots (gamepad 2 L1 miss / R1 hit, util/ShotScorer on the robot; `python tools/shotscore.py` writes
 // tools/planner/shotmap.js).  { updated, shots: [{x, y, g: 'garden'|'loading', hit: 1|0, v: in/s, d: in}] }
 const SHOT_MAP = (() => {
   if (typeof module !== 'undefined' && module.exports) { try { return require('./shotmap.js'); } catch (e) { return null; } }

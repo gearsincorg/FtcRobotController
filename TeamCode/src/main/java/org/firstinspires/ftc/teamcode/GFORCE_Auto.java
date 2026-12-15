@@ -23,7 +23,8 @@ public class GFORCE_Auto extends CommandOpMode {
     private boolean appliedRed;
 
     // The two RGB indicators.  INIT: every second they swap between the alliance color (red / blue) and the
-    // AprilTag status (yellow = the alliance's hive tag is seen, off = not).  RUN: only the tag status.
+    // AprilTag status (yellow = the alliance's hive tag is seen, off = not).  RUN: the hive state (yellow =
+    // up, purple = tipped down, off = tags not seen).
     private RgbIndicators rgb;
     private static final long RGB_PHASE_MS = 1000;
     // While init is still waiting for the first camera frame both indicators flash yellow, 2 times a second
@@ -124,7 +125,13 @@ public class GFORCE_Auto extends CommandOpMode {
         super.run();
         LoopProfiler.add(LoopProfiler.Phase.SCHED, schedStart);
         robot.update();
-        rgb.set(robot.vision.hasTarget() ? RgbIndicators.YELLOW : RgbIndicators.OFF);   // tag status only
+        // Hive state (the side at the robot's end, the one checkHive reads): off = tag cluster not seen,
+        // yellow = seen and up, purple = seen and tipped down.
+        switch (robot.vision.getHiveState()) {
+            case UP:   rgb.set(RgbIndicators.YELLOW); break;
+            case DOWN: rgb.set(RgbIndicators.PURPLE); break;
+            default:   rgb.set(RgbIndicators.OFF);    break;
+        }
         long telStart = System.nanoTime();
         showTelemetry();
         LoopProfiler.set(LoopProfiler.Phase.TELEM, telStart);
@@ -149,7 +156,7 @@ public class GFORCE_Auto extends CommandOpMode {
         // Follower : FOLLOWING busy  G1A_NT_2 > point2 (2/2)
         telemetry.addData("Follower", "%s%s  %s", robot.drive.mode(),
                 robot.drive.isBusy() ? " busy" : "", robot.pathStatus());
-        String score = robot.scorer.status();   // gamepad 2 shot scoring (L1 miss, L2 hit), once used
+        String score = robot.scorer.status();   // gamepad 2 shot scoring (L1 miss, R1 hit), once used
         if (score != null) telemetry.addData("Score", score);
         telemetry.update();
     }
