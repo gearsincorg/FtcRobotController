@@ -787,7 +787,8 @@ INDEX_PAGE = """<!doctype html>
   a { color:var(--link); text-decoration:none; }  a:hover { text-decoration:underline; }
 </style></head><body>
 <h1>Shooter logs</h1>
-<p class="sub">__COUNT__ log(s), newest first. Made by tools/shotlog.py.</p>
+<p class="sub">__COUNT__ log(s), newest first. Made by tools/shotlog.py.
+<a href="shot_heatmap.html">Teleop shot heat map</a> (tools/shotheat.py).</p>
 <div class="wrap"><table>
 <thead><tr><th>Date</th><th>Time</th><th>OpMode</th><th class="num">Duration</th><th class="num">Loops</th><th>Page</th></tr></thead>
 <tbody>
@@ -835,7 +836,7 @@ def build_index():
             if rows:
                 write_html(rows, csv_path, quiet=True)
                 print(f"Made missing page {page_path(csv_path).name}")
-    pages = [p for p in WEB.glob("*.html") if p.name != INDEX.name]
+    pages = [p for p in WEB.glob("*.html") if p.name != INDEX.name and not p.name.startswith("shot_heatmap")]
     infos = [(p,) + page_info(p) for p in pages]
     infos.sort(key=lambda i: (i[2] or datetime.min, i[0].name), reverse=True)
     rows = []
