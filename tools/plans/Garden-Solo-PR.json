@@ -1,5 +1,5 @@
 {
-  "name": "G-Garden-Solo-PR",
+  "name": "Garden-Solo-PR",
   "version": 1,
   "startPose": {
     "point": "G1",
@@ -13,14 +13,23 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Tilt check",
-      "pointId": "p3",
-      "x": 24,
-      "y": 24,
-      "headingDeg": -90,
+      "point": "Garden close",
+      "pointId": "p17",
+      "x": 12.5,
+      "y": 14,
+      "headingDeg": 270,
       "maxSpeed": 0,
-      "via": [],
-      "timeoutMs": 2700,
+      "via": [
+        {
+          "x": 23.5,
+          "y": 14
+        },
+        {
+          "x": 19,
+          "y": 13.5
+        }
+      ],
+      "timeoutMs": 2800,
       "move": "g2",
       "part": "goto",
       "untilStopped": true
@@ -41,20 +50,15 @@
       "y": 6.5,
       "headingDeg": -90,
       "maxSpeed": 0,
-      "via": [
-        {
-          "x": 8.5,
-          "y": 15
-        }
-      ],
-      "timeoutMs": 3000,
+      "via": [],
+      "timeoutMs": 2500,
       "untilStopped": true,
       "move": "g3",
       "part": "goto"
     },
     {
       "type": "collect",
-      "timeoutMs": 2000,
+      "timeoutMs": 1500,
       "jiggleMs": 0,
       "move": "g3",
       "part": "collect"
@@ -724,7 +728,7 @@
     {
       "id": "g2",
       "move": "shootAt",
-      "at": "tiltCheck"
+      "at": "gardenClose"
     },
     {
       "id": "g3",

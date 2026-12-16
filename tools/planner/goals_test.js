@@ -105,6 +105,26 @@ for (const at of ['loading', 'corner']) {
   ok(!built.errors.length, 'PT1: builds without errors' + (built.errors.length ? ': ' + JSON.stringify(built.errors) : ''));
 }
 
+// PT2: a garden start waits at the garden side for the partner to tip it (seen as down); not in time: we shoot it
+{
+  const gp = GO.doEverything('garden'); gp.tips[0] = { side: 'garden', on: true, by: 'partner', waitMs: 4000, waitAt: 'here' };
+  const { ex, r } = check('GOALS-pt2', gp, true);
+  const w = ex.moves.find(m => m.move === 'waitDownAt');
+  ok(w && w.waitMs === 4000, 'PT2: a wait for down at the garden side');
+  ok(w && !ex.moves.slice(0, ex.moves.indexOf(w)).some(m => m.move === 'harvest' || m.move === 'shoot' || m.move === 'shootAt'), 'PT2: with a preload the robot waits first');
+  ok(w && w.tipped.length && w.timedOut.length, 'PT2: both ways go on (tipped: next tip; timed out: we shoot, then next tip)');
+  const txt = JSON.stringify(r.blocks);
+  ok(/"waitHiveDown"/.test(txt) && /"notSeen":"up"/.test(txt), 'PT2: builds a waitHiveDown and a check that counts not seen as up');
+  const gn = JSON.parse(JSON.stringify(gp)); gn.start.preload = false;
+  const e2 = GO.expand(gn, POINTS);
+  ok(e2.warnings.some(x => /PT2/.test(x.text)) && e2.moves[1].move === 'harvest', 'PT2: no preload: harvest first (warned)');
+  const gk = JSON.parse(JSON.stringify(gp)); gk.tips[0].onTimeout = 'park';
+  const ek = GO.expand(gk, POINTS), wk = ek.moves.find(m => m.move === 'waitDownAt'), bk = PB.build({ moves: ek.moves, goals: gk }, POINTS);
+  ok(wk.onTimeout === 'park' && wk.timedOut.length === 1 && wk.timedOut[0].move === 'park', 'PT2: not down in time, park');
+  ok(JSON.stringify(wk.tipped) === JSON.stringify(w.tipped), 'PT2: park leaves the tipped run unchanged, ids included');
+  const ck = JSON.stringify(bk.blocks); ok(!bk.errors.length && !/"ifUp":\[\{"type":"shoot"/.test(ck), 'PT2: park: no shot when still up');
+}
+
 // TP1: Top flower for the garden side: collect only, then carry the balls to a garden spot
 {
   const gp = GO.doEverything('garden'); gp.harvest.sort((x, y) => (x.source !== 'topFlower') - (y.source !== 'topFlower'));

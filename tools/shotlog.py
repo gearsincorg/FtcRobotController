@@ -130,7 +130,7 @@ def print_summary(name, d):
 
 
 EVENTS_HUB_DIR = "/sdcard/FIRST/auto_events"
-BLOCK_EVENTS = ("shoot", "collect", "jiggle", "prune", "waithive")
+BLOCK_EVENTS = ("shoot", "collect", "jiggle", "prune", "waithive", "waithivedown")
 MEASURED_JS = ROOT / "tools" / "planner" / "measured.js"
 
 

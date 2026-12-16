@@ -108,7 +108,7 @@ function doEverything(at) {
 // One line per goal, for the Goals tab and messages
 function describeTip(t) {
   if (t.by === 'partner') return `${SIDE_LABEL[t.side]}: partner tips it (wait up to ${((t.waitMs || 0) / 1000) || '∞'} s`
-    + (t.waitMs > 0 && t.onTimeout === 'tip' ? ', then we tip it)' : ')');
+    + (t.waitAt === 'here' ? (t.waitMs > 0 && t.onTimeout === 'park' ? ', waiting at this side for it to go down; else park)' : ', waiting at this side for it to go down; else we shoot it)') : t.waitMs > 0 && t.onTimeout === 'tip' ? ', then we tip it)' : ')');
   return `${SIDE_LABEL[t.side]}: ${t.volleys ?? VOLLEYS[t.side]} volley${(t.volleys ?? VOLLEYS[t.side]) === 1 ? '' : 's'}`
     + (t.check === false || t.retries === 0 ? ', assumed' : ', check & retry');
 }
@@ -127,6 +127,7 @@ function expand(goals, points) {
   const g = goals || doEverything('garden');
   const warnings = [], notes = [], warned = new Set();
   const warn = (key, text) => { if (!warned.has(key)) { warned.add(key); warnings.push({ text }); } };
+  const note = (key, text) => { if (!warned.has('n:' + key)) { warned.add('n:' + key); notes.push({ text }); } };
   const ROUTES = PB.routes().routes || {};
   let nextId = 1;
   const mv = o => Object.assign({ id: 'g' + (nextId++) }, o);
@@ -140,7 +141,7 @@ function expand(goals, points) {
 
   if (!tips.some(t => t.by !== 'partner')) warn('notips', 'no tip of ours is in the Tip order, so nothing is shot');
   for (const h of harvests) if (h.optional) { warn('optional', 'harvests marked “if time allows” are not dropped to fit 30 s yet (a later phase); check the time on the Check card'); break; }
-  if (tips.length && tips[tips.length - 1].by === 'partner') warn('partnerLast', 'the last tip is the partner’s: nothing of ours follows it, so it is ignored');
+  if (tips.length && tips[tips.length - 1].by === 'partner' && tips[tips.length - 1].waitAt !== 'here') warn('partnerLast', 'the last tip is the partner’s: nothing of ours follows it, so it is ignored');
 
   // the shot spot for a side, from where the robot is: here if it is one of the side's spots, else the first spot with
   // a standard route from here, else the first spot (moves.js then warns: driven straight).  With goals.spots =
@@ -150,6 +151,12 @@ function expand(goals, points) {
     // leaving Corner harvest for the garden side hive (2026-12-15, Mr Phil): ALWAYS Garden shot 3, whatever else is
     // cheaper (he moves that point as the shot data comes in)
     if (side === 'garden' && at === 'cornerPL') return 'gardenShot3';
+    // rule GS1 (2026-12-15, Mr Phil): from G1 with Garden corner the next harvest, the shot is at Garden close (on the
+    // way to the corner, and the flywheel spins up during the drive), not Tilt check
+    if (side === 'garden' && at === 'gardenStart' && st) {
+      const nh = harvests.find(h => !st.used.includes(h.source));
+      if (nh && nh.source === 'gardenCorner') return 'gardenClose';
+    }
     if (g.spots === 'computed') { const b = bestSpot(side, at, st); if (b) return b; }
     if (list.includes(at)) return at;
     return list.find(s => ROUTES[s] && ROUTES[s][at]) || list[0];
@@ -157,6 +164,7 @@ function expand(goals, points) {
   const byId = {}; for (const p of points || []) byId[p.id] = p;
   const posOf = loc => PB.xyOf(loc) || byId[PB.LOC[loc] || loc] || null;
   const sideOf = p => p.y >= FK.HIVE_MID_Y ? 'loading' : 'garden';
+  const sideAt = at => { const p = posOf(at); return p ? sideOf(p) : null; };   // the end of the field a place is at
   const driveS = (a, b) => {   // the estimate for a drive from a to b (planned around the hive when no straight way)
     if (Math.hypot(a.x - b.x, a.y - b.y) < 0.5) return 0;
     const pl = FK.planDrive(a, b, 90);
@@ -341,6 +349,34 @@ function expand(goals, points) {
     for (let guard = 0; guard < 40; guard++) {
       if (!tips[st.tip]) break;
       const t = tipAt(st, st.tip);
+      if (t.by === 'partner' && t.waitAt === 'here') {
+        // rule PT2 (2026-12-15, Mr Phil; the tip's "wait at: this side"): the partner tips the side at OUR end.  From here that tip is seen as the hive
+        // going DOWN, so wait at this side's shot spot for down (waitDownAt).  Tipped in time: carry on to the next tip
+        // with our pollen.  Not in time: shoot it ourselves there (no check or retry), then on to the next tip
+        if (!st.pollen) {
+          const h = pickHarvest(st, { side: t.side, volleys: 1, check: false }, 0);
+          if (!h) { warn('noHarvest' + st.tip, 'no pollen to shoot if the partner doesn’t tip our side in time'); break; }
+          warn('pt2' + st.tip, `rule PT2: the robot harvests ${SOURCE_LABEL[h.source]} before it waits for the partner’s ${SIDE_LABEL[t.side].toLowerCase()} tip, so it can shoot it if they don’t`);
+          harvestMoves(st, h, out, true);
+          st.shot = h.shot; st.pollen = true;
+        }
+        flushShot(st, out);
+        // already at that side's end (e.g. a G1 start, 2026-12-16, Mr Phil): wait right here, so a tip in time costs no
+        // drive; otherwise drive to the side's shot spot first
+        const here = sideAt(st.at) === t.side, spot = here ? 'here' : spotFor(t.side, st.at, st);
+        if (!here) toGarden(st, t.side, spot, out);
+        const park = t.onTimeout === 'park' && t.waitMs > 0;   // not down in time: park (keeping the pollen), else we tip it
+        const m = mv({ move: 'waitDownAt', at: spot, waitMs: t.waitMs > 0 ? t.waitMs : 0, onTimeout: park ? 'park' : 'branch', tipped: [], timedOut: [] });
+        out.push(m);
+        note('pt2' + st.tip, `${SIDE_LABEL[t.side]}: the partner tips it at our end, so the robot waits ${here ? 'where it is' : 'at ' + (PB.LOC_LABEL[spot] || spot)} for it to go down; not in time, ${park ? 'it parks' : 'it shoots it (the shot spot as usual)'} (rule PT2)`);
+        if (!here) { st.at = spot; st.flowerDown = false; st.here = null; }
+        const own = cloneSt(st);
+        advance(st);
+        run(st, m.tipped);   // the partner tipped it: our pollen goes to the next tip
+        if (park) { if (parkAt !== 'none') m.timedOut.push(...parkMoves()); else nextId++; }
+        else if (m.waitMs > 0) { own.ownTip = own.tip; later.push(() => run(own, m.timedOut)); }   // ours to tip, not checked or retried
+        return;
+      }
       if (t.by === 'partner') {
         // wait for the partner's tip: shoot at the side after it once that side is up
         const ni = tips.findIndex((x, i) => i > st.tip && x.by !== 'partner');
@@ -449,7 +485,8 @@ function carryTune(oldMoves, newMoves) {
   return newMoves;
 }
 
-const GOALPLAN = { SHOOT_HERE, STARTS, SOURCES, SOURCE_LABEL, SIDE_LABEL, START_LABEL, PARK_LABEL, VOLLEYS, doEverything, expand,
+const startEnd = at => LOADING_STARTS.includes(at) ? 'loading' : 'garden';   // the end of the field a start is at
+const GOALPLAN = { startEnd, SHOOT_HERE, STARTS, SOURCES, SOURCE_LABEL, SIDE_LABEL, START_LABEL, PARK_LABEL, VOLLEYS, doEverything, expand,
   allowed, carryTune, describeTip, describeShot, shotDefault };
 if (typeof module !== 'undefined' && module.exports) module.exports = GOALPLAN; else root.GOALPLAN = GOALPLAN;
 })(typeof window !== 'undefined' ? window : this);

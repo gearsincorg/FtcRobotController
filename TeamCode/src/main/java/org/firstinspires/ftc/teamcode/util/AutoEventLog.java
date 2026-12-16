@@ -26,10 +26,10 @@ import java.util.Locale;
  *
  * CSV columns: t_s,event,label,how,ms,x,y,h,tx,ty,th,err_in,note
  *   t_s      seconds since the plan started (START, before any menu delay)
- *   event    plan / goto / hive / spinup / shoot / collect / jiggle / prune / waithive
+ *   event    plan / goto / hive / spinup / shoot / collect / jiggle / prune / waithive / waithivedown
  *   label    goto: the leg's label (point name); hive: "check"; plan: the plan name; a block: its move part, if any
  *   how      goto: arrived / stopped (untilStopped) / timed out / already there; hive: up / tipped;
- *            shoot: empty (all fired) / left N (balls still in) ; collect: full / timed out; waithive: up / timed out;
+ *            shoot: empty (all fired) / left N (balls still in) ; collect: full / timed out; waithive: up / timed out; waithivedown: down / timed out;
  *            any block: cut off (interrupted, e.g. a jiggle ended by its collect)
  *   ms       goto / block: how long it ran; spinup: ms from START until the flywheel was first at speed
  *   x,y,h    pose when it ended (h in degrees)

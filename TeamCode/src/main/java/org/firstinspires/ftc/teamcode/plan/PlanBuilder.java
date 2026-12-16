@@ -8,6 +8,7 @@ import com.seattlesolvers.solverslib.command.SequentialCommandGroup;
 import com.seattlesolvers.solverslib.command.WaitCommand;
 
 import org.firstinspires.ftc.teamcode.BiobuzzRobot;
+import org.firstinspires.ftc.teamcode.subsystems.VisionSubsystem;
 import org.firstinspires.ftc.teamcode.Commands.JiggleCommand;
 import org.firstinspires.ftc.teamcode.Commands.PruneCommand;
 import com.seattlesolvers.solverslib.command.InstantCommand;
@@ -34,10 +35,13 @@ import org.json.JSONObject;
  *   flower     position: up | down (required)
  *   wait       ms (1000)
  *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now;
- *              remember (flag name, optional): that flag is SET when the hive is tipped
+ *              remember (flag name, optional): that flag is SET when the hive is tipped;
+ *              notSeen ("tipped" default, or "up"): what a hive the camera can't see counts as
  *   setFlag    flag (name, required): set the named flag (it stays set for the rest of the run; flags start not set)
  *   ifFlag     flag (name, required), ifSet [blocks], ifNotSet [blocks] (required): branch on the flag when the block starts
  *   waitHiveUp timeoutMs (0 = wait for ever)
+ *   waitHiveDown timeoutMs (0 = wait for ever): wait until the hive is SEEN tipped down (not seen
+ *              doesn't count); for waiting at our own end while the partner tips that side
  *   parallel / sequence   blocks [..] (required): run the children together / one after another
  */
 public class PlanBuilder {
@@ -133,10 +137,11 @@ public class PlanBuilder {
                 Command tipped = sequence(robot, flags, b.getJSONArray("ifTipped"));
                 if (!remember.isEmpty())
                     tipped = new SequentialCommandGroup(new InstantCommand(() -> flags.add(remember)), tipped);
+                boolean notSeenAsUp = "up".equals(b.optString("notSeen", "tipped"));
                 return new ConditionalCommand(
                         sequence(robot, flags, b.getJSONArray("ifUp")),
                         tipped,
-                        robot::checkHiveLogged);   // vision.checkHive() plus a line in the auto event log
+                        () -> robot.checkHiveLogged(notSeenAsUp));   // vision.checkHive() plus a line in the auto event log
             }
             case "setFlag": {
                 String name = b.getString("flag").trim();
@@ -154,6 +159,11 @@ public class PlanBuilder {
                 return logged(robot, "waithive", b, timeout > 0 ? robot.vision.waitForTipUpCommand(timeout)
                                                                 : robot.vision.waitForTipUpCommand(),
                         () -> robot.vision.isHiveUp() ? "up" : "timed out");
+            }
+            case "waitHiveDown": {
+                long timeout = b.optLong("timeoutMs", 0);
+                return logged(robot, "waithivedown", b, robot.vision.waitForSeenDownCommand(timeout),
+                        () -> robot.vision.getHiveState() == VisionSubsystem.HiveState.DOWN ? "down" : "timed out");
             }
             case "parallel": {
                 JSONArray kids = b.getJSONArray("blocks");

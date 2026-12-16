@@ -149,7 +149,7 @@ function walk(plan) {
         return { pos: p, t };
       }
       case 'shoot': shots.push({ x: pos.x, y: pos.y, best }); return { pos, t: Math.max(FK.SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
-      case 'collect': case 'waitHiveUp': return { pos, t: (b.timeoutMs || 0) / 1000 };
+      case 'collect': case 'waitHiveUp': case 'waitHiveDown': return { pos, t: (b.timeoutMs || 0) / 1000 };
       case 'wait': case 'jiggle': return { pos, t: (b.ms || 0) / 1000 };
       case 'prune': return { pos, t: 2 * (b.ms || 0) / 1000 };
       case 'flower': return { pos, t: 0.2 };
