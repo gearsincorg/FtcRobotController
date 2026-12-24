@@ -18,6 +18,8 @@ import com.seattlesolvers.solverslib.command.SubsystemBase;
 import com.seattlesolvers.solverslib.command.WaitCommand;
 import com.seattlesolvers.solverslib.command.WaitUntilCommand;
 
+import org.firstinspires.ftc.teamcode.util.ServoSettings;
+
 import java.util.function.BooleanSupplier;
 
 /**
@@ -164,7 +166,8 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double CLEAR_DISARM_MS        = 300;
     
 
-    // TODO tune on the robot.
+    // Servo positions: GATE_CLOSED / GATE_OPEN and FLOWER_UP / FLOWER_DOWN are only the defaults.  Values saved
+    // on the hub with the Servo Tune opmode (ServoSettings) replace them, loaded in init().
     public static final double GATE_CLOSED         = 0.33;
     public static final double GATE_OPEN           = 0.44;
     // SHOOTING: each time the gate opens, intake and transfer wait this long so the servo is
@@ -177,10 +180,10 @@ public class IntakeSubsystem extends SubsystemBase {
     public static final long   FLOWER_MOVE_MS      = 200;   // flowerUp/DownCommand wait this long for the servo
 
     public enum FlowerPosition {
-        UP(FLOWER_UP, "UP"), DOWN(FLOWER_DOWN, "DN");
-        public final double servo;
+        UP(ServoSettings.Item.FLOWER_UP, "UP"), DOWN(ServoSettings.Item.FLOWER_DOWN, "DN");
+        public final ServoSettings.Item setting;   // its servo position
         public final String shortName;
-        FlowerPosition(double servo, String shortName) { this.servo = servo; this.shortName = shortName; }
+        FlowerPosition(ServoSettings.Item setting, String shortName) { this.setting = setting; this.shortName = shortName; }
     }
 
     public  static final double COUNT_DEBOUNCE_MS  =  100;   // sensor pattern must hold this long
@@ -245,6 +248,11 @@ public class IntakeSubsystem extends SubsystemBase {
     private double  transferPower  = 0;
     private double  gatePosition   = GATE_CLOSED;
 
+    // Servo positions in use: saved on the hub, else the defaults above (loaded in init)
+    private final ServoSettings servoSettings = new ServoSettings();
+    private double  gateClosed     = GATE_CLOSED;
+    private double  gateOpen       = GATE_OPEN;
+
     // Measured (read each loop in readSensors, for the shooter log and telemetry; jam detection, 2026-12-09)
     private double  intakeTps      = 0;    // intake motor encoder ticks/s (+ = pulling in, same sign as intakePower)
     private double  transferTps    = 0;    // transfer motor encoder ticks/s (+ = up toward the gate)
@@ -270,6 +278,10 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     public void init() {
+        servoSettings.load();
+        gateClosed = servoSettings.get(ServoSettings.Item.GATE_CLOSED);
+        gateOpen   = servoSettings.get(ServoSettings.Item.GATE_OPEN);
+
         if (!SIMULATE_INTAKE_MOTORS) {
             intake = opMode.hardwareMap.get(DcMotorEx.class, "intake");
             transfer = opMode.hardwareMap.get(DcMotorEx.class, "transfer");
@@ -302,7 +314,7 @@ public class IntakeSubsystem extends SubsystemBase {
 
         // Motors off and gate closed until the first loop after START (the scheduler doesn't run
         // during init); from then on the mode decides.
-        set(0, 0, GATE_CLOSED);
+        set(0, 0, gateClosed);
         setFlower(FlowerPosition.UP);   // flower UP from init
     }
 
@@ -357,7 +369,7 @@ public class IntakeSubsystem extends SubsystemBase {
     /** Move the flower servo to UP or DOWN. */
     public void setFlower(FlowerPosition position) {
         flowerPosition = position;
-        if (flower != null) flower.setPosition(position.servo);
+        if (flower != null) flower.setPosition(servoSettings.get(position.setting));
     }
 
     /** Flower servo DOWN (true) or UP (false). */
@@ -366,6 +378,9 @@ public class IntakeSubsystem extends SubsystemBase {
     /** DOWN goes UP; UP goes DOWN. */
     public void toggleFlower()       { setFlowerDown(flowerPosition != FlowerPosition.DOWN); }
     public FlowerPosition getFlower() { return flowerPosition; }
+
+    /** Which servo positions are in use, hood included (saved or code defaults), for init telemetry. */
+    public String servoStatus() { return servoSettings.status(); }
 
     /** Also show the motor powers and gate position in telemetry (test opmodes). */
     public void setShowPowers(boolean show) { showPowers = show; }
@@ -514,9 +529,9 @@ public class IntakeSubsystem extends SubsystemBase {
         return count;
     }
 
-    /** The gate is commanded open (nearer GATE_OPEN than GATE_CLOSED). */
+    /** The gate is commanded open (nearer its open position than its closed one). */
     public boolean isGateOpen() {
-        return Math.abs(gatePosition - GATE_OPEN) < Math.abs(gatePosition - GATE_CLOSED);
+        return Math.abs(gatePosition - gateOpen) < Math.abs(gatePosition - gateClosed);
     }
 
     // == Auto eject ===========================================================
@@ -618,7 +633,7 @@ public class IntakeSubsystem extends SubsystemBase {
                 // (Restarts whenever the gate was closed last loop, e.g. after a SPINUP dip.)
                 if (!isGateOpen()) gateOpenTimer.reset();
                 if (gateOpenTimer.milliseconds() < GATE_OPEN_LEAD_MS) {
-                    set(0, 0, GATE_OPEN);
+                    set(0, 0, gateOpen);
                     break;
                 }
                 // Last ball: full speed so it doesn't hang at the gate, and keep it up for a
@@ -628,36 +643,36 @@ public class IntakeSubsystem extends SubsystemBase {
                 boolean lastBall = ballCount == 1
                         || (isEmpty() && emptyTimer.milliseconds() < TRANSFER_LAST_HOLD_MS);
                 set(shootIntakeOff ? 0 : INTAKE_POWER,
-                        lastBall ? TRANSFER_LAST_POWER : TRANSFER_POWER, GATE_OPEN);
+                        lastBall ? TRANSFER_LAST_POWER : TRANSFER_POWER, gateOpen);
                 break;
             case CLEARING:
                 // If a dip had closed the gate, let it open before the push is timed
                 if (!isGateOpen()) gateOpenTimer.reset();
                 if (gateOpenTimer.milliseconds() < GATE_OPEN_LEAD_MS) {
                     clearTimer.reset();
-                    set(0, 0, GATE_OPEN);
+                    set(0, 0, gateOpen);
                 } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS) {
-                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, GATE_OPEN);
+                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, gateOpen);
                 } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS) {
-                    set(0, TRANSFER_BACKOFF_POWER, GATE_OPEN);
+                    set(0, TRANSFER_BACKOFF_POWER, gateOpen);
                 } else {
-                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, GATE_OPEN);
+                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, gateOpen);
                 }
                 break;
             case SPINUP:
                 // Keep collecting while we wait for the shooter, as INTAKING does (gate closed),
                 // unless full, or in a transfer-only volley (nothing new may be taken in).
-                if (isFull() || shootIntakeOff) set(0, 0, GATE_CLOSED);
+                if (isFull() || shootIntakeOff) set(0, 0, gateClosed);
                 else                            intakingOutputs();
                 break;
             case PASS:
-                set(INTAKE_EJECT_POWER, TRANSFER_EJECT_POWER, GATE_CLOSED);
+                set(INTAKE_EJECT_POWER, TRANSFER_EJECT_POWER, gateClosed);
                 break;
             case EJECTING:
-                set(INTAKE_REJECT_POWER, TRANSFER_HOLD_POWER, GATE_CLOSED);
+                set(INTAKE_REJECT_POWER, TRANSFER_HOLD_POWER, gateClosed);
                 break;
             case FULL:
-                set(INTAKE_HOLD_POWER, TRANSFER_PACKED_POWER, GATE_CLOSED);
+                set(INTAKE_HOLD_POWER, TRANSFER_PACKED_POWER, gateClosed);
                 break;
             case INTAKING:
             default:
@@ -674,7 +689,7 @@ public class IntakeSubsystem extends SubsystemBase {
         double transferPower = isEmpty()                      ? TRANSFER_EMPTY_POWER
                              : isPacked() || packTimedOut()   ? TRANSFER_PACKED_POWER
                              :                                  TRANSFER_POWER;
-        set(INTAKE_POWER, transferPower, GATE_CLOSED);
+        set(INTAKE_POWER, transferPower, gateClosed);
     }
 
     private void set(double intakePower, double transferPower, double gatePosition) {

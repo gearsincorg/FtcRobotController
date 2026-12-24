@@ -195,6 +195,7 @@ public class GFORCE_Teleop extends CommandOpMode {
         lastInitDpadLeft = dpadLeft;
 
         telemetry.addData("Flower", "%s  (L1 toggles)", robot.intake.getFlower());
+        telemetry.addData("Servos", robot.intake.servoStatus());
         telemetry.addData("Turret", turretZeroed ? "ZEROED here  (D-pad left again to redo)"
                                                  : "center by hand, D-pad left zeroes (after START: Touchpad + D-pad down re-zeroes from the sensor)");
         telemetry.addData("Start pose", poseAutoReset

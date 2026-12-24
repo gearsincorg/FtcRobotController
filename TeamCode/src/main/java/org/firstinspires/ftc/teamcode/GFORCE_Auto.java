@@ -86,6 +86,7 @@ public class GFORCE_Auto extends CommandOpMode {
         telemetry.addData("Preload", "%d balls  [ %s]%s", robot.intake.ballCount(),
                 robot.intake.slotPattern(), robot.intake.isSimulated() ? "  (SIMULATED)" : "");
         telemetry.addData("Turret", "homed at init: it must point straight back (re-init if not)");
+        telemetry.addData("Servos", robot.intake.servoStatus());
         telemetry.addData("Hive", robot.vision.rawPitchText());
         telemetry.addData("Cycle", "%4.1f ms  (avg %4.1f)", cycleMs, cycleAvgMs);
         if (!robot.vision.isExposureSet()) telemetry.addLine("Camera: manual exposure NOT confirmed yet");

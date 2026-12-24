@@ -20,6 +20,8 @@ import com.seattlesolvers.solverslib.command.StartEndCommand;
 import com.seattlesolvers.solverslib.command.SubsystemBase;
 import com.seattlesolvers.solverslib.command.WaitUntilCommand;
 
+import org.firstinspires.ftc.teamcode.util.ServoSettings;
+
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
@@ -334,18 +336,23 @@ public class ShooterSubsystem extends SubsystemBase {
     // Hood angle is in degrees from vertical, forward positive.  Two measured points define the
     // (linear) angle -> servo position conversion; the hood is limited to the range between them.
     // hoodAngleToServo() is the only place that knows about servo positions.
-    private static final double HOOD_ANGLE_A_DEG = 0;
-    private static final double HOOD_SERVO_A     = 0.64;
-    private static final double HOOD_ANGLE_B_DEG = 25;
-    private static final double HOOD_SERVO_B     = 0.96;
+    // HOOD_SERVO_A / _B are only the defaults: values saved on the hub with the Servo Tune opmode
+    // (ServoSettings) replace them, loaded in init().
+    public  static final double HOOD_ANGLE_A_DEG = 0;
+    public  static final double HOOD_SERVO_A     = 0.64;
+    public  static final double HOOD_ANGLE_B_DEG = 25;
+    public  static final double HOOD_SERVO_B     = 0.96;
     public  static final double HOOD_MIN_DEG     = Math.min(HOOD_ANGLE_A_DEG, HOOD_ANGLE_B_DEG);
     public  static final double HOOD_MAX_DEG     = Math.max(HOOD_ANGLE_A_DEG, HOOD_ANGLE_B_DEG);
 
+    private double hoodServoA = HOOD_SERVO_A;   // in use: saved on the hub, else the defaults
+    private double hoodServoB = HOOD_SERVO_B;
+
     /** Servo position for a hood angle (degrees), clipped to the calibrated range. */
-    static double hoodAngleToServo(double deg) {
+    private double hoodAngleToServo(double deg) {
         deg = Range.clip(deg, HOOD_MIN_DEG, HOOD_MAX_DEG);
         double t = (deg - HOOD_ANGLE_A_DEG) / (HOOD_ANGLE_B_DEG - HOOD_ANGLE_A_DEG);
-        return HOOD_SERVO_A + t * (HOOD_SERVO_B - HOOD_SERVO_A);
+        return hoodServoA + t * (hoodServoB - hoodServoA);
     }
 
 
@@ -503,6 +510,10 @@ public class ShooterSubsystem extends SubsystemBase {
 
     public void init() {
         targetHoodDeg = HOOD_MAX_DEG;
+        ServoSettings servoSettings = new ServoSettings();
+        servoSettings.load();
+        hoodServoA = servoSettings.get(ServoSettings.Item.HOOD_A);
+        hoodServoB = servoSettings.get(ServoSettings.Item.HOOD_B);
 
         // All three are always commanded; the *_SIMULATED flags only change what is read back.
         turret   = opMode.hardwareMap.get(DcMotorEx.class, "turret");
