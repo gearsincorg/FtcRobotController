@@ -265,8 +265,9 @@ function expand(goals, points) {
       if (there && !st.flowerDown) out.push(mv({ move: 'flower', position: 'down' }));
       out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: shotFirst ? 'atFlower' : 'no' }, there ? {} : { approach: 'direct' },
         hold ? { shoot: 'no' } : {})));
-      // shot at the flower: the cycle ends there (no drive back out to Top flower Shot, 2026-12-14, Mr Phil)
-      st.at = 'topFlowerShot'; st.flowerDown = false; st.here = null;
+      // the double shoot ends at the flower (its second volley is fired where the prune leaves the robot, 2026-12-24,
+      // Mr Phil); any other cycle drives out to Top flower Shot
+      st.at = shotFirst && !hold ? 'topFlower' : 'topFlowerShot'; st.flowerDown = false; st.here = null;
       return !hold;
     }
     out.push(mv(Object.assign({ move: 'harvest', source: h.source }, h.source === 'leftFlower' ? { approach: 'direct' } : {})));   // LF1

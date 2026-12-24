@@ -121,7 +121,7 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
@@ -321,7 +321,7 @@
                   "label": "",
                   "point": "Left flower",
                   "pointId": "p6",
-                  "x": 15.5,
+                  "x": 14.7,
                   "y": 48,
                   "headingDeg": 180,
                   "maxSpeed": 0,
@@ -563,17 +563,8 @@
           "source": "leftFlower",
           "approach": "direct",
           "tune": {
-            "in": {
-              "via": [
-                {
-                  "x": 20,
-                  "y": 28
-                },
-                {
-                  "x": 29.5,
-                  "y": 48
-                }
-              ]
+            "collect": {
+              "jiggleMs": 1000
             }
           }
         },
@@ -621,17 +612,8 @@
               "source": "leftFlower",
               "approach": "direct",
               "tune": {
-                "in": {
-                  "via": [
-                    {
-                      "x": 20,
-                      "y": 28
-                    },
-                    {
-                      "x": 29.5,
-                      "y": 48
-                    }
-                  ]
+                "collect": {
+                  "jiggleMs": 1000
                 }
               }
             },

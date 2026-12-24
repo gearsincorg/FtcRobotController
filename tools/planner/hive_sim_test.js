@@ -28,7 +28,7 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
 // 0b. The hive tips by balls: shooting a full robot while collecting at Top flower (about 8 balls) is worth 2 volleys,
 // so it tips the loading side alone (2026-12-14)
 {
-  const tf = POINTS.find(p => p.id === 'p8') || { x: 48, y: 129 };
+  const tf = POINTS.find(p => p.id === 'p8') || { x: 48, y: 129.8 };
   const at = { x: tf.x, y: tf.y, headingDeg: 90 };
   const blocks = [{ type: 'parallel', blocks: [{ type: 'sequence', blocks: [{ type: 'collect', timeoutMs: 1000 }] }, { type: 'shoot', minShootTimeMs: 1500 }] }];
   const res = HS.run({ robots: [{ name: 'A', plan: plan(at, blocks) }], points: POINTS, hive: { startVolleys: 0, gardenUp: true } });

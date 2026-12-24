@@ -135,6 +135,27 @@ for (const at of ['loading', 'corner']) {
   ok(!r.errors.length, 'TP1: builds without errors' + (r.errors.length ? ': ' + JSON.stringify(r.errors.slice(0, 3)) : ''));
 }
 
+// TP2 (2026-12-24): the double shoot fires its second volley at the flower, with no drive out; the tool is raised on the next drive
+{
+  const blocks = PB.build({ moves: [{ id: 'a', move: 'start', at: 'gardenStart' }, { id: 'b', move: 'topFlowerCycle', firstShot: 'atFlower', approach: 'direct' },
+    { id: 'c', move: 'park', at: 'right' }] }, POINTS).blocks;
+  const parts = blocks.filter(b => b.move === 'b').map(b => b.part).join(), next = blocks.find(b => b.move === 'c');
+  ok(parts === 'par,shoot1,collect,prune,shoot', 'TP2: the second shoot follows the prune, no drive out (' + parts + ')');
+  ok(/"part":"flowerUp"/.test(JSON.stringify(next)) && /"ms":200/.test(JSON.stringify(next)), 'TP2: the next drive raises the tool 0.2 s after it starts');
+}
+
+// The straight drive into Top flower can be saved as a standard route (2026-12-24), and a saved one is used
+{
+  const mv = [{ id: 'a', move: 'start', at: 'gardenStart' }, { id: 'h', move: 'harvest', source: 'leftFlower', approach: 'direct' },
+    { id: 'b', move: 'topFlowerCycle', firstShot: 'atFlower', approach: 'direct' }];
+  const goto = r => r.blocks.find(b => b.move === 'b' && b.part === 'par').blocks.find(b => b.part === 'in');
+  const k = PB.build({ moves: mv }, POINTS).routed.get('b|in');
+  ok(k && k.to === 'topFlower' && k.from === 'leftFlower' && !k.found, 'route: Left flower to Top flower is offered as a standard route');
+  const all = PB.routes(), t = JSON.parse(JSON.stringify(all)); (t.routes.topFlower = t.routes.topFlower || {}).leftFlower = { h: 90, via: [[39, 91.5], [48, 115.8]] };
+  PB.setRoutes(t); const r = PB.build({ moves: mv }, POINTS); PB.setRoutes(all);
+  ok(goto(r).via[0].x === 39 && r.routed.get('b|in').found, 'route: once saved, it is the path that is driven');
+}
+
 // HC1 / RT1: pick up, then check; still up: shoot it once and assume, no second check
 {
   const e = GO.expand(GO.doEverything('garden'), POINTS), m = e.moves;

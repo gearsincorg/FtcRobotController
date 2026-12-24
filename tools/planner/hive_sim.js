@@ -32,7 +32,7 @@ const DEFAULTS = { volleysToTip: 2, startVolleys: 1, tipTime: 2.0, seenInterval:
 const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] };
 const CAPACITY = 4, SPOT_RADIUS = 10;
 // the places with balls, by their named point (x, y: used if the point is not in points.js).
-const SPOTS = [{ id: 'p4', name: 'Garden corner', x: 6.5, y: 9.5 }, { id: 'p6', name: 'Left flower', x: 15.5, y: 48 }, { id: 'p8', name: 'Top flower', x: 48, y: 129 },
+const SPOTS = [{ id: 'p4', name: 'Garden corner', x: 6.5, y: 9.5 }, { id: 'p6', name: 'Left flower', x: 14.7, y: 48 }, { id: 'p8', name: 'Top flower', x: 48, y: 129.8 },
   { id: 'p32', name: 'Alliance preload', x: 9.5, y: 70.5 }, { id: 'p34', name: 'Corner preload', x: 25.5, y: 134.5 }];
 const spotsFrom = points => SPOTS.map(s => { const q = (points || []).find(p => p.id === s.id); return q ? { ...s, x: q.x, y: q.y } : { ...s }; });
 const atGarden = pose => pose.y < HIVE_MID_Y;

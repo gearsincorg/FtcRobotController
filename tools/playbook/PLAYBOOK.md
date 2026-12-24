@@ -43,10 +43,10 @@ and moves use them.
   - At the garden end, "up" means the first tip has not happened (or failed).
   - At the loading end, "up" means the first tip has happened, so the loading side is ready.
 - **Flowers:** the housing sits on the wall at (3, 48) for Left flower and (48, 141) for Top flower.
-  - The flower tool sticks out about 6 in ahead of the frame.
+  - The flower tool sticks out about 5.2 in ahead of the frame (new tool, 2026-12-24, 20 mm shorter; the old one was 6 in).
   - The tool tip is about 15 in ahead of the pose: 1.5 in from the spin center to the frame middle, 7.5 in to the
     front, and 6 in of tool.
-  - So the contact poses are 15 in off the wall: Left flower (15.5, 48) at heading 180, and Top flower (48, 129) at
+  - So the contact poses are 14.2 in off the wall: Left flower (14.7, 48) at heading 180, and Top flower (48, 129.8) at
     heading 90.
 - **Loading zone halves:** the **left** half is y 108–120 (Park left) and the **right** half is y 96–108 (Park right).
   Park Mid (15, 110) straddles both.
@@ -65,11 +65,11 @@ and moves use them.
 | better shot | p25 | 22, 16.5 | garden-end preload shot (NoReturn) | open |
 | Tilt check | p3 | 24, 24 | garden-end shot **and** tip-check spot | open |
 | Garden corner | p4 | 6.5, 9.5 | garden pollen pickup (h −90, into the corner) | solid |
-| Left flower | p6 | 15.5, 48 | Left flower contact (h 180) | solid |
+| Left flower | p6 | 14.7, 48 | Left flower contact (h 180) | solid |
 | Garden lane | p18 | 32, 56 | south end of the x 32 lane | open |
 | Flower lane | p7 | 32, 110 | north end of the x 32 lane; loading-end shot | open |
 | Top flower Shot | p19 | 48, 120 | loading-end shot; back-out spot for Top flower | open |
-| Top flower | p8 | 48, 129 | Top flower contact (h 90) | solid |
+| Top flower | p8 | 48, 129.8 | Top flower contact (h 90) | solid |
 | Loading shot 1 | p11 | 58, 120 | loading-end shot after the loading start | open |
 | Loading shot 2 | p20 | 24, 120 | (unused) | open |
 | Park left | p9 | 15, 120 | park, left half | open |
@@ -141,10 +141,10 @@ keeps coming back is a sign that a move is missing.
   - from Garden close: `goto [Garden corner](6.5,9.5,h-90) max40 t1500`, then `collect 1500/0`
   - from Tilt check: `goto [Garden corner](6.5,9.5,h-90) via 8.5,15 max40 t1500`, then `collect 2000/0`
   - Setting `jiggle` (default 0): the garden needs no jiggle today, but may later.
-- **`leftFlower(from)`**: `flower down`, then one `path` with two legs, then `collect 1000/1000` and `prune 0.4 250`.
+- **`leftFlower(from)`**: `flower down`, then one `path` with two legs, then `collect 1000/0` and `prune 0.4 250`.
   - **Leg 1** goes to the named point **Left flower approach** at h180, max40, straight unless `routes.leftStage[from]`
     has vias.
-  - **Leg 2** goes to Left flower (15.5, 48), h180, max30, via 23,48, so the last part is straight and square (F2).
+  - **Leg 2** goes to Left flower (14.7, 48), h180, max30, via 23,48, so the last part is straight and square (F2).
   - Older plans curved straight into the flower; that is in `recipes/original/`.
 - **`preload`** (Stinger: **harvest Alliance P/L**, 2026-12-10): one `path` with two legs (two separate gotos until
   2026-12-14), then `collect 1000/0`; no flower move.
@@ -163,7 +163,7 @@ keeps coming back is a sign that a move is missing.
 Built-in flower rules (F1–F4):
 - The flower is down before the approach starts.
 - The approach ends square to the wall.
-- The collect has a jiggle.
+- The collect has no jiggle (since 2026-12-24: the new tool's pollen popper knocks the pollen loose).
 - The robot backs out and stops (a prune, or the back-out goto) before driving anywhere else.
 
 ### `tipCheck(at, remember) { up: … | tipped: … }` (Stinger: **hive check**, branches **if up** / **if down**)
@@ -249,8 +249,8 @@ Built-in flower rules (F1–F4):
   flower down on the way; since 2026-12-07):
   ```
   shoot                                                 ← left out straight after a shot
-  goto [Top flower](48,129,h90) max40                   ← straight and square, 9 in (F2)
-  collect 1000/1000
+  goto [Top flower](48,129.8,h90) max40                   ← straight and square, 9 in (F2)
+  collect 1000/0
   goto [Top flower Shot](48,120,h90) max50              ← back out and stop (F4)
   shoot 1500                                            ← min 1.5 s so released pollen reaches the transfer
   flower up
@@ -260,8 +260,8 @@ Built-in flower rules (F1–F4):
   can come back, saving about 0.5 s.
 - `from = loadingShot1` (already shot):
   ```
-  goto [Top flower](48,129,h90) via 48,119.5 max40 t3000
-  collect 2000/1000
+  goto [Top flower](48,129.8,h90) via 48,119.5 max40 t3000
+  collect 2000/0
   goto [Top flower Shot](48,120,h90) t1500
   shoot 1500
   flower up
@@ -303,7 +303,7 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 |---|---|---|
 | F1 | **Flower down before the approach.** The `flower down` block (200 ms) finishes before the goto into a flower starts, or while the tool is still well clear of it. | both |
 | F2 | **Square approach.** The goto into a flower ends at heading 180 (Left) / 90 (Top), and its last ~2 in (`SQUARE_STRETCH_IN`; "the last inch or so") is straight and within 5° of square. | both |
-| F3 | **Jiggle at a flower.** The collect at a flower has `jiggleMs` > 0 (default 1000). The garden needs none today. | both |
+| F3 | **No jiggle at a flower** (2026-12-24, new Flower Tool; was: always jiggle). The collect at a flower has `jiggleMs` 0. check.py only notes a jiggle, it is not a break. | both |
 | F4 | **Back out and stop** after a flower collect, so the pollen rolls into the collector: a `prune`, or a short (≤ 15 in), straight goto away from the flower, before driving anywhere else. | both |
 | K1 | **One park point.** Every branch of a plan that parks ends at the same point. **Q:** every branch parks (the park counts toward the Swarm ranking point). **P:** a park is optional, and a tip comes first. | Q (all branches park), both (same point) |
 | K2 | **Loading-zone halves.** A plan that parks on one half of the loading zone assumes a robot may be on the other half at some point: no goto's footprint crosses the other half. Avoid Park Mid, which straddles both. | both |

@@ -121,18 +121,18 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23,
-                  "y": 30.5
+                  "x": 20,
+                  "y": 28
                 },
                 {
-                  "x": 24.5,
-                  "y": 49.5
+                  "x": 29.5,
+                  "y": 48
                 }
               ],
               "timeoutMs": 3100,
@@ -147,7 +147,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g17",
           "part": "collect"
         },
@@ -186,17 +186,17 @@
               "point": "Top flower",
               "pointId": "p8",
               "x": 48,
-              "y": 129,
+              "y": 129.8,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 28,
-                  "y": 84
+                  "x": 20,
+                  "y": 68
                 },
                 {
                   "x": 48,
-                  "y": 115
+                  "y": 115.8
                 }
               ],
               "timeoutMs": 4200,
@@ -218,7 +218,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g18",
           "part": "collect"
         },
@@ -228,21 +228,6 @@
           "ms": 250,
           "move": "g18",
           "part": "prune"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g18",
-          "part": "out",
-          "untilStopped": true
         },
         {
           "type": "shoot",
@@ -283,19 +268,10 @@
                   "pointId": "p31",
                   "x": 22,
                   "y": 73.5,
-                  "headingDeg": -170,
+                  "headingDeg": 180,
                   "maxSpeed": 0,
-                  "via": [
-                    {
-                      "x": 31,
-                      "y": 111
-                    },
-                    {
-                      "x": 38,
-                      "y": 79.5
-                    }
-                  ],
-                  "timeoutMs": 2700,
+                  "via": [],
+                  "timeoutMs": 2800,
                   "move": "g19",
                   "part": "approach"
                 },
@@ -502,7 +478,7 @@
               "point": "Top flower",
               "pointId": "p8",
               "x": 48,
-              "y": 129,
+              "y": 129.8,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
@@ -512,7 +488,7 @@
                 },
                 {
                   "x": 48,
-                  "y": 115
+                  "y": 115.8
                 }
               ],
               "timeoutMs": 4500,
@@ -534,7 +510,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g5",
           "part": "collect"
         },
@@ -544,21 +520,6 @@
           "ms": 250,
           "move": "g5",
           "part": "prune"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g5",
-          "part": "out",
-          "untilStopped": true
         },
         {
           "type": "shoot",
@@ -599,19 +560,10 @@
                   "pointId": "p31",
                   "x": 22,
                   "y": 73.5,
-                  "headingDeg": -170,
+                  "headingDeg": 180,
                   "maxSpeed": 0,
-                  "via": [
-                    {
-                      "x": 31,
-                      "y": 111
-                    },
-                    {
-                      "x": 38,
-                      "y": 79.5
-                    }
-                  ],
-                  "timeoutMs": 2700,
+                  "via": [],
+                  "timeoutMs": 2800,
                   "move": "g6",
                   "part": "approach"
                 },
@@ -729,18 +681,18 @@
                   "label": "",
                   "point": "Left flower",
                   "pointId": "p6",
-                  "x": 15.5,
+                  "x": 14.7,
                   "y": 48,
                   "headingDeg": 180,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 23,
-                      "y": 30.5
+                      "x": 20,
+                      "y": 28
                     },
                     {
-                      "x": 24.5,
-                      "y": 49.5
+                      "x": 29.5,
+                      "y": 48
                     }
                   ],
                   "timeoutMs": 3100,
@@ -755,7 +707,7 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
               "move": "g9",
               "part": "collect"
             },
@@ -903,7 +855,7 @@
                   "label": "",
                   "point": "Left flower",
                   "pointId": "p6",
-                  "x": 15.5,
+                  "x": 14.7,
                   "y": 48,
                   "headingDeg": 180,
                   "maxSpeed": 0,
@@ -913,7 +865,7 @@
                       "y": 92
                     },
                     {
-                      "x": 29.5,
+                      "x": 28.7,
                       "y": 48
                     }
                   ],
@@ -929,7 +881,7 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
               "move": "g13",
               "part": "collect"
             },

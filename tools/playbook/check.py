@@ -12,7 +12,7 @@ points, the robot footprint from settings.json, the expected-time estimate), so 
 
 Rule ids (as in PLAYBOOK.md):
   F1 flower down before a flower approach      F2 square approach (last 6 in straight, heading square)
-  F3 jiggle at a flower                        F4 back out and stop after a flower collect
+  F3 (note) a jiggle at a flower               F4 back out and stop after a flower collect
   K1 all parks of a plan at one point          K2 a plan that parks on one half of the loading zone never
                                                    crosses the other half
   T1 goto ending against something solid: untilStopped   T2 every goto: timeout long enough to arrive
@@ -80,7 +80,7 @@ FLOWERS = [                                        # flower housing centre and t
     {'name': 'Left flower', 'x': 3.0, 'y': 48.0, 'square': 180.0},
     {'name': 'Top flower', 'x': 48.0, 'y': 141.0, 'square': 90.0},
 ]
-TOOL_AHEAD_IN = 6.0        # the flower tool sticks out this far ahead of the frame
+TOOL_AHEAD_IN = 5.2        # the flower tool sticks out this far ahead of the frame (6.0 until 2026-12-24; the new tool is 20 mm shorter)
 FLOWER_CONTACT_IN = 4.0    # a goto whose tool tip ends this close to a flower housing is a flower approach
 SQUARE_TOL_DEG = 5.0       # F2: heading and last-stretch direction within this of square
 SQUARE_STRETCH_IN = 2.0    # F2: the last this-many inches must be straight and square ("the last inch or so")
@@ -95,7 +95,7 @@ TURRET_ZERO_DEG = 180.0                            # at turret 0 the shooter fac
 TURRET_FLIP_DEG = 210.0                            # not shooting: flips once the aim is past 180 + TURRET_FLIP_MARGIN (30)
 VIA_START_TOL_IN = 3.0                             # V1: starts this far apart count as different
 TURRET_LIMIT_DEG = 260.0                           # shooting: soft limit (TURRET_MIN/MAX_RAD); past it the chassis must turn
-NOTE_RULES = {'H1', 'W1'}                                # reported for information only, never counted as a break
+NOTE_RULES = {'F3', 'H1', 'W1'}                              # reported for information only, never counted as a break
 PARK_NAMES = re.compile(r'^(Park\b|Alliance Wall$|Corner$)')
 NAME_CODE = re.compile(r'^[QP]-(GDN|LOD|COR|WAL)[12M]-[A-Za-z0-9]+-(PkL|PkM|PkR|PkW|NoPk)$')
 
@@ -486,7 +486,7 @@ def check_plan(path):
                 min_ms = ev[1].get('minShootTimeMs') or 0
                 # (2026-12-15: the first shot AT the Top flower, before its collect, has the minimum time: it gives the flower
                 # time to dump into the intake, which only runs once a ball has been shot)
-                if min_ms > 0 and last_collect != 'Top flower' and math.dist((x, y), (48.0, 129.0)) > 12:
+                if min_ms > 0 and last_collect != 'Top flower' and math.dist((x, y), (48.0, 129.8)) > 12:
                     add('S2', f"shoot at {here_name(x, y)} has minShootTimeMs {min_ms:g} but doesn't follow a Top flower collect (use a plain shoot)", labels)
                 last_collect = None
                 gc1_shoot = None if ev[1].get('transferOnly') else here_name(x, y)
@@ -514,8 +514,8 @@ def check_plan(path):
                     add('H2', f"collects at {loc} a second time (each location only once a run)", labels)
                 if pending_flower and not pending_flower['collected']:
                     pending_flower['collected'] = True
-                    if not (ev[1].get('jiggleMs') or 0) > 0:
-                        add('F3', f"collect at {pending_flower['fl']['name']} has no jiggle (jiggleMs 0)", labels)
+                    if (ev[1].get('jiggleMs') or 0) > 0:
+                        add('F3', f"collect at {pending_flower['fl']['name']} still has a jiggle ({ev[1]['jiggleMs']} ms): the new flower tool shouldn't need it", labels)
             elif kind == 'prune':
                 gc1_shoot = None
                 if pending_flower and pending_flower['collected']:

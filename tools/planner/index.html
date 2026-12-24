@@ -1644,7 +1644,7 @@ function openPlanText(text, nameHint) {
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
   p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
   const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
-  plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); pbSync(); simFresh(); renderAll();
+  plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); routesChanged(); pbSync(); simFresh(); renderAll();
   savedSnapshot = fileState; save(); histReset(); projOk();   // if a named point moved since, the plan now differs from its file: shown as unsaved
 }
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
@@ -1905,9 +1905,9 @@ function pbApply() {   // rebuild the blocks after a move edit, keeping the show
   restoreSim();
   selected = null; save(); renderAll();
 }
-function pbEdit(fn) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks
+function pbEdit(fn, tuneOnly) {   // change the moves (fn), then rebuild; asks first if that would undo hand edits to the blocks; tuneOnly: only tuned values change, so a plan made from goals allows it too (2026-12-24)
   if (plan.locked) { lockedTip(); return; }
-  if (plan.goals) { flash('This plan is made from goals: change it on the Goals tab (or Convert to moves there).'); renderAll(); return; }
+  if (plan.goals && !tuneOnly) { flash('This plan is made from goals: change it on the Goals tab (or Convert to moves there).'); renderAll(); return; }
   if (pbHand && !confirm('The blocks were changed by hand (blocks added, removed or moved). Rebuilding them from the moves loses those changes (Undo brings them back). Go on?')) { renderAll(); return; }
   fn(); PLAYBOOK.giveIds(plan.moves); pbApply();
 }
@@ -1938,8 +1938,8 @@ function blocksOfMove(id) { const out = []; (function w(l) { for (const b of l) 
 
 // ---------- standard routes (tools/planner/routes.js) ----------
 // A goto that a move made from a standard route (or drove straight because there was none) can be saved as THE route
-// from that place to that place: every plan that goes that way then gets it.  Plans that already went that way keep
-// the path they had (opening them stores it as a tuned value; Reset tuned values on the move takes the new one).
+// from that place to that place: this plan gets it at once on every move that makes the drive, any other plan asks when
+// it is opened (routesChanged()).  A path tuned on a move itself stays until Reset tuned values.
 const ROUTES_PATH = 'tools/planner/routes.js';
 function routeKeyOf(b) { return b && b.type === 'goto' && b.move && pbResult && pbResult.routed ? pbResult.routed.get(b.move + '|' + b.part) : null; }
 function routeSpecOf(b, table) {   // the goto's numbers as a route entry
@@ -1949,6 +1949,30 @@ function routeSpecOf(b, table) {   // the goto's numbers as a route entry
   if (mx > 0) o.mx = mx;   // 0 = no cap
   return o;
 }
+// A plan being opened whose blocks still have an older standard route (2026-12-24): a path the plan tuned itself is in
+// its move's tune, so any other difference from the standard route means the route was changed since the plan was saved.
+// Asks whether to take the new routes; if not, pbSync() stores the old paths as tuned values.  Call before pbSync().
+function routesChanged() {
+  if (!plan.moves || plan.locked || typeof PLAYBOOK === 'undefined') return;
+  const r = PLAYBOOK.build(plan, POINTS), cur = PLAYBOOK.flatten(plan.blocks), gen = PLAYBOOK.flatten(r.blocks);
+  if (r.errors.length || cur.length !== gen.length || cur.some((c, i) => typeof c === 'string' ? c !== gen[i] : c.type !== gen[i].type || c.move !== gen[i].move || c.part !== gen[i].part)) return;
+  const ids = new Set(), names = new Set(), path = b => canon([num(b.headingDeg, 0), (b.via || []).map(v => [v.x, v.y])]);
+  cur.forEach((c, i) => {
+    const k = typeof c !== 'string' && c.type === 'goto' && r.routed.get(c.move + '|' + c.part); if (!k || !k.found) return;
+    const m = PLAYBOOK.findMove(plan.moves, c.move), t = (m && m.tune && m.tune[c.part]) || {};
+    if ('via' in t || 'headingDeg' in t || path(c) === path(gen[i])) return;
+    ids.add(c.move); names.add(`${PLAYBOOK.label(k.from)} → ${PLAYBOOK.label(k.to)}`);
+  });
+  if (!ids.size || !confirm(`The standard route changed since ${plan.name} was saved:\n\n${[...names].join('\n')}\n\nUse the new route${names.size > 1 ? 's' : ''} in this plan? (Cancel keeps the old path as a tuned value.)`)) return;
+  cur.forEach((c, i) => {   // these moves' blocks as they are made now
+    if (typeof c === 'string' || !ids.has(c.move)) return;
+    for (const k of new Set([...Object.keys(c), ...Object.keys(gen[i])])) {
+      if (LISTS_IN_BLOCK.has(k)) continue;
+      if (k in gen[i]) c[k] = JSON.parse(JSON.stringify(gen[i][k])); else delete c[k];
+    }
+  });
+}
+const LISTS_IN_BLOCK = new Set(['blocks', 'ifUp', 'ifTipped', 'ifSet', 'ifNotSet']);
 function routeButton(b) {
   const k = routeKeyOf(b); if (!k) return null;
   const tables = PLAYBOOK.routes(), cur = k.found ? (k.table === 'park' ? tables.park : tables.routes)[k.to][k.from] : null;
@@ -1959,13 +1983,13 @@ function routeButton(b) {
   const btn = document.createElement('button'); btn.className = 'lockable';
   btn.textContent = (k.found ? 'Update standard route ' : 'Save as standard route ') + name;
   btn.title = (k.found ? 'Make this path the standard route ' : 'There is no standard route ') + name + (k.found ? '' : ' yet: save this path as it')
-    + '. Writes tools/planner/routes.js (commit it). Every plan that drives this way then gets it; plans that already did keep their own path as a tuned value until you reset it.';
+    + '. Writes tools/planner/routes.js (commit it). This plan gets it wherever it makes this drive; other plans ask when you open them. A path tuned on a move stays until Reset tuned values.';
   btn.onclick = () => saveRoute(b, k, spec, name);
   return btn;
 }
 async function saveRoute(b, k, spec, name) {
   if (plan.locked) { lockedTip(); return; }
-  if (k.found && !confirm(`Change the standard route ${name}?\n\nPlans that already use it keep their current path (as a tuned value on that move) until you press Reset tuned values there.`)) return;
+  if (k.found && !confirm(`Change the standard route ${name}?\n\nThis plan takes it now, everywhere it makes this drive (except a move with its own tuned path). Other plans ask when you open them.`)) return;
   const tables = PLAYBOOK.routes(), t = k.table === 'park' ? tables.park : tables.routes;
   (t[k.to] = t[k.to] || {})[k.from] = spec;
   const m = PLAYBOOK.findMove(plan.moves, b.move);   // this move now takes the route as it is: drop its tuned path
@@ -1976,6 +2000,9 @@ async function saveRoute(b, k, spec, name) {
   }
   const text = PLAYBOOK.routesFileText(tables);
   window.PLAN_ROUTES = JSON.parse(JSON.stringify(tables));
+  // rebuild BEFORE writing the file: a save() while it is being written took the old path of every other move that
+  // makes this drive for a tuned value (2026-12-24)
+  if (pbHand) { save(); renderAll(); } else pbApply();
   if (projectDir) {
     try { await writeText(ROUTES_PATH, text); flash('Saved the route ' + name + ' in tools/planner/routes.js (commit it)'); }
     catch (e) { alert('Could not save routes.js: ' + e.message); }
@@ -1984,7 +2011,6 @@ async function saveRoute(b, k, spec, name) {
     a.download = 'routes.js'; a.click(); URL.revokeObjectURL(a.href);
     alert('Saved routes.js in your Downloads folder.\nMove it over tools/planner/routes.js and commit it so everyone gets the route.\n(Set the project folder to skip this step.)');
   }
-  if (pbHand) { save(); renderAll(); } else pbApply();
 }
 function renderMoves() {
   const tree = document.getElementById('mvTree'), banner = document.getElementById('pbBanner'), add = document.getElementById('mvAdd'), props = document.getElementById('mvProps');
@@ -2109,7 +2135,7 @@ function renderMoves() {
   if (tune) {
     const rb = document.createElement('button'); rb.textContent = 'Reset tuned values'; rb.className = 'lockable';
     rb.title = 'Back to the playbook\'s standard numbers for this move';
-    rb.onclick = () => pbEdit(() => { delete sel.tune; });
+    rb.onclick = () => pbEdit(() => { delete sel.tune; }, true);
     r2.appendChild(rb);
   }
   props.appendChild(r2);
@@ -2415,7 +2441,7 @@ const draftPlan = loadSaved();   // the working copy from the last session, if a
 plan = draftPlan || newPlan();
 if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
-if (!draftPlan) pbFill(); else pbSync();
+if (!draftPlan) pbFill(); else { routesChanged(); pbSync(); }
 // a goal plan's blocks are made from its goals: on a reload, make them again with the planner code as it is now (a
 // rule or route change since the working copy was kept would otherwise stay hidden until the next goal edit;
 // 2026-12-14).  Tuned values stay with their moves.  When the blocks differ from what the goals make now (pbHand: a

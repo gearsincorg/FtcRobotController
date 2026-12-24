@@ -16,7 +16,7 @@
 const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;   // the drive-time estimate
 const CHECK_WAIT_MS = 750;                       // a tip check right after a shot: the last ball is still in flight
 const SAME_PLACE_IN = 3;                         // two worlds at places closer than this are "the same place"
-const LEFT_SQUARE = [23, 48];                    // via of the last Left flower leg: 7.5 in straight out, so it ends square
+const LEFT_SQUARE = [23, 48];                    // via of the last Left flower leg: 8.3 in straight out, so it ends square
 
 // Places the robot can be, by their named point (ids are permanent; the names are only for messages).
 const LOC = {
@@ -84,6 +84,11 @@ const FLOWER_UP_DELAY_MS = 200;
 // The servo takes FLOWER_MOVE_MS (IntakeSubsystem.FLOWER_MOVE_MS) to get there, so the command goes out that much
 // earlier: delay = max(0, drive - lead - move), rounded down to 100 ms.
 const FLOWER_DOWN_LEAD_MS = 1000, FLOWER_MOVE_MS = 200;
+// New Flower Tool (2026-12-24, Mr Phil; not yet run on the robot): 20 mm shorter, and its leading edge is pushed in by
+// the flower, which flips up a "pollen popper" that knocks loose the pollen at the back, so a collect at a flower
+// (Left flower, Top flower) has no jiggle (rule F3; it was 1000 ms).  The prune is still the old tool's 250 ms each
+// way: it may come down once the new tool has been run.
+const FLOWER_JIGGLE_MS = 0, FLOWER_PRUNE_MS = 250;
 const lowerDelayMs = driveMs => Math.max(0, Math.floor((driveMs - FLOWER_DOWN_LEAD_MS - FLOWER_MOVE_MS) / 100) * 100);
 
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
@@ -137,7 +142,7 @@ const KINDS = {
   // firstShot = no (2026-12-14, for the goal planner): never the first shot, even when the move before didn't end with a
   // shot (the goal planner only starts a cycle with the robot already empty)
   // shoot = no (2026-12-14): collect, back out, flower up, and keep the balls (to shoot somewhere else); timed as the
-  // Left flower harvest (collect 1000 with jiggle 1000, then a 250 ms prune)
+  // Left flower harvest (collect 1000, then a FLOWER_PRUNE_MS prune)
   topFlowerCycle: { label: 'top flower cycle', params: [['firstShot', ['auto', 'no', 'atFlower'], 'auto'], ['shoot', ['yes', 'no', 'atFlower'], 'yes'], ['approach', ['stop', 'direct'], 'stop']] },
   park:           { label: 'park', params: [['at', ['left', 'right'], 'left'], ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', FLOWER_UP_DELAY_MS]] },
   ifFlag:         { label: 'if flag', params: [['flag', 'text', '']], lists: ['set', 'notSet'] },
@@ -386,13 +391,13 @@ function build(plan, points) {
              collectB(m, pre + 'collect', 1000, 0)];
     } else if (from === 'leftStage') {   // already at the approach point: only the run in is left
       out = [downOnTheWay(m, pre, from ? where(from) : (ws[0] && ws[0].pos), G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true)),
-             collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
+             collectB(m, pre + 'collect', 1000, FLOWER_JIGGLE_MS), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
       for (const w of ws) { w.flower = 'down'; w.harvested = true; }
     } else if (m.approach === 'direct') {
       // rule LF1 (2026-12-14, Mr Phil, as TP3 for Top flower): ONE goto from where the robot is straight to the flower,
       // no Left flower approach point; its curve from planSquareDrive (the last via straight out from the flower, so it
       // comes in square, rule F2); Mr Phil fits the via points by hand (tuned values / a standard route)
-      const lf = where('leftFlower') || { x: 15.5, y: 48 }, a = from ? where(from) : (ws[0] && ws[0].pos);
+      const lf = where('leftFlower') || { x: 14.7, y: 48 }, a = from ? where(from) : (ws[0] && ws[0].pos);
       const key = { table: 'routes', to: 'leftFlower', from, found: false }, saved = ROUTES.leftFlower && ROUTES.leftFlower[from];
       let spec = saved ? Object.assign({}, saved, { key: Object.assign(key, { found: true }) }) : null;
       if (!spec) {
@@ -401,7 +406,7 @@ function build(plan, points) {
         spec = { h: 180, mx: 30, via: sq.via || [], key };
       }
       out = [downOnTheWay(m, pre, a, G(m, pre + 'in', 'leftFlower', spec, true)),
-             collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
+             collectB(m, pre + 'collect', 1000, FLOWER_JIGGLE_MS), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
       for (const w of ws) { w.flower = 'down'; w.harvested = true; }
     } else {
       // leg 1 (to the Left flower approach point) is a route in routes.js (routes.leftStage[from]); leg 2, curving in to
@@ -410,7 +415,7 @@ function build(plan, points) {
       out = [downOnTheWay(m, pre, from ? where(from) : (ws[0] && ws[0].pos),
                pathB(m, pre + 'path', G(m, pre + 'stage', 'leftStage', r.key.found ? r : { h: 180, mx: 40, key: r.key }),
                      G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true))),
-             collectB(m, pre + 'collect', 1000, 1000), tag({ type: 'prune', power: 0.4, ms: 250 }, m, pre + 'prune')];
+             collectB(m, pre + 'collect', 1000, FLOWER_JIGGLE_MS), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
       for (const w of ws) { w.flower = 'down'; w.harvested = true; }
     }
     moveTo(ws, source);
@@ -608,10 +613,16 @@ function build(plan, points) {
           // Top flower, no Top flower Shot and no point in between.  Its curve (field.js planSquareDrive) has its last
           // via point straight behind the flower, so it comes in square (rule F2), and stays clear of the hive; at most
           // 40 in/s in a playbook plan (the mx: 40 below; a goal plan has no caps, rule SP1, so 65).  The flower is lowered FLOWER_DOWN_LEAD_MS before it arrives (all of the drive if that is shorter).
-          const tf = where('topFlower') || { x: 48, y: 129 }, a = f ? where(f) : (ws[0] && ws[0].pos);
-          const sq = a && FK.planSquareDrive ? FK.planSquareDrive(a, tf, 90, 90) : { none: true };
-          if (sq.none) warn(m, `no clear square drive to Top flower from ${label(f)} was found: driven straight; check it on the Blocks tab`);
-          const path = G(m, 'in', 'topFlower', { h: 90, mx: 40, via: sq.via || [] }, true);
+          const tf = where('topFlower') || { x: 48, y: 129.8 }, a = f ? where(f) : (ws[0] && ws[0].pos);
+          // A standard route (routes.topFlower[from], saved from a reshaped path, 2026-12-24) is used instead when there is one.
+          const key = { table: 'routes', to: 'topFlower', from: f, found: false }, saved = ROUTES.topFlower && ROUTES.topFlower[f];
+          let spec = saved ? Object.assign({}, saved, { key: Object.assign(key, { found: true }) }) : null;
+          if (!spec) {
+            const sq = a && FK.planSquareDrive ? FK.planSquareDrive(a, tf, 90, 90) : { none: true };
+            if (sq.none) warn(m, `no clear square drive to Top flower from ${label(f)} was found: driven straight; check it on the Blocks tab`);
+            spec = { h: 90, mx: 40, via: sq.via || [], key };
+          }
+          const path = G(m, 'in', 'topFlower', spec, true);
           const P = a ? FK.pathPts(a, path) : [];
           let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y);
           const d = lowerDelayMs(FK.gotoTime(path, len) * 1000);
@@ -619,27 +630,30 @@ function build(plan, points) {
           // way; about 42 in and 16 deg off the loading goal's front), before it collects.  2026-12-15, Mr Phil: THIS
           // volley has the fixed minimum shoot time (1500 ms): a full robot's intake doesn't run, so the flower can only
           // dump into it once a ball has been shot, so the volley empties the transfer and gives the flower time to dump;
-          // then collect + jiggle (the robot is no longer full) + prune, drive out, and a plain shoot at Top flower Shot
+          // then collect (the robot is no longer full) + prune, and a plain shoot right there (no drive out)
           // (the flower sequence goes first in the parallel only so check.py, which walks a parallel's children in order,
           // sees the tool down before the run in; both run together)
           blocks = [par(m, 'par', (d > 0 ? seq(m, 'seq', waitB(m, 'wait', d), flowerB(m, 'down', 'down')) : seq(m, 'seq', flowerB(m, 'down', 'down'))), path),
-                    ...(m.firstShot === 'atFlower' ? [shootB(m, 'shoot1', 1500)] : []), collectB(m, 'collect', 1000, 1000)];
+                    ...(m.firstShot === 'atFlower' ? [shootB(m, 'shoot1', 1500)] : []), collectB(m, 'collect', 1000, FLOWER_JIGGLE_MS)];
           for (const w of ws) w.flower = 'down';
-        } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', m.shoot === 'no' ? 1000 : 2000, 1000)];
+        } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', m.shoot === 'no' ? 1000 : 2000, FLOWER_JIGGLE_MS)];
         else {
           if (f !== null && f !== 'topFlowerShot') warn(m, `starts at Top flower Shot or Loading shot 1 (the robot is at ${LOC_LABEL[f] || 'another place'})`);
           // the first shot empties the robot before it collects; skipped when it has just shot (e.g. shoot at Top flower
           // Shot, flower down on the way), on every way the branches can have gone
-          blocks = (m.firstShot === 'no' || (ws.length && ws.every(w => w.shot)) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, 1000));
+          blocks = (m.firstShot === 'no' || (ws.length && ws.every(w => w.shot)) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, FLOWER_JIGGLE_MS));
         }
         // (shoot = atFlower, the old shoot-while-collecting (TP2), is read as 'yes': a first shot at the flower, then the double shoot)
         const shot1 = blocks.some(b => b.part === 'shoot1' && b.minShootTimeMs > 0);
-        if (m.shoot === 'no' || shot1) blocks.push(tag({ type: 'prune', power: 0.4, ms: 250 }, m, 'prune'));
-        // The flower is raised by the NEXT move's first drive, from its very start (2026-12-15, Mr Phil: raising it after
-        // the shot took too long; the prune has backed the tool out far enough, and the servo takes a moment to move):
-        // raiseNow = no wait.  (A next move that doesn't drive leaves it down until one does, as after a flower harvest.)
-        blocks.push(G(m, 'out', 'topFlowerShot', { h: 90 }), ...(m.shoot !== 'no' ? [shootB(m, 'shoot', shot1 ? 0 : 1500)] : []));
-        moveTo(ws, 'topFlowerShot'); for (const w of ws) { w.flower = 'down'; w.harvested = true; w.raise = true; w.raiseNow = true; w.used.push('topFlower'); }
+        if (m.shoot === 'no' || shot1) blocks.push(tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, 'prune'));
+        // The double shoot's second volley is fired where the prune leaves the robot, at the flower, with no drive out to
+        // Top flower Shot (2026-12-24, Mr Phil; not yet run on the robot).  The other cycles still drive out.
+        const stay = shot1 && m.shoot !== 'no';
+        // The flower is raised by the NEXT move's first drive, FLOWER_UP_DELAY_MS into it (rule FL3; 2026-12-15, Mr Phil:
+        // raising it after the shot took too long).  (A next move that doesn't drive leaves it down until one does, as
+        // after a flower harvest.)
+        blocks.push(...(stay ? [] : [G(m, 'out', 'topFlowerShot', { h: 90 })]), ...(m.shoot !== 'no' ? [shootB(m, 'shoot', shot1 ? 0 : 1500)] : []));
+        moveTo(ws, stay ? 'topFlower' : 'topFlowerShot'); for (const w of ws) { w.flower = 'down'; w.harvested = true; w.raise = true; w.raiseNow = !stay; w.used.push('topFlower'); }
         return { blocks, worlds: ws, keepHarvested: true };
       }
       case 'park': {

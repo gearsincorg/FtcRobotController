@@ -121,18 +121,18 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23,
-                  "y": 30.5
+                  "x": 20,
+                  "y": 28
                 },
                 {
-                  "x": 24.5,
-                  "y": 49.5
+                  "x": 29.5,
+                  "y": 48
                 }
               ],
               "timeoutMs": 3100,
@@ -147,7 +147,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g13",
           "part": "collect"
         },
@@ -186,17 +186,17 @@
               "point": "Top flower",
               "pointId": "p8",
               "x": 48,
-              "y": 129,
+              "y": 129.8,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 28,
-                  "y": 84
+                  "x": 20,
+                  "y": 68
                 },
                 {
                   "x": 48,
-                  "y": 115
+                  "y": 115.8
                 }
               ],
               "timeoutMs": 4200,
@@ -218,7 +218,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g14",
           "part": "collect"
         },
@@ -228,21 +228,6 @@
           "ms": 250,
           "move": "g14",
           "part": "prune"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g14",
-          "part": "out",
-          "untilStopped": true
         },
         {
           "type": "shoot",
@@ -322,7 +307,7 @@
               "point": "Top flower",
               "pointId": "p8",
               "x": 48,
-              "y": 129,
+              "y": 129.8,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
@@ -332,7 +317,7 @@
                 },
                 {
                   "x": 48,
-                  "y": 115
+                  "y": 115.8
                 }
               ],
               "timeoutMs": 4500,
@@ -354,7 +339,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g5",
           "part": "collect"
         },
@@ -364,21 +349,6 @@
           "ms": 250,
           "move": "g5",
           "part": "prune"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g5",
-          "part": "out",
-          "untilStopped": true
         },
         {
           "type": "shoot",
@@ -407,7 +377,7 @@
                 },
                 {
                   "type": "wait",
-                  "ms": 1100,
+                  "ms": 1200,
                   "move": "g6",
                   "part": "lowerWait"
                 },
@@ -426,21 +396,21 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 28,
-                  "y": 92
+                  "x": 36,
+                  "y": 116
                 },
                 {
-                  "x": 29.5,
+                  "x": 28.7,
                   "y": 48
                 }
               ],
-              "timeoutMs": 4100,
+              "timeoutMs": 4200,
               "untilStopped": true,
               "move": "g6",
               "part": "in"
@@ -452,7 +422,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g6",
           "part": "collect"
         },

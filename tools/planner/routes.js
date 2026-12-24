@@ -9,7 +9,7 @@ window.PLAN_ROUTES = {
       "cornerPLApproach": {"h":90}
     },
     "cornerPLApproach": {
-      "topFlower": {"h":90},
+      "topFlower": {"h":90,"via":[[29.5,108]]},
       "topFlowerShot": {"h":100,"via":[[37.5,116.5],[30,111]]}
     },
     "flowerLane": {
@@ -48,7 +48,7 @@ window.PLAN_ROUTES = {
     "leftFlower": {
       "cornerPL": {"h":180,"via":[[24.5,123],[31,44.5]]},
       "gardenShot3": {"h":180,"via":[[24,39.5],[24,48.5]]},
-      "tiltCheck": {"h":180,"via":[[23,30.5],[24.5,49.5]]}
+      "tiltCheck": {"h":180,"via":[[20,28],[29.5,48]]}
     },
     "leftStage": {
       "betterShot": {"h":180,"mx":40},
@@ -73,6 +73,7 @@ window.PLAN_ROUTES = {
       "cornerPL": {"h":90,"via":[[32.5,116.5]]},
       "flowerLane": {"h":-90,"via":[[37,90.5],[39,30]]},
       "gardenCorner": {"h":100,"via":[[19.5,14]]},
+      "gardenLane": {"h":90,"via":[[29.5,43]]},
       "gardenStart": {"h":-90},
       "leftFlower": {"h":-90,"via":[[24.5,49]]},
       "leftStage": {"h":90},

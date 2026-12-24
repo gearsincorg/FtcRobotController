@@ -49,6 +49,9 @@ def G(pt, h, via=(), mx=0, solid=False, t=None):
 
 def shoot(min_ms=0): return {'type': 'shoot', 'minShootTimeMs': min_ms, 'transferOnly': False}
 def flower(pos): return {'type': 'flower', 'position': pos}
+FLOWER_JIGGLE_MS = 0     # as tools/planner/moves.js (new Flower Tool, 2026-12-24; was 1000)
+
+
 def collect(t, jiggle=0): return {'type': 'collect', 'timeoutMs': t, 'jiggleMs': jiggle}
 def prune(power=0.4, ms=250): return {'type': 'prune', 'power': power, 'ms': ms}
 def wait(ms): return {'type': 'wait', 'ms': ms}
@@ -83,11 +86,11 @@ def harvest_garden_corner(frm):
 
 
 def harvest_left_flower(frm):
-    """Flower down first, then a path whose last leg runs straight and square into the flower; jiggle; prune."""
+    """Flower down first, then a path whose last leg runs straight and square into the flower; collect; prune."""
     lead = {'tiltCheck': G(LEFT_STAGE, 180, [(24, 48)], 40),
             'gardenLane': G(LEFT_STAGE, 180, [(30, 48)], 40),
             'betterShot': G(LEFT_STAGE, 180, [(23, 40), (26, 48)], 40)}[frm]
-    return [flower('down'), path(lead, G('Left flower', 180, (), 30, solid=True)), collect(1000, 1000), prune()]
+    return [flower('down'), path(lead, G('Left flower', 180, (), 30, solid=True)), collect(1000, FLOWER_JIGGLE_MS), prune()]
 
 
 def tilt_check_from_corner():
@@ -147,11 +150,11 @@ def to_loading_shot(h):
 
 def top_flower_cycle(frm):
     """At Top flower Shot (or Loading shot 1, already shot) with the flower down.  No shoot while creeping in (S1):
-    shoot first, then in, collect with jiggle, back out to Top flower Shot and stop (F4), shoot what came in."""
+    shoot first, then in, collect, back out to Top flower Shot and stop (F4), shoot what came in."""
     if frm == 'topFlowerShot':
-        head = [shoot(), G('Top flower', 90, (), 40, solid=True), collect(1000, 1000)]
+        head = [shoot(), G('Top flower', 90, (), 40, solid=True), collect(1000, FLOWER_JIGGLE_MS)]
     else:
-        head = [G('Top flower', 90, [(48, 119.5)], 40, solid=True), collect(2000, 1000)]
+        head = [G('Top flower', 90, [(48, 119.5)], 40, solid=True), collect(2000, FLOWER_JIGGLE_MS)]
     return head + [G('Top flower Shot', 90, (), 50), shoot(1500), flower('up')]
 
 

@@ -121,18 +121,18 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23,
-                  "y": 30.5
+                  "x": 20,
+                  "y": 28
                 },
                 {
-                  "x": 24.5,
-                  "y": 49.5
+                  "x": 29.5,
+                  "y": 48
                 }
               ],
               "timeoutMs": 3100,
@@ -147,7 +147,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g17",
           "part": "collect"
         },
@@ -186,17 +186,17 @@
               "point": "Top flower",
               "pointId": "p8",
               "x": 48,
-              "y": 129,
+              "y": 129.8,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 28,
-                  "y": 84
+                  "x": 20,
+                  "y": 68
                 },
                 {
                   "x": 48,
-                  "y": 115
+                  "y": 115.8
                 }
               ],
               "timeoutMs": 4200,
@@ -218,7 +218,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g18",
           "part": "collect"
         },
@@ -228,21 +228,6 @@
           "ms": 250,
           "move": "g18",
           "part": "prune"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g18",
-          "part": "out",
-          "untilStopped": true
         },
         {
           "type": "shoot",
@@ -283,19 +268,15 @@
                   "pointId": "p33",
                   "x": 27.5,
                   "y": 123,
-                  "headingDeg": 100,
+                  "headingDeg": 90,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 37.5,
-                      "y": 116.5
-                    },
-                    {
-                      "x": 30,
-                      "y": 111
+                      "x": 29.5,
+                      "y": 108
                     }
                   ],
-                  "timeoutMs": 2000,
+                  "timeoutMs": 2100,
                   "move": "g19",
                   "part": "approach"
                 },
@@ -400,7 +381,7 @@
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [],
-              "timeoutMs": 3800,
+              "timeoutMs": 3900,
               "move": "g22",
               "part": "goto",
               "untilStopped": true
@@ -439,7 +420,7 @@
               "point": "Top flower",
               "pointId": "p8",
               "x": 48,
-              "y": 129,
+              "y": 129.8,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
@@ -449,7 +430,7 @@
                 },
                 {
                   "x": 48,
-                  "y": 115
+                  "y": 115.8
                 }
               ],
               "timeoutMs": 4500,
@@ -471,7 +452,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "move": "g5",
           "part": "collect"
         },
@@ -481,21 +462,6 @@
           "ms": 250,
           "move": "g5",
           "part": "prune"
-        },
-        {
-          "type": "goto",
-          "label": "",
-          "point": "Top flower Shot",
-          "pointId": "p19",
-          "x": 48,
-          "y": 120,
-          "headingDeg": 90,
-          "maxSpeed": 0,
-          "via": [],
-          "timeoutMs": 2500,
-          "move": "g5",
-          "part": "out",
-          "untilStopped": true
         },
         {
           "type": "shoot",
@@ -536,19 +502,15 @@
                   "pointId": "p33",
                   "x": 27.5,
                   "y": 123,
-                  "headingDeg": 100,
+                  "headingDeg": 90,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 37.5,
-                      "y": 116.5
-                    },
-                    {
-                      "x": 30,
-                      "y": 111
+                      "x": 29.5,
+                      "y": 108
                     }
                   ],
-                  "timeoutMs": 2000,
+                  "timeoutMs": 2100,
                   "move": "g6",
                   "part": "approach"
                 },
@@ -626,7 +588,7 @@
                   "label": "",
                   "point": "Left flower",
                   "pointId": "p6",
-                  "x": 15.5,
+                  "x": 14.7,
                   "y": 48,
                   "headingDeg": 180,
                   "maxSpeed": 0,
@@ -652,7 +614,7 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
               "move": "g13",
               "part": "collect"
             },
@@ -727,15 +689,15 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 21,
-                  "y": 41.5
+                  "x": 23.5,
+                  "y": 38
                 },
                 {
-                  "x": 17.5,
-                  "y": 77.5
+                  "x": 20,
+                  "y": 89
                 }
               ],
-              "timeoutMs": 3900,
+              "timeoutMs": 4000,
               "move": "g15",
               "part": "goto",
               "untilStopped": true
@@ -791,7 +753,7 @@
                   "label": "",
                   "point": "Left flower",
                   "pointId": "p6",
-                  "x": 15.5,
+                  "x": 14.7,
                   "y": 48,
                   "headingDeg": 180,
                   "maxSpeed": 0,
@@ -817,7 +779,7 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
               "move": "g9",
               "part": "collect"
             },
@@ -900,7 +862,7 @@
                   "y": 89
                 }
               ],
-              "timeoutMs": 3800,
+              "timeoutMs": 4000,
               "move": "g11",
               "part": "goto",
               "untilStopped": true
@@ -1071,12 +1033,7 @@
             {
               "id": "g22",
               "move": "park",
-              "at": "right",
-              "tune": {
-                "goto": {
-                  "timeoutMs": 3800
-                }
-              }
+              "at": "right"
             }
           ]
         }
@@ -1122,21 +1079,7 @@
             {
               "id": "g15",
               "move": "park",
-              "at": "right",
-              "tune": {
-                "goto": {
-                  "via": [
-                    {
-                      "x": 21,
-                      "y": 41.5
-                    },
-                    {
-                      "x": 17.5,
-                      "y": 77.5
-                    }
-                  ]
-                }
-              }
+              "at": "right"
             }
           ],
           "tipped": [
@@ -1167,12 +1110,7 @@
             {
               "id": "g11",
               "move": "park",
-              "at": "right",
-              "tune": {
-                "goto": {
-                  "timeoutMs": 3800
-                }
-              }
+              "at": "right"
             }
           ]
         }
