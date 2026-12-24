@@ -70,6 +70,7 @@
           "type": "collect",
           "timeoutMs": 1500,
           "jiggleMs": 0,
+          "push": true,
           "move": "g5",
           "part": "collect"
         },

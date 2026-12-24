@@ -60,6 +60,7 @@
       "type": "collect",
       "timeoutMs": 1500,
       "jiggleMs": 0,
+      "push": true,
       "move": "g3",
       "part": "collect"
     },
@@ -147,7 +148,8 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
+          "push": true,
           "move": "g11",
           "part": "collect"
         },
@@ -347,7 +349,8 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
+              "push": true,
               "move": "g7",
               "part": "collect"
             },
@@ -561,12 +564,7 @@
           "id": "g11",
           "move": "harvest",
           "source": "leftFlower",
-          "approach": "direct",
-          "tune": {
-            "collect": {
-              "jiggleMs": 1000
-            }
-          }
+          "approach": "direct"
         },
         {
           "id": "g12",
@@ -610,12 +608,7 @@
               "id": "g7",
               "move": "harvest",
               "source": "leftFlower",
-              "approach": "direct",
-              "tune": {
-                "collect": {
-                  "jiggleMs": 1000
-                }
-              }
+              "approach": "direct"
             },
             {
               "id": "g8",

@@ -162,7 +162,8 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
+          "push": true,
           "move": "g6",
           "part": "collect"
         },
@@ -254,6 +255,7 @@
               "type": "collect",
               "timeoutMs": 2000,
               "jiggleMs": 0,
+              "push": true,
               "move": "g9",
               "part": "collect"
             },
@@ -395,6 +397,7 @@
               "type": "collect",
               "timeoutMs": 2000,
               "jiggleMs": 0,
+              "push": true,
               "move": "g13",
               "part": "collect"
             },
@@ -570,7 +573,8 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
+              "push": true,
               "move": "g32",
               "part": "collect"
             },
@@ -728,6 +732,7 @@
               "type": "collect",
               "timeoutMs": 2000,
               "jiggleMs": 0,
+              "push": true,
               "move": "g34",
               "part": "collect"
             },
@@ -1022,7 +1027,8 @@
             {
               "type": "collect",
               "timeoutMs": 1000,
-              "jiggleMs": 1000,
+              "jiggleMs": 0,
+              "push": true,
               "move": "g21",
               "part": "collect"
             },
@@ -1114,6 +1120,7 @@
                   "type": "collect",
                   "timeoutMs": 2000,
                   "jiggleMs": 0,
+                  "push": true,
                   "move": "g24",
                   "part": "collect"
                 },
@@ -1255,6 +1262,7 @@
                   "type": "collect",
                   "timeoutMs": 2000,
                   "jiggleMs": 0,
+                  "push": true,
                   "move": "g28",
                   "part": "collect"
                 },

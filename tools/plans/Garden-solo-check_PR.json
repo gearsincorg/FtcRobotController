@@ -96,6 +96,7 @@
           "type": "collect",
           "timeoutMs": 1000,
           "jiggleMs": 0,
+          "push": true,
           "move": "g15",
           "part": "collect"
         },
@@ -229,6 +230,7 @@
           "type": "collect",
           "timeoutMs": 2000,
           "jiggleMs": 0,
+          "push": true,
           "move": "g17",
           "part": "collect"
         },
@@ -521,6 +523,7 @@
           "type": "collect",
           "timeoutMs": 1000,
           "jiggleMs": 0,
+          "push": true,
           "move": "g4",
           "part": "collect"
         },
@@ -612,6 +615,7 @@
               "type": "collect",
               "timeoutMs": 2000,
               "jiggleMs": 0,
+              "push": true,
               "move": "g7",
               "part": "collect"
             },
@@ -753,6 +757,7 @@
               "type": "collect",
               "timeoutMs": 2000,
               "jiggleMs": 0,
+              "push": true,
               "move": "g11",
               "part": "collect"
             },

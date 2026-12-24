@@ -60,6 +60,7 @@
       "type": "collect",
       "timeoutMs": 1500,
       "jiggleMs": 0,
+      "push": true,
       "move": "g3",
       "part": "collect"
     },
@@ -147,7 +148,8 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
+          "push": true,
           "move": "g10",
           "part": "collect"
         },
@@ -309,7 +311,8 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
+          "push": true,
           "move": "g6",
           "part": "collect"
         },

@@ -285,6 +285,8 @@ function build(plan, points) {
   const shootB = (m, part, min) => tag({ type: 'shoot', minShootTimeMs: min || 0, transferOnly: false }, m, part);
   const flowerB = (m, part, pos) => tag({ type: 'flower', position: pos }, m, part);
   const collectB = (m, part, t, j) => tag({ type: 'collect', timeoutMs: t, jiggleMs: j }, m, part);
+  // rule PU1 (2026-12-24, Mr Phil): at Garden corner and Left flower the robot pushes forward in pulses while it collects (PushCommand)
+  const pushCollectB = (m, part, t) => tag({ type: 'collect', timeoutMs: t, jiggleMs: 0, push: true }, m, part);
   const waitB = (m, part, ms) => tag({ type: 'wait', ms }, m, part);
   const par = (m, part, ...bs) => tag({ type: 'parallel', blocks: bs }, m, part);
   const seq = (m, part, ...bs) => tag({ type: 'sequence', blocks: bs }, m, part);
@@ -380,7 +382,7 @@ function build(plan, points) {
     if (source === 'gardenCorner') {
       const r = route(m, ROUTES, 'gardenCorner', from);   // routes.js; none: straight in, facing the corner
       out = [G(m, pre + 'goto', 'gardenCorner', r.key.found ? r : { h: -90, mx: 40, key: r.key }, true),
-             collectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000, 0)];
+             pushCollectB(m, pre + 'collect', from === 'gardenClose' ? 1500 : 2000)];
     } else if (PL_HARVEST[source]) {
       // leg 1 to the approach point is a route in routes.js (routes[approach][from]); leg 2, the slow run in to the
       // wall, is the same from everywhere.  The two legs are one continuous path (2026-12-14: were two gotos with a
@@ -391,7 +393,7 @@ function build(plan, points) {
              collectB(m, pre + 'collect', 1000, 0)];
     } else if (from === 'leftStage') {   // already at the approach point: only the run in is left
       out = [downOnTheWay(m, pre, from ? where(from) : (ws[0] && ws[0].pos), G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true)),
-             collectB(m, pre + 'collect', 1000, FLOWER_JIGGLE_MS), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
+             pushCollectB(m, pre + 'collect', 1000), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
       for (const w of ws) { w.flower = 'down'; w.harvested = true; }
     } else if (m.approach === 'direct') {
       // rule LF1 (2026-12-14, Mr Phil, as TP3 for Top flower): ONE goto from where the robot is straight to the flower,
@@ -406,7 +408,7 @@ function build(plan, points) {
         spec = { h: 180, mx: 30, via: sq.via || [], key };
       }
       out = [downOnTheWay(m, pre, a, G(m, pre + 'in', 'leftFlower', spec, true)),
-             collectB(m, pre + 'collect', 1000, FLOWER_JIGGLE_MS), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
+             pushCollectB(m, pre + 'collect', 1000), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
       for (const w of ws) { w.flower = 'down'; w.harvested = true; }
     } else {
       // leg 1 (to the Left flower approach point) is a route in routes.js (routes.leftStage[from]); leg 2, curving in to
@@ -415,7 +417,7 @@ function build(plan, points) {
       out = [downOnTheWay(m, pre, from ? where(from) : (ws[0] && ws[0].pos),
                pathB(m, pre + 'path', G(m, pre + 'stage', 'leftStage', r.key.found ? r : { h: 180, mx: 40, key: r.key }),
                      G(m, pre + 'contact', 'leftFlower', { h: 180, mx: 30, via: [LEFT_SQUARE] }, true))),
-             collectB(m, pre + 'collect', 1000, FLOWER_JIGGLE_MS), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
+             pushCollectB(m, pre + 'collect', 1000), tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, pre + 'prune')];
       for (const w of ws) { w.flower = 'down'; w.harvested = true; }
     }
     moveTo(ws, source);

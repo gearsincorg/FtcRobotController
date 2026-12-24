@@ -92,9 +92,9 @@ public class AutoEventLog {
     public boolean started() { return startMs >= 0; }
 
     /** A checkHive block decided. */
-    public void hiveCheck(boolean up, double tiltDeg, double x, double y, double hDeg) {
-        add(String.format(Locale.US, "%.2f,hive,check,%s,,%.1f,%.1f,%.0f,,,,,tilt %.1f",
-                t(), up ? "up" : "tipped", x, y, hDeg, tiltDeg));
+    public void hiveCheck(boolean up, double tiltDeg, long waitedMs, double x, double y, double hDeg) {
+        add(String.format(Locale.US, "%.2f,hive,check,%s,%d,%.1f,%.1f,%.0f,,,,,tilt %.1f",
+                t(), up ? "up" : "tipped", waitedMs, x, y, hDeg, tiltDeg));
     }
 
     private double t() {

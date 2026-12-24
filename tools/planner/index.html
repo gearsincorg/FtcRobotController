@@ -271,7 +271,7 @@ const legTime = new Map();   // goto -> its share of its path block's time (set 
 const SCHEMA = {
   goto:       { label: 'goto',       fields: [['x','num',24],['y','num',24],['headingDeg','num',90],['maxSpeed','num',0],['timeoutMs','num'],['untilStopped','bool',false]] },   // timeoutMs: no default, the user must enter one
   shoot:      { label: 'shoot',      fields: [['minShootTimeMs','num',0],['transferOnly','bool',false]] },
-  collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0]] },
+  collect:    { label: 'collect',    fields: [['timeoutMs','num',2000],['jiggleMs','num',0],['push','bool',false]] },
   jiggle:     { label: 'jiggle',     fields: [['ms','num',1000]] },
   prune:      { label: 'prune',      fields: [['power','num',0.4],['ms','num',250]] },
   flower:     { label: 'flower',     fields: [['position','select','down',['up','down']]] },
@@ -288,11 +288,11 @@ const SCHEMA = {
 const HELP = {
   goto: 'Drive to x,y,heading, curving through up to 2 via points (+ via, or double-click the path on the field; right-click a ■ to remove it). maxSpeed in/s, 0 = none. timeoutMs is REQUIRED (above 0): the longest this move may take; the robot refuses a plan with a goto that has none. untilStopped: for a goto into a wall or flower: it also ends once the robot has stopped within 4 in of its end (under 2 in/s for 150 ms), so the point can be a little past the wall and the timeout is only a backstop; in a path only the last goto counts.',
   shoot: 'Turn to the goal and fire everything. transferOnly = only what is already in the transfer.',
-  collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting.',
+  collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting. push = press gently forward in pulses (30% power, 150 ms on, 100 ms coasting) until the collect ends; jiggleMs is then ignored.',
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
   prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
   flower: 'Move the flower servo.', wait: 'Pause.',
-  checkHive: 'Branch on the hive tilt at this moment: the if up blocks, or the if down blocks. remember (optional): a flag name that is SET when the hive is down, so a later If flag block can act on it. notSeen: up = a hive the camera cannot see counts as up (empty = as tipped).',
+  checkHive: 'Branch on the hive tilt at this moment: the if up blocks, or the if down blocks. remember (optional): a flag name that is SET when the hive is down, so a later If flag block can act on it. If the camera cannot see the hive it waits up to 0.5 s for it, then counts it as tipped. notSeen: up = count it as up instead, with no wait.',
   setFlag: 'Set a named flag (it stays set for the rest of the run). Test it later with an If flag block. Flags start not set.',
   ifFlag: 'Branch on a named flag, decided when this block starts: if set blocks, or if not set blocks. A flag nobody has set is not set.',
   waitHiveUp: 'Wait until the hive is up (timeoutMs 0 = for ever).',
@@ -781,7 +781,9 @@ function simulate() {
         return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time, ghosts: [] };
       }
       case 'shoot': return { pos, time: Math.max(0, FIELDKIT.SPINUP_S - at) + Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };   // no shot before the flywheel is up to speed
-      case 'collect': return { pos, time: FIELDKIT.collectTime(b) };   // measured.js, else its timeout
+      case 'collect':
+        if (b.push && b.jiggleMs > 0) out.warn.push({ text: 'collect: push and jiggle are both on; the robot only pushes', b });
+        return { pos, time: FIELDKIT.collectTime(b) };   // measured.js, else its timeout
       case 'prune': return { pos, time: 2 * (b.ms || 0) / 1000 };
       case 'jiggle': return { pos, time: (b.ms || 0) / 1000 };
       case 'wait': return { pos, time: (b.ms || 0) / 1000 };
@@ -798,7 +800,7 @@ function simulate() {
         const c = run(b.ifTipped, pos, tipped ? takenAlt : 2, out, at, tipped ? gh : []), fTp = flags;
         flags = tipped ? fTp : fUp;
         const t = tipped ? c : a;
-        return { pos: t.pos, time: t.time, worst: Math.max(a.worst, c.worst), ghosts: ghostsAfter(t, tipped ? a : c) };
+        return { pos: t.pos, time: t.time, worst: Math.max(a.worst, c.worst) + (b.notSeen === 'up' ? 0 : FIELDKIT.HIVE_SEE_WAIT_S), ghosts: ghostsAfter(t, tipped ? a : c) };
       }
       case 'setFlag': {
         const fl = String(b.flag || '').trim();
@@ -1334,7 +1336,7 @@ function summary(b) {
   switch (b.type) {
     case 'goto': return `→ ${b.point ? '@' + b.point + ' ' : ''}(${b.x}, ${b.y}, ${num(b.headingDeg, 0)}°)${b.maxSpeed > 0 ? ' ' + b.maxSpeed + ' ips' : ' max ips'}${b.timeoutMs > 0 ? ' ' + b.timeoutMs + ' ms' : ' ⚠ no timeout'}${b.untilStopped ? ' or stopped' : ''}`;
     case 'shoot': return b.transferOnly ? 'transfer only' : (b.minShootTimeMs ? `min ${b.minShootTimeMs} ms` : '');
-    case 'collect': return `${b.timeoutMs} ms${b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
+    case 'collect': return `${b.timeoutMs} ms${b.push ? ', push' : b.jiggleMs ? ', jiggle ' + b.jiggleMs : ''}`;
     case 'prune': return `${b.power} × ${b.ms} ms`;
     case 'jiggle': return `${b.ms} ms`;
     case 'flower': return b.position;

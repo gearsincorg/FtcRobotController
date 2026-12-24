@@ -232,7 +232,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
         return { start(t) { R.flowerLog.push({ t, down: b.position === 'down' }); k.start(t); }, update: k.update };
       }
       case 'setFlag': return instant(t => { const f = String(b.flag || '').trim(); if (f) { R.flags.add(f); say(t, 'flag', `flag '${f}' set`, key); } });
-      case 'checkHive': {
+      case 'checkHive': {   // the sim always sees the hive, so the robot's wait for one it can't see (HIVE_SEE_WAIT_S) never runs
         const up = seq(b.ifUp, `${key}.ifUp`), tipped = seq(b.ifTipped, `${key}.ifTipped`); let kid = null;
         return {
           start(t) {

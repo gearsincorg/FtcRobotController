@@ -15,6 +15,9 @@ const FIELD = 144, FIELD_W = 72, MARGIN_W = 24, BUDGET_S = 30, MAX_PATH_SPEED = 
 const SHOOT_S = MEASURED.shootS > 0 ? MEASURED.shootS : 1.5;
 // The flywheel spins up from START (tracking starts on the first loop, 2026-12-14) and reaches speed about 2.0 s later
 // (8 autos of 2026-12-07: 1.8-2.1 s), so no shot feeds before then: driving in that time is free.
+// A check hive waits up to this long for a hive it can't see (robot: VisionSubsystem.HIVE_SEE_WAIT_MS; check.py has a
+// copy).  Worst case only: normally the hive is seen and it decides at once, which is also how The Hive runs it.
+const HIVE_SEE_WAIT_S = 0.5;
 const SPINUP_S = MEASURED.spinupS > 0 ? MEASURED.spinupS : 2.0;
 // A collect waits for a full intake, at most timeoutMs: built in, its whole timeout; measured, the typical time a
 // collect that filled took, weighted by how often collects fill (the rest run to the timeout).
@@ -294,7 +297,7 @@ function drawRobot(g, r, x, y, hDeg, col, w) {
   cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
-const FK = { MEASURED, collectTime, SHOT_MAP, SHOT, shotGoal, shotQuality, driveClear, planDrive, planSquareDrive, spotClear, FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
+const FK = { MEASURED, collectTime, SHOT_MAP, SHOT, shotGoal, shotQuality, driveClear, planDrive, planSquareDrive, spotClear, FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, HIVE_SEE_WAIT_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
   DEFAULT_ROBOT, num, pathPts, plen, gotoTime, pathTimes, poseAlong, robotHits, robotsOverlap, drawArtifacts, drawRobot };
 if (typeof module !== 'undefined' && module.exports) module.exports = FK; else root.FIELDKIT = FK;
 })(typeof window !== 'undefined' ? window : this);

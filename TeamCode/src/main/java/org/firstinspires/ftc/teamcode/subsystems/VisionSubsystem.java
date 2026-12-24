@@ -103,6 +103,10 @@ public class VisionSubsystem extends SubsystemBase {
     // or the target being lost.  Tune.
     public static long LOST_TIMEOUT_MS = 250;
     private long lastSeenNs = 0;
+    // A plan's checkHive waits up to this long for a cluster that isn't seen before it counts as tipped
+    // (waitForSeenCommand()).  tools/planner/field.js and tools/playbook/check.py have a copy
+    // (HIVE_SEE_WAIT_S) for the worst-case times.
+    public static final long HIVE_SEE_WAIT_MS = 500;
 
     // Hive tilt (getTiltAngleDeg(): degrees the hive has tipped from up, measured against gravity, so
     // the same from any viewing angle; + = tipping down).  waitForTipUpCommand() waits for the tilt to
@@ -668,6 +672,15 @@ public class VisionSubsystem extends SubsystemBase {
     public Command waitForSeenDownCommand(long timeoutMs) {
         Command c = waitForTilt(() -> getHiveState() == HiveState.DOWN);
         return timeoutMs > 0 ? c.withTimeout(timeoutMs) : c;
+    }
+
+    /**
+     * Wait until the hive cluster is seen, up or down (ends at once if it already is, or with no camera),
+     * at most timeoutMs.  A plan's checkHive runs this first (2026-12-24): right after a fast turn the
+     * camera (about 14 fps) may not have found the tags again yet, and "not seen" counts as tipped.
+     */
+    public Command waitForSeenCommand(long timeoutMs) {
+        return waitForTilt(() -> aprilTag == null || getHiveState() != HiveState.NOT_SEEN).withTimeout(timeoutMs);
     }
 
     /**

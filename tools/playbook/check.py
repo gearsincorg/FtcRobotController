@@ -59,6 +59,7 @@ def _measured():
 
 
 MEASURED = _measured()                             # a measured value replaces the built-in one (as field.js)
+HIVE_SEE_WAIT_S = 0.5   # field.js: a check hive waits up to this long for a hive it can't see (worst case only)
 SPINUP_S = MEASURED.get('spinupS') or 2.0          # field.js: no shot before the flywheel is up to speed (from START)
 SHOOT_S = MEASURED.get('shootS') or 1.5            # field.js: one volley
 
@@ -314,10 +315,11 @@ def flatten_runs(blocks):
             counter[0] += 1
             n = counter[0]
             rem = (b.get('remember') or '').strip()
+            wait = 0.0 if b.get('notSeen') == 'up' else HIVE_SEE_WAIT_S
             out = []
             for l, ev, f in state:
-                out += walk(b.get('ifUp', []), [(l + [f'check#{n} up'], ev + [('check', n)], f)])
-                out += walk(b.get('ifTipped', []), [(l + [f'check#{n} tipped'], ev + [('check', n)], f | ({rem} if rem else set()))])
+                out += walk(b.get('ifUp', []), [(l + [f'check#{n} up'], ev + [('check', n, wait)], f)])
+                out += walk(b.get('ifTipped', []), [(l + [f'check#{n} tipped'], ev + [('check', n, wait)], f | ({rem} if rem else set()))])
             return out
         if t == 'ifFlag':
             fl = (b.get('flag') or '').strip()
@@ -392,6 +394,8 @@ def check_plan(path):
                     d += max(0.0, SPINUP_S - t_exp)
                 t_exp += d
                 t_worst += d
+            if kind == 'check':
+                t_worst += ev[2]
             if kind == 'goto':
                 b = ev[1]
                 nx, ny, nh = b.get('x', x), b.get('y', y), b.get('headingDeg', h)

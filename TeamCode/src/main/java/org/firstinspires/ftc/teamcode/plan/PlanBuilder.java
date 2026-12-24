@@ -9,6 +9,7 @@ import com.seattlesolvers.solverslib.command.WaitCommand;
 
 import org.firstinspires.ftc.teamcode.BiobuzzRobot;
 import org.firstinspires.ftc.teamcode.subsystems.VisionSubsystem;
+import org.firstinspires.ftc.teamcode.Commands.PushCommand;
 import org.firstinspires.ftc.teamcode.Commands.JiggleCommand;
 import org.firstinspires.ftc.teamcode.Commands.PruneCommand;
 import com.seattlesolvers.solverslib.command.InstantCommand;
@@ -29,12 +30,14 @@ import org.json.JSONObject;
  *              path (the way the generated Path_*.java run a multi-line path); its time limit is the
  *              SUM of the gotos' timeoutMs
  *   shoot      minShootTimeMs (0); transferOnly (false): turn to the goal and fire everything
- *   collect    timeoutMs (2000), jiggleMs (0): wait for a full intake, jiggling for jiggleMs
+ *   collect    timeoutMs (2000), jiggleMs (0): wait for a full intake, jiggling for jiggleMs;
+ *              push (false): instead of a jiggle, push forward in pulses the whole time (PushCommand)
  *   jiggle     ms (1000): strafe left/right to shake balls in (JiggleCommand); usually inside a parallel
  *   prune      power (0.4), ms (250)
  *   flower     position: up | down (required)
  *   wait       ms (1000)
- *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now;
+ *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now; if the
+ *              hive isn't seen, first waits up to HIVE_SEE_WAIT_MS for it (not with notSeen "up");
  *              remember (flag name, optional): that flag is SET when the hive is tipped;
  *              notSeen ("tipped" default, or "up"): what a hive the camera can't see counts as
  *   setFlag    flag (name, required): set the named flag (it stays set for the rest of the run; flags start not set)
@@ -114,7 +117,11 @@ public class PlanBuilder {
             case "collect": {
                 long timeout = b.optLong("timeoutMs", 2000);
                 int jiggle = b.optInt("jiggleMs", 0);
-                return logged(robot, "collect", b, jiggle > 0
+                boolean push = b.optBoolean("push", false);   // both drive the robot: with push on, jiggleMs is ignored
+                return logged(robot, "collect", b, push
+                        ? new ParallelDeadlineGroup(robot.intake.intakeUntilFullCommand(timeout),
+                                                    new PushCommand(robot, 0))
+                        : jiggle > 0
                         ? new ParallelDeadlineGroup(robot.intake.intakeUntilFullCommand(timeout),
                                                     new JiggleCommand(robot, jiggle))
                         : robot.intake.intakeUntilFullCommand(timeout),
@@ -138,10 +145,19 @@ public class PlanBuilder {
                 if (!remember.isEmpty())
                     tipped = new SequentialCommandGroup(new InstantCommand(() -> flags.add(remember)), tipped);
                 boolean notSeenAsUp = "up".equals(b.optString("notSeen", "tipped"));
-                return new ConditionalCommand(
+                long[] startNs = { System.nanoTime() };
+                Command decide = new ConditionalCommand(
                         sequence(robot, flags, b.getJSONArray("ifUp")),
                         tipped,
-                        () -> robot.checkHiveLogged(notSeenAsUp));   // vision.checkHive() plus a line in the auto event log
+                        // vision.checkHive() plus a line in the auto event log
+                        () -> robot.checkHiveLogged(notSeenAsUp, (System.nanoTime() - startNs[0]) / 1_000_000L));
+                // notSeen "up" follows a waitHiveDown, which has already done the waiting.
+                if (notSeenAsUp)
+                    return new SequentialCommandGroup(new InstantCommand(() -> startNs[0] = System.nanoTime()), decide);
+                return new SequentialCommandGroup(
+                        new InstantCommand(() -> startNs[0] = System.nanoTime()),
+                        robot.vision.waitForSeenCommand(VisionSubsystem.HIVE_SEE_WAIT_MS),
+                        decide);
             }
             case "setFlag": {
                 String name = b.getString("flag").trim();
