@@ -21,13 +21,14 @@
       "maxSpeed": 0,
       "via": [],
       "timeoutMs": 2200,
-      "move": "m4",
-      "part": "goto"
+      "move": "g2",
+      "part": "goto",
+      "untilStopped": true
     },
     {
       "type": "waitHiveUp",
       "timeoutMs": 5000,
-      "move": "m4",
+      "move": "g2",
       "part": "wait"
     },
     {
@@ -38,58 +39,116 @@
           "type": "shoot",
           "minShootTimeMs": 0,
           "transferOnly": false,
-          "move": "m4",
+          "move": "g2",
           "part": "shoot"
-        }
-      ],
-      "ifTipped": [],
-      "move": "m4",
-      "part": "check"
-    },
-    {
-      "type": "goto",
-      "label": "",
-      "point": "Park left",
-      "pointId": "p9",
-      "x": 11.5,
-      "y": 120,
-      "headingDeg": -60,
-      "maxSpeed": 0,
-      "via": [
-        {
-          "x": 69.5,
-          "y": 127
         },
         {
-          "x": 58.5,
-          "y": 119.5
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 11.5,
+          "y": 120,
+          "headingDeg": -60,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 69.5,
+              "y": 127
+            },
+            {
+              "x": 58.5,
+              "y": 119.5
+            }
+          ],
+          "timeoutMs": 5100,
+          "move": "g4",
+          "part": "goto",
+          "untilStopped": true
         }
       ],
-      "timeoutMs": 5100,
-      "move": "m3",
-      "part": "goto"
+      "ifTipped": [
+        {
+          "type": "goto",
+          "label": "",
+          "point": "Park left",
+          "pointId": "p9",
+          "x": 11.5,
+          "y": 120,
+          "headingDeg": -60,
+          "maxSpeed": 0,
+          "via": [
+            {
+              "x": 69.5,
+              "y": 127
+            },
+            {
+              "x": 58.5,
+              "y": 119.5
+            }
+          ],
+          "timeoutMs": 5100,
+          "move": "g3",
+          "part": "goto",
+          "untilStopped": true
+        }
+      ],
+      "move": "g2",
+      "part": "check"
     }
   ],
+  "goals": {
+    "version": 1,
+    "start": {
+      "at": "garden2",
+      "preload": true,
+      "delayMs": 0,
+      "shot": {
+        "delayMs": 0,
+        "condition": "waitUp",
+        "waitMs": 5000
+      }
+    },
+    "tips": [
+      {
+        "side": "garden",
+        "on": true,
+        "by": "us",
+        "volleys": 1,
+        "check": false
+      }
+    ],
+    "harvest": [],
+    "park": {
+      "at": "left"
+    },
+    "spots": "fixed"
+  },
   "moves": [
     {
-      "id": "m1",
+      "id": "g1",
       "move": "start",
       "at": "garden2"
     },
     {
+      "id": "g2",
       "move": "waitUpAt",
       "at": "gardenShot",
       "waitMs": 5000,
-      "id": "m4",
-      "shot": [],
-      "timedOut": [],
-      "flowerUp": "no"
-    },
-    {
-      "move": "park",
-      "at": "left",
-      "id": "m3"
+      "shot": [
+        {
+          "id": "g4",
+          "move": "park",
+          "at": "left"
+        }
+      ],
+      "timedOut": [
+        {
+          "id": "g3",
+          "move": "park",
+          "at": "left"
+        }
+      ]
     }
-  ],
-  "locked": true
+  ]
 }

@@ -267,6 +267,18 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
           },
         };
       }
+      case 'waitHiveDown': {   // seen tipped down at our own end (the partner tips our side); the sim always sees the hive
+        let t0 = 0; const lim = (b.timeoutMs || 0) / 1000;
+        return {
+          start(t) { t0 = t; R.active.add(key); },
+          update(t) {
+            const g = atGarden(R.pose);
+            if (!hive.isUp(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait for down (${sideName(g)} end): DOWN after ${(t - t0).toFixed(1)} s`, key); return true; }
+            if (lim > 0 && t - t0 >= lim - 1e-9) { R.active.delete(key); say(t, 'waitTimeout', `wait for down (${sideName(g)} end): timed out after ${lim.toFixed(1)} s`, key); return true; }
+            return false;
+          },
+        };
+      }
       case 'parallel': {
         const kids = (b.blocks || []).map((k, i) => node(k, `${key}.blocks[${i}]`)); let done = [];
         return {

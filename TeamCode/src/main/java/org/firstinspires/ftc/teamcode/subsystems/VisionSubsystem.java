@@ -384,7 +384,15 @@ public class VisionSubsystem extends SubsystemBase {
      * (getLastHiveCheck(), getHiveCheckCount()) so a log shows what each check decided.
      */
     public boolean checkHive() {
-        boolean up = isHiveUp();
+        return checkHive(false);
+    }
+
+    /**
+     * Same; notSeenAsUp: a hive that isn't seen counts as up instead of tipped (a plan's checkHive with
+     * notSeen "up": after a waitHiveDown, not seen must not read as "the partner tipped it").
+     */
+    public boolean checkHive(boolean notSeenAsUp) {
+        boolean up = notSeenAsUp ? getHiveState() != HiveState.DOWN : isHiveUp();
         lastHiveCheck = up ? 1 : 0;
         hiveChecks++;
         return up;
@@ -649,6 +657,17 @@ public class VisionSubsystem extends SubsystemBase {
     /** Same, but gives up after timeoutMs as a safety net (for auto). */
     public Command waitForTipDownCommand(long timeoutMs) {
         return waitForTipDownCommand().withTimeout(timeoutMs);
+    }
+
+    /**
+     * Wait until the hive is SEEN tipped down (getHiveState() DOWN), for a plan's waitHiveDown block
+     * (2026-12-15: the robot waits at its own end for the partner to tip that side).  Unlike
+     * waitForTipDownCommand(), losing the cluster does NOT end it, so a hive the camera can't see
+     * never reads as tipped.  timeoutMs 0 = wait for ever.
+     */
+    public Command waitForSeenDownCommand(long timeoutMs) {
+        Command c = waitForTilt(() -> getHiveState() == HiveState.DOWN);
+        return timeoutMs > 0 ? c.withTimeout(timeoutMs) : c;
     }
 
     /**

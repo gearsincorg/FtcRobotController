@@ -26,21 +26,40 @@
         }
       ],
       "timeoutMs": 3400,
-      "move": "m2",
-      "part": "goto"
+      "move": "g2",
+      "part": "goto",
+      "untilStopped": true
     }
   ],
+  "goals": {
+    "version": 1,
+    "start": {
+      "at": "allianceWall",
+      "preload": false,
+      "delayMs": 0,
+      "shot": {
+        "delayMs": 0,
+        "condition": "now",
+        "waitMs": 0
+      }
+    },
+    "tips": [],
+    "harvest": [],
+    "park": {
+      "at": "left"
+    },
+    "spots": "fixed"
+  },
   "moves": [
     {
-      "id": "m1",
+      "id": "g1",
       "move": "start",
       "at": "allianceWall"
     },
     {
+      "id": "g2",
       "move": "park",
-      "at": "left",
-      "id": "m2"
+      "at": "left"
     }
-  ],
-  "locked": true
+  ]
 }

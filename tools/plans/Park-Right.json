@@ -25,32 +25,41 @@
           "y": 88.5
         }
       ],
-      "timeoutMs": 2700,
-      "move": "m3",
-      "part": "goto"
+      "timeoutMs": 2800,
+      "move": "g2",
+      "part": "goto",
+      "untilStopped": true
     }
   ],
-  "moves": [
-    {
-      "id": "m1",
-      "move": "start",
+  "goals": {
+    "version": 1,
+    "start": {
       "at": "allianceWall",
-      "tune": {
-        "start": {
-          "headingDeg": 180
-        }
+      "preload": false,
+      "delayMs": 0,
+      "shot": {
+        "delayMs": 0,
+        "condition": "now",
+        "waitMs": 0
       }
     },
+    "tips": [],
+    "harvest": [],
+    "park": {
+      "at": "right"
+    },
+    "spots": "fixed"
+  },
+  "moves": [
     {
+      "id": "g1",
+      "move": "start",
+      "at": "allianceWall"
+    },
+    {
+      "id": "g2",
       "move": "park",
-      "at": "right",
-      "id": "m3",
-      "tune": {
-        "goto": {
-          "timeoutMs": 2700
-        }
-      }
+      "at": "right"
     }
-  ],
-  "locked": true
+  ]
 }

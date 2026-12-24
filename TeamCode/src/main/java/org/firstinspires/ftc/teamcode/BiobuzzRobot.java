@@ -263,7 +263,12 @@ public class BiobuzzRobot {
 
     /** A plan checkHive block: runs the vision check and logs what it decided. */
     public boolean checkHiveLogged() {
-        boolean up = vision.checkHive();
+        return checkHiveLogged(false);
+    }
+
+    /** Same; notSeenAsUp: a hive that isn't seen counts as up (VisionSubsystem.checkHive(boolean)). */
+    public boolean checkHiveLogged(boolean notSeenAsUp) {
+        boolean up = vision.checkHive(notSeenAsUp);
         if (eventLog != null) {
             Pose p = drive.pose();
             eventLog.hiveCheck(up, vision.getTiltAngleDeg(), p.x(), p.y(), Math.toDegrees(p.heading()));

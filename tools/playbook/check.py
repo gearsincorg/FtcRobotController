@@ -290,7 +290,7 @@ def flatten_runs(blocks):
             return state
         if t == 'shoot':
             return [(l, ev + [('shoot', b, par_goto)], f) for l, ev, f in state]
-        if t in ('collect', 'prune', 'flower', 'waitHiveUp', 'jiggle', 'wait'):
+        if t in ('collect', 'prune', 'flower', 'waitHiveUp', 'waitHiveDown', 'jiggle', 'wait'):
             return [(l, ev + [(t, b)], f) for l, ev, f in state]
         if t == 'setFlag':
             return [(l, ev, f | {b.get('flag', '').strip()}) for l, ev, f in state]
@@ -384,6 +384,7 @@ def check_plan(path):
                    'jiggle': lambda: (b0.get('ms') or 0) / 1000,
                    'wait': lambda: (b0.get('ms') or 0) / 1000,
                    'waitHiveUp': lambda: (b0.get('timeoutMs') or 0) / 1000,
+                   'waitHiveDown': lambda: (b0.get('timeoutMs') or 0) / 1000,
                    'flower': lambda: 0.2}.get(kind)
             if dur:
                 d = dur()
@@ -521,10 +522,10 @@ def check_plan(path):
                     pending_flower['done'] = True
             elif kind == 'jiggle':
                 gc1_shoot = None
-            elif kind == 'waitHiveUp':
+            elif kind in ('waitHiveUp', 'waitHiveDown'):
                 gc1_shoot = None
                 if not (ev[1].get('timeoutMs') or 0) > 0:
-                    add('W1', "wait for up has no timeout: if the partner never tips, the auto stops here", labels)
+                    add('W1', f"wait for {'up' if kind == 'waitHiveUp' else 'down'} has no timeout: if the partner never tips, the auto stops here", labels)
         times.append((t_exp, t_worst, labels))
         if t_exp > 30:
             add('T3', f"expected {t_exp:.1f} s: over the 30 s auto", labels)

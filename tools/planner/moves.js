@@ -108,6 +108,16 @@ const KINDS = {
   waitUpAt:       { label: 'wait for up, shoot at', params: [['at', SHOOT_SPOTS, 'tiltCheck'], ['waitMs', 'ms', 0], ['flowerDown', ['no', 'atSpot'], 'no'],
                                                          ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', FLOWER_UP_DELAY_MS]],
                     lists: ['shot', 'timedOut'] },   // 2026-12-09: with a timeout, what to do after the shot / when the wait timed out (no shot)
+  // wait for the partner's tip here, else shoot at (2026-12-15, rule PT2): the partner tips the side at OUR end, so the
+  // robot waits at `at` for that side to be SEEN tipped down (waitHiveDown); a check then decides (a hive the camera
+  // can't see counts as up): tipped = the partner did it, no shot (the robot keeps its pollen); still up = the wait
+  // timed out: shoot it ourselves.  waitMs 0 = no timeout (warned, W1).
+  // at = here: wait where the robot is (no drive; 2026-12-16, Mr Phil: a G1 start waits at G1).  onTimeout = park or
+  // branch: still up after the wait, no shot here (the timed-out branch, a park or our own shot elsewhere, runs with the
+  // pollen)
+  waitDownAt:     { label: 'wait for the partner’s tip here, else shoot at', params: [['at', SHOOT_SPOTS.concat('here'), 'tiltCheck'], ['waitMs', 'ms', 5000], ['onTimeout', ['shoot', 'park', 'branch'], 'shoot'],
+                                                         ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', FLOWER_UP_DELAY_MS]],
+                    lists: ['tipped', 'timedOut'] },
   // go to (2026-12-10): drive from wherever the robot is to any named point (to = its permanent id, so renaming a point
   // is safe), on the standard route from here to there if there is one, else straight (warned; tune it and save it as
   // a standard route).  Every point in the points file is a target, and a source once the robot is there.
@@ -169,6 +179,7 @@ function describe1(m) {
     case 'shoot': return 'shoot' + (m.minMs ? ` (min ${m.minMs} ms)` : '');
     case 'shootAt': return 'shoot at ' + o(m.at || 'tiltCheck') + (m.at === 'topFlowerShot' && m.flowerDown === 'onTheWay' ? ', flower down on the way' + (m.flowerDelayMs > 0 ? ` (after ${m.flowerDelayMs / 1000} s)` : '')
       : m.flowerUp === 'yes' ? ', flower up' : '');
+    case 'waitDownAt': return `wait for the partner’s tip ${m.at === 'here' ? 'here' : 'at ' + o(m.at || 'tiltCheck')}` + (m.waitMs > 0 ? (m.onTimeout === 'park' ? `, give up after ${m.waitMs / 1000} s` : m.onTimeout === 'branch' ? ` (up to ${m.waitMs / 1000} s)` : `, else shoot there after ${m.waitMs / 1000} s`) : ' (no timeout)');
     case 'waitUpAt': return `wait for up, shoot at ${o(m.at || 'tiltCheck')}` + (m.flowerDown === 'atSpot' ? ', flower down' : '')
       + (m.waitMs > 0 ? ` (skip after ${m.waitMs / 1000} s)` : '');
     case 'flower': return 'flower ' + (m.position || 'down');
@@ -475,6 +486,22 @@ function build(plan, points) {
       }
       case 'wait': return { blocks: [waitB(m, 'wait', m.ms ?? 1000)], worlds: ws };
       case 'shootAt': return { blocks: shootAt(m, ws, m.at || 'tiltCheck', m.flowerUp === 'yes', ''), worlds: ws };
+      case 'waitDownAt': {
+        const at = m.at || 'tiltCheck', wt = m.waitMs > 0 ? m.waitMs : 0, here = at === 'here';
+        const a = ws[0], same = !!a && ws.every(w => w.pos && a.pos && Math.hypot(w.pos.x - a.pos.x, w.pos.y - a.pos.y) <= SAME_PLACE_IN);
+        const f = same ? a.at : null, g = !here && f !== at ? G(m, 'goto', at, route(m, ROUTES, at, f)) : null;
+        const blocks = [...upOnTheWay(m, ws, g)];
+        if (!here) moveTo(ws, at);
+        if (!wt) warn(m, 'the wait for the partner’s tip has no timeout: if the partner never tips, the auto stops here (rule W1)');
+        blocks.push(tag({ type: 'waitHiveDown', timeoutMs: wt }, m, 'wait'));
+        const shoots = m.onTimeout !== 'park' && m.onTimeout !== 'branch';
+        const tipW = ws.map(cloneW), ownW = ws.map(cloneW); for (const w of tipW) w.shot = false; for (const w of ownW) w.shot = shoots;
+        const [tb, tw] = branch(m, 'tipped', tipW), [ob, ow] = branch(m, 'timedOut', ownW);
+        const cb = checkB(m, 'check', '', shoots ? [shootB(m, 'shoot'), ...ob] : ob, tb);
+        cb.notSeen = 'up';   // not seen after the wait must not read as "the partner tipped it"
+        blocks.push(cb);
+        return { blocks, worlds: tw.concat(ow) };
+      }
       case 'waitUpAt': {
         const at = m.at || 'tiltCheck', wt = m.waitMs > 0 ? m.waitMs : 0, blocks = [];
         // allowed even where the branches end in different places: the robot then drives straight from wherever it is

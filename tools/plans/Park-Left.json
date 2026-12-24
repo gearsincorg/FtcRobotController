@@ -6,7 +6,7 @@
     "pointId": "p23",
     "x": 18,
     "y": 134,
-    "headingDeg": 90
+    "headingDeg": 180
   },
   "keepOut": [],
   "blocks": [
@@ -19,44 +19,42 @@
       "y": 120,
       "headingDeg": 90,
       "maxSpeed": 0,
-      "via": [
-        {
-          "x": 9,
-          "y": 131
-        }
-      ],
-      "timeoutMs": 2800,
-      "move": "m2",
-      "part": "goto"
+      "via": [],
+      "timeoutMs": 2700,
+      "move": "g2",
+      "part": "goto",
+      "untilStopped": true
     }
   ],
-  "moves": [
-    {
-      "id": "m1",
-      "move": "start",
+  "goals": {
+    "version": 1,
+    "start": {
       "at": "corner",
-      "tune": {
-        "start": {
-          "headingDeg": 90
-        }
+      "preload": false,
+      "delayMs": 0,
+      "shot": {
+        "delayMs": 0,
+        "condition": "now",
+        "waitMs": 0
       }
     },
+    "tips": [],
+    "harvest": [],
+    "park": {
+      "at": "left"
+    },
+    "spots": "fixed"
+  },
+  "moves": [
     {
+      "id": "g1",
+      "move": "start",
+      "at": "corner"
+    },
+    {
+      "id": "g2",
       "move": "park",
-      "at": "left",
-      "id": "m2",
-      "tune": {
-        "goto": {
-          "via": [
-            {
-              "x": 9,
-              "y": 131
-            }
-          ],
-          "timeoutMs": 2800
-        }
-      }
+      "at": "left"
     }
-  ],
-  "locked": true
+  ]
 }

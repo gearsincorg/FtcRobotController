@@ -170,7 +170,7 @@ public class AutoPlan {
     // == Checking ==============================================================
 
     private static final List<String> TYPES = Arrays.asList(
-            "goto", "shoot", "collect", "jiggle", "prune", "flower", "wait", "checkHive", "waitHiveUp", "setFlag", "ifFlag",
+            "goto", "shoot", "collect", "jiggle", "prune", "flower", "wait", "checkHive", "waitHiveUp", "waitHiveDown", "setFlag", "ifFlag",
             "parallel", "sequence", "path");
 
     private void check(JSONArray list, String where) throws Exception {
@@ -203,6 +203,8 @@ public class AutoPlan {
                 case "checkHive":
                     check(b.getJSONArray("ifUp"), at + ".ifUp");
                     check(b.getJSONArray("ifTipped"), at + ".ifTipped");
+                    { String ns = b.optString("notSeen", "tipped");
+                      if (!ns.equals("tipped") && !ns.equals("up")) throw new Exception(at + ": notSeen must be tipped or up"); }
                     if (!b.optString("remember", "").trim().isEmpty()) flagsSet.add(b.getString("remember").trim());
                     break;
                 case "setFlag":

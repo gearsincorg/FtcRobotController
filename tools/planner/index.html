@@ -276,10 +276,11 @@ const SCHEMA = {
   prune:      { label: 'prune',      fields: [['power','num',0.4],['ms','num',250]] },
   flower:     { label: 'flower',     fields: [['position','select','down',['up','down']]] },
   wait:       { label: 'wait',       fields: [['ms','num',1000]] },
-  checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [['remember','text','']] },   // remember: optional flag name, set when the hive is tipped
+  checkHive:  { label: 'check hive', lists: ['ifUp','ifTipped'], fields: [['remember','text',''], ['notSeen','text','']] },   // notSeen: 'up' = a hive not seen counts as up (else tipped)   // remember: optional flag name, set when the hive is tipped
   setFlag:    { label: 'set flag',   fields: [['flag','text','']] },
   ifFlag:     { label: 'if flag',    lists: ['ifSet','ifNotSet'], fields: [['flag','text','']] },
   waitHiveUp: { label: 'wait for up', fields: [['timeoutMs','num',0]] },
+  waitHiveDown: { label: 'wait for down', fields: [['timeoutMs','num',0]] },   // seen tipped down at our end (partner tips our side)
   parallel:   { label: 'parallel',   lists: ['blocks'], fields: [] },
   sequence:   { label: 'sequence',   lists: ['blocks'], fields: [] },
   path:       { label: 'path',       lists: ['blocks'], fields: [] },   // gotos only, followed as one continuous path
@@ -291,10 +292,11 @@ const HELP = {
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
   prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
   flower: 'Move the flower servo.', wait: 'Pause.',
-  checkHive: 'Branch on the hive tilt at this moment: the if up blocks, or the if down blocks. remember (optional): a flag name that is SET when the hive is down, so a later If flag block can act on it.',
+  checkHive: 'Branch on the hive tilt at this moment: the if up blocks, or the if down blocks. remember (optional): a flag name that is SET when the hive is down, so a later If flag block can act on it. notSeen: up = a hive the camera cannot see counts as up (empty = as tipped).',
   setFlag: 'Set a named flag (it stays set for the rest of the run). Test it later with an If flag block. Flags start not set.',
   ifFlag: 'Branch on a named flag, decided when this block starts: if set blocks, or if not set blocks. A flag nobody has set is not set.',
   waitHiveUp: 'Wait until the hive is up (timeoutMs 0 = for ever).',
+  waitHiveDown: 'Wait until the hive is SEEN tipped down at this end (the partner tipping our side); a hive the camera cannot see does not count (timeoutMs 0 = for ever). Usually followed by a check hive with notSeen = up.',
   parallel: 'Run the child blocks at the same time; ends when all end.',
   sequence: 'Run the child blocks one after another (useful inside parallel).',
   path: 'Gotos only. They are followed as ONE continuous path (no stop between them), like a multi-line path in a Path_*.java. Its time limit is the sum of the gotos\' timeouts. Drag gotos in and out; put the path in a parallel to do other things (flower, wait) at the same time.',
@@ -674,6 +676,8 @@ function simMostTips() {
     list.forEach((b, i) => {
       if (b.type === 'checkHive') {
         const waited = i > 0 && list[i - 1].type === 'waitHiveUp', fl = String(b.remember || '').trim();
+        // after a wait for down (the partner tips our side): not a tip of ours either way; show the partner's tip
+        if (i > 0 && list[i - 1].type === 'waitHiveDown') { states = states.flatMap(s => walk(b.ifTipped, [{ ...s, picks: [...s.picks, [b, true]] }])); return; }
         // b.far: read at the other end of the see-saw, so there "up" is the success
         const won = (s, mine) => ({ ...s, tips: s.tips + (mine ? 1 : 0), ups: s.ups + (mine ? 0 : 1) });
         states = states.flatMap(s => {
@@ -781,7 +785,7 @@ function simulate() {
       case 'prune': return { pos, time: 2 * (b.ms || 0) / 1000 };
       case 'jiggle': return { pos, time: (b.ms || 0) / 1000 };
       case 'wait': return { pos, time: (b.ms || 0) / 1000 };
-      case 'waitHiveUp': return { pos, time: (b.timeoutMs || 0) / 1000 };
+      case 'waitHiveUp': case 'waitHiveDown': return { pos, time: (b.timeoutMs || 0) / 1000 };
       case 'flower': return { pos, time: 0.2 };
       case 'checkHive': {
         // simDown (the Sim: up / down button on the block's row, saved in the plan) picks the branch the map, estimate and animation follow.
@@ -1336,8 +1340,8 @@ function summary(b) {
     case 'flower': return b.position;
     case 'wait': return `${b.ms} ms`;
     case 'setFlag': case 'ifFlag': return b.flag ? `'${b.flag}'` : '⚠ no name';
-    case 'checkHive': return b.remember ? `remember '${b.remember}' if down` : '';
-    case 'waitHiveUp': return b.timeoutMs ? `${b.timeoutMs} ms` : 'no timeout';
+    case 'checkHive': return [b.remember ? `remember '${b.remember}' if down` : '', b.notSeen === 'up' ? 'not seen = up' : ''].filter(Boolean).join(', ');
+    case 'waitHiveUp': case 'waitHiveDown': return b.timeoutMs ? `${b.timeoutMs} ms` : 'no timeout';
     case 'path': { const g = b.blocks.filter(k => k.type === 'goto'), t = pathTimeoutMs(b); return `${g.length} leg(s), ${t / 1000} s` + (g.some(k => !(k.timeoutMs > 0)) ? ' ⚠ a leg has no timeout' : ''); }
     default: return '';
   }
@@ -1634,14 +1638,14 @@ function renderKeeps() {
 const nameEl = document.getElementById('planName');
 document.getElementById('btnUndo').onclick = undo; document.getElementById('btnRedo').onclick = redo;
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
-document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('goals'); simFresh(); renderAll(); markClean(); save(); histReset(); } };
+document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('goals'); simFresh(); renderAll(); markClean(); save(); histReset(); projOk(); } };
 function openPlanText(text, nameHint) {
   const p = JSON.parse(text);
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
   p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
   const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
   plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); pbSync(); simFresh(); renderAll();
-  savedSnapshot = fileState; save(); histReset();   // if a named point moved since, the plan now differs from its file: shown as unsaved
+  savedSnapshot = fileState; save(); histReset(); projOk();   // if a named point moved since, the plan now differs from its file: shown as unsaved
 }
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
 document.getElementById('fileIn').onchange = e => {
@@ -1659,6 +1663,10 @@ document.getElementById('fileIn').onchange = e => {
 const PLANS_DIR = 'tools/plans', POINTS_PATH = 'tools/planner/points.js', SETTINGS_PATH = 'tools/planner/settings.json';
 let projectDir = null, pendingDir = null, flashTimer = null;
 const projStatus = (text, cls) => { const el = document.getElementById('projStatus'); el.textContent = text; el.className = 'msg ' + (cls || ''); };
+// the folder line with no working-copy note: once another plan is opened, made or saved, the note no longer applies
+const projOk = () => { if (projectDir) projStatus('Project folder: ' + projectDir.name + ' ✓   plans → tools/plans · points + settings → tools/planner', 'ok'); };
+// the tuned values of a plan's moves, by move id (what a goal plan keeps besides its goals)
+const tunesOf = p => { const o = {}; (function w(ms) { for (const m of ms || []) { if (m.tune) o[m.id] = m.tune; for (const l of ((PLAYBOOK.KINDS[m.move] || {}).lists || [])) w(m[l]); } })(p.moves); return o; };
 // Status messages ("Deleted ...", "Saved ...") pop up next to the mouse, where you are looking; with no mouse
 // movement seen yet they use the bottom-right corner (the CSS default).
 let lastPtr = null;
@@ -1743,7 +1751,12 @@ async function projectReady() {
     if (savedSnapshot === null) {   // a working copy from the last session: is it the same as its file?
       try {
         const t = await readText(PLANS_DIR + '/' + (plan.name || 'plan').replace(/[^\w\-]+/g, '_') + '.json');
-        if (canon(JSON.parse(t)) === canon(plan)) markClean();
+        const file = JSON.parse(t);
+        if (canon(file) === canon(plan)) markClean();
+        // a goal plan with the same goals and tuned values as its file: only the planner code has changed, and the reload
+        // rebuilt its blocks (2026-12-16)
+        else if (plan.goals && file.goals && canon(file.goals) === canon(plan.goals) && canon(tunesOf(file)) === canon(tunesOf(plan)))
+          staleNote = 'The planner has changed since ' + plan.name + ' was saved, so its blocks were rebuilt from its goals (your goals and tuned values are the same as the file’s). Save to update the file.';
         else staleNote = 'This is the browser’s working copy of ' + plan.name + ', and it differs from its file. To see the file, pick it in Open plan… (unsaved changes here are lost).';
       } catch (e) { /* no file yet: stays unsaved */ }
     }
@@ -1799,7 +1812,7 @@ document.getElementById('planList').onchange = async e => {
 async function savePlanFile() {
   const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
   if (projectDir) {
-    try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); }
+    try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); projOk(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); }
     catch (e) { alert('Could not save: ' + e.message); }
     return null;
   }
@@ -2287,13 +2300,18 @@ function renderGoals() {
     row.appendChild(gEl('div', { className: 'gh' },
       gCheck(t.on !== false, '', v => goalsEdit(() => { t.on = v; }), 'On / off'),
       gEl('b', { textContent: `${i + 1}. ${GOALPLAN.SIDE_LABEL[t.side]}` }),
-      gSelect([['us', 'we tip it'], ['partner', 'partner tips it']], t.by || 'us', v => goalsEdit(() => { t.by = v; if (v === 'partner' && t.waitMs === undefined) t.waitMs = 5000; })),
+      gSelect([['us', 'we tip it'], ['partner', 'partner tips it']], t.by || 'us', v => goalsEdit(() => { t.by = v; if (v === 'partner' && t.waitMs === undefined) t.waitMs = 5000;
+        if (v === 'partner' && t.waitAt === undefined && GOALPLAN.startEnd((g.start || {}).at || 'garden') === t.side) t.waitAt = 'here'; })),
       gMoveButtons(g.tips, i), gRemove(g.tips, i)));
     const o = gEl('div', { className: 'go' });
     if (t.by === 'partner') {
-      o.appendChild(gEl('label', { title: 'How long to wait for the next side to be up (ms; 0 = for ever)' }, 'wait up to ms ',
+      o.appendChild(gEl('label', { title: 'Where to wait. The next side: wait there for it to be up (the partner has tipped this one). This side (rule PT2, e.g. a garden start while the partner tips the garden side): wait at this side for it to go DOWN; in time, carry on to the next tip with our pollen; not in time, we shoot it there ourselves (no check or retry), then on to the next tip' }, 'wait at ',
+        gSelect([['next', 'the next side, for up'], ['here', 'this side, for down']], t.waitAt || 'next', v => goalsEdit(() => { t.waitAt = v; }))));
+      o.appendChild(gEl('label', { title: t.waitAt === 'here' ? 'How long to wait for this side to go down (ms; 0 = for ever)' : 'How long to wait for the next side to be up (ms; 0 = for ever)' }, 'wait up to ms ',
         gNum(t.waitMs ?? 5000, 500, v => goalsEdit(() => { t.waitMs = v; }))));
-      if ((t.waitMs ?? 5000) > 0) o.appendChild(gEl('label', { title: 'We tip it: drive to the partner’s side and check the hive; still up: shoot there (no check or retry), then carry on to the next tip. Already down (the partner was late): go back and shoot.' }, 'if not up in time ',
+      if ((t.waitMs ?? 5000) > 0 && t.waitAt === 'here') o.appendChild(gEl('label', { title: 'We tip it: still up after the wait, shoot our pollen there (no check or retry), then carry on to the next tip. Park: drive to the park with the pollen (rule PT2)' }, 'if not down in time ',
+        gSelect([['tip', 'we tip it'], ['park', 'park']], t.onTimeout || 'tip', v => goalsEdit(() => { t.onTimeout = v; }))));
+      if ((t.waitMs ?? 5000) > 0 && t.waitAt !== 'here') o.appendChild(gEl('label', { title: 'We tip it: drive to the partner’s side and check the hive; still up: shoot there (no check or retry), then carry on to the next tip. Already down (the partner was late): go back and shoot.' }, 'if not up in time ',
         gSelect([['park', 'park'], ['tip', 'we tip it']], t.onTimeout || 'park', v => goalsEdit(() => { t.onTimeout = v; }))));
     } else {
       o.appendChild(gEl('label', { title: 'Volleys of ours that tip this side (garden 1: it starts part full; loading 2)' }, 'volleys ',

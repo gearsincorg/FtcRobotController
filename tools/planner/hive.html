@@ -253,7 +253,7 @@ function blockLabels(plan) {   // key -> short text for the "now" line
     (list || []).forEach((b, i) => {
       const k = `${key}[${i}]`;
       out[k] = b.type === 'goto' ? 'goto ' + (b.label || b.point || `(${Math.round(b.x)}, ${Math.round(b.y)})`)
-        : b.type === 'wait' ? `wait ${b.ms} ms` : b.type === 'collect' ? 'collect' : b.type === 'waitHiveUp' ? 'wait for up' : b.type === 'flower' ? 'flower ' + b.position : b.type;
+        : b.type === 'wait' ? `wait ${b.ms} ms` : b.type === 'collect' ? 'collect' : b.type === 'waitHiveUp' ? 'wait for up' : b.type === 'waitHiveDown' ? 'wait for down' : b.type === 'flower' ? 'flower ' + b.position : b.type;
       for (const l of ({ checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], parallel: ['blocks'], sequence: ['blocks'], path: ['blocks'] })[b.type] || []) w(b[l], `${k}.${l}`);
     });
   })(plan.blocks, 'blocks');
