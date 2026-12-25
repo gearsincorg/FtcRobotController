@@ -1,15 +1,16 @@
 package org.firstinspires.ftc.teamcode.Commands;
 
-import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.pedropathing.utils.Timer;
 import com.seattlesolvers.solverslib.command.CommandBase;
 
 import org.firstinspires.ftc.teamcode.BiobuzzRobot;
 
 /**
- * Pushes the robot gently forward in pulses, to keep it pressed against a wall or flower while it
- * collects: PUSH_POWER forward for PUSH_MS, then coasting (motors floating) for COAST_MS, over and
- * over.  Robot-centric manual drive, no strafe or turn, heading not held.
+ * Pushes the robot forward in pulses, to keep it pressed against a wall or flower while it
+ * collects: PUSH_POWER forward for PUSH_MS, then BACK_POWER in reverse for BACK_MS, over and over
+ * (2026-12-25, Mr Phil: the reverse replaced a coast; not yet run on the robot).  Robot-centric
+ * manual drive, no strafe or turn, heading not held.  The power is never zero while it runs, so the
+ * drive's brake / coast setting doesn't matter.
  *
  * timeoutMs 0 = run until interrupted, otherwise until timeoutMs has passed.  In auto a plan's
  * collect block with "push": true runs it with 0, in a ParallelDeadlineGroup with
@@ -17,12 +18,13 @@ import org.firstinspires.ftc.teamcode.BiobuzzRobot;
  * else that drives (goto, jiggle, prune).
  *
  * The pulses are timed from the start of the command, but the power only changes once a loop, so a
- * single push or coast can be a loop (about 30 ms) long or short; the average stays right.
+ * single push or reverse can be a loop (about 30 ms) long or short; the average stays right.
  */
 public class PushCommand extends CommandBase {
     private static final double PUSH_POWER = 0.3;   // forward power while pushing
     private static final int    PUSH_MS    = 150;
-    private static final int    COAST_MS   = 100;
+    private static final double BACK_POWER = 0.2;   // reverse power between pushes (a magnitude)
+    private static final int    BACK_MS    = 100;
 
     private final BiobuzzRobot robot;
     private final int          timeoutMs;
@@ -37,13 +39,12 @@ public class PushCommand extends CommandBase {
     @Override
     public void initialize() {
         timer.reset();
-        setCoast(true);   // manual driving normally brakes at zero power
         push(true);
     }
 
     @Override
     public void execute() {
-        boolean want = timer.milliseconds() % (PUSH_MS + COAST_MS) < PUSH_MS;
+        boolean want = timer.milliseconds() % (PUSH_MS + BACK_MS) < PUSH_MS;
         if (want != pushing) push(want);
     }
 
@@ -61,16 +62,10 @@ public class PushCommand extends CommandBase {
 
     private void push(boolean on) {
         pushing = on;
-        robot.drive.manual(on ? PUSH_POWER : 0, 0, 0);
+        robot.drive.manual(on ? PUSH_POWER : -BACK_POWER, 0, 0);
     }
 
     private void stopPushing() {
-        setCoast(false);
         robot.drive.stop();
-    }
-
-    /** What the drive motors do at zero power in manual drive: coast, or brake (the normal setting, see Constants). */
-    private void setCoast(boolean coast) {
-        ((Mecanum) robot.drive.drivetrain).config.manualBrakeMode.set(!coast);
     }
 }
