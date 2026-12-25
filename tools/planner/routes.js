@@ -113,6 +113,7 @@ window.PLAN_ROUTES = {
     "parkLeft": {
       "allianceWall": {"h":180,"via":[[17.5,98.5]]},
       "corner": {"h":90,"via":[[13,133.5]]},
+      "cornerPL": {"h":90},
       "flowerLane": {"h":90,"via":[[24,116]]},
       "gardenShot": {"h":-60,"via":[[69.5,127],[58.5,119.5]]},
       "gardenShot2": {"h":-180,"via":[[30,46.5],[48,125.5]]},
