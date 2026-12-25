@@ -32,6 +32,7 @@
   .card .stats { color: var(--muted); font-size: 9px; }
   .card canvas { width: 100%; display: block; border: 1px solid var(--ink); }
   .startimg, .grouphead { grid-column: 1 / -1; }
+  .startcell img { width: 100%; display: block; border: 1px solid var(--ink); }
   .grouphead h2 { font-size: 13px; margin: 6px 0 2px; padding-bottom: 2px; border-bottom: 2px solid var(--ink); }
   .grouphead .stats { color: var(--muted); font-size: 9px; font-weight: 400; }
   .startimg .head { justify-content: center; }
@@ -40,12 +41,12 @@
   .other { margin-top: 6px; }
   .empty { color: var(--muted); font-size: 12px; font-style: italic; }
   @media print {
-    @page { size: letter portrait; margin: 0.35in; }
     body { background: #fff; }
     .bar { display: none; }
     .page { width: auto; margin: 0; padding: 0; box-shadow: none; }
   }
 </style>
+<style id="pageStyle"></style>
 </head>
 <body>
 <div class="bar">
@@ -54,6 +55,7 @@
   <button id="btnReconnect" hidden>Reconnect project folder</button>
   <button id="btnReload">Reload plans</button>
   <label>Map <select id="orient"><option value="wide">landscape (red wall at bottom)</option><option value="tall">upright</option></select></label>
+  <label title="Portrait: two maps across, 8 a page. Landscape: three across, smaller, 9 on the first page and 12 after.">Page <select id="page"><option value="portrait">portrait (2 across)</option><option value="landscape">landscape (3 across)</option></select></label>
   <label><input type="checkbox" id="notes"> note lines</label>
   <button id="btnPdf" class="main" title="Save this sheet as doc/AutonomousPaths.pdf in the project folder (replaces the old one)">Save PDF</button>
   <button id="btnPrint">Print…</button>
@@ -80,7 +82,7 @@ let POINTS = (window.PLAN_POINTS && window.PLAN_POINTS.points) || [];
 const $ = id => document.getElementById(id);
 const status = (t, cls) => { $('status').textContent = t || ''; $('status').className = 'msg' + (cls ? ' ' + cls : ''); };
 const KEEP = 'pathSheet2';   // 2: landscape maps became the default (2026-12-09)
-const state = Object.assign({ orient: 'wide', notes: false, hidden: [] }, (() => { try { return JSON.parse(localStorage.getItem(KEEP)) || {}; } catch (e) { return {}; } })());
+const state = Object.assign({ orient: 'wide', page: 'portrait', notes: false, hidden: [] }, (() => { try { return JSON.parse(localStorage.getItem(KEEP)) || {}; } catch (e) { return {}; } })());
 const keep = () => { try { localStorage.setItem(KEEP, JSON.stringify(state)); } catch (e) {} };
 
 // ---------- plans: the project folder (shared with Stinger / The Hive), else the HTTP directory listing ----------
@@ -305,26 +307,39 @@ async function readRobot() {
 // name order, filled left-right then top to bottom, two per row, under its own heading; each group starts a new row.
 // Unticked plans are left out.
 // Test... plans are never on the sheet (2026-12-25, Mr Phil: they are not for the drive team); untick others to leave them off.
-const SHEET_GROUPS = [['Garden', /^garden/i], ['Loading', /^loading/i], ['Park', /^park/i], ['Other', /^(?!test)/i]];
-// Rows of two for one group (2026-12-25, Mr Phil): a plan ending -L whose -R twin is also shown gets a row of its own
-// with the L on the left; the other plans fill rows two at a time in name order (a single waits for the next single,
-// so no gap opens before a pair).  Rows keep the order in which their first plan comes in the name order.
-function pairRows(list) {
+// Loading and Park share a group (2026-12-25, Mr Phil), so their single plans share rows and the sheet fits on two pages
+const SHEET_GROUPS = [['Garden', /^garden/i], ['Loading and Park', /^(loading|park)/i], ['Other', /^(?!test)/i]];
+// Rows of n (2 portrait, 3 landscape) for one group (2026-12-25, Mr Phil): a plan ending -L whose -R twin is also
+// shown sits beside it, L on the left, in the same row (the next row if the current one has no room for both); pairs
+// come first, then the other plans fill the cells in name order, a cell a pair left empty earlier in the group first, so few gaps open.
+const COLS = () => state.page === 'landscape' ? 3 : 2;
+function pairRows(list, n = COLS()) {
   const key = p => { const m = /^(.*)[-_]([LR])$/i.exec(p.name); return m ? { base: m[1].toLowerCase(), side: m[2].toUpperCase() } : null; };
   const twin = p => { const k = key(p); if (!k) return null; const want = k.side === 'L' ? 'R' : 'L';
     return list.find(q => q !== p && (k2 => k2 && k2.base === k.base && k2.side === want)(key(q))) || null; };
-  const rows = [], done = new Set(); let open = null;
-  for (const p of list) {
+  const rows = [], done = new Set();
+  // pairs first, then the single plans (2026-12-25, Mr Phil: Loading-T2-3-L / R lead Loading and Park), each in name order
+  const paired = list.filter(p => twin(p)), single = list.filter(p => !twin(p));
+  for (const p of [...paired, ...single]) {
     if (done.has(p)) continue;
     const t = twin(p);
-    if (t) { const k = key(p); rows.push(k.side === 'L' ? [p, t] : [t, p]); done.add(p); done.add(t); continue; }
-    if (open) { open.push(p); open = null; } else { open = [p]; rows.push(open); }
+    if (t) {
+      const k = key(p), two = k.side === 'L' ? [p, t] : [t, p], last = rows[rows.length - 1];
+      if (last && n - last.length >= 2) last.push(...two); else rows.push(two);
+      done.add(p); done.add(t); continue;
+    }
+    const room = rows.find(r => r.length < n);   // the first cell a pair left empty in this group
+    if (room) room.push(p); else rows.push([p]);
     done.add(p);
   }
   return rows;
 }
 function render() {
-  $('orient').value = state.orient; $('notes').checked = state.notes;
+  $('orient').value = state.orient; $('notes').checked = state.notes; $('page').value = state.page;
+  const land = state.page === 'landscape';
+  document.querySelector('.page').style.width = land ? '11in' : '8.5in';
+  $('grid').style.gridTemplateColumns = `repeat(${COLS()}, 1fr)`;
+  $('pageStyle').textContent = `@media print { @page { size: letter ${land ? 'landscape' : 'portrait'}; margin: 0.35in; } }`;
   const wide = state.orient === 'wide';
   $('picks').innerHTML = '';
   for (const { name } of plans) {
@@ -334,19 +349,23 @@ function render() {
     l.append(c, ' ' + name); $('picks').appendChild(l);
   }
   const grid = $('grid'); grid.innerHTML = '';
-  if (startImg) {
-    const card = document.createElement('div'); card.className = 'card startimg';
+  // the starting locations picture (2026-12-25, Mr Phil, so the sheet fits on two pages): one map-sized cell, the
+  // first empty cell of the sheet; its own row at the top if there is none
+  const startCard = cls => { const card = document.createElement('div'); card.className = 'card ' + cls;
     const head = document.createElement('div'); head.className = 'head'; head.innerHTML = '<div class="name">Plan starting locations</div>';
-    const im = startImg.cloneNode(); card.append(head, im); grid.appendChild(card);
-  }
+    card.append(head, startImg.cloneNode()); return card; };
   const order = [], used = new Set();
   for (const [title, re] of SHEET_GROUPS) {
     const ps = plans.filter(p => !used.has(p) && re.test(p.name)); ps.forEach(p => used.add(p));
     const shown = ps.filter(p => !state.hidden.includes(p.name)); if (!shown.length) continue;
     order.push({ group: title, n: shown.length });
-    for (const row of pairRows(shown)) order.push(row[0], row[1] || null);   // the next group starts a new row
+    const n = COLS();
+    for (const row of pairRows(shown, n)) for (let i = 0; i < n; i++) order.push(row[i] || null);   // the next group starts a new row
   }
+  if (startImg) { const gap = order.indexOf(null);
+    if (gap >= 0) order[gap] = { start: true }; else grid.appendChild(startCard('startimg')); }
   for (const entry of order) {
+    if (entry && entry.start) { grid.appendChild(startCard('startcell')); continue; }
     if (!entry) { const gap = document.createElement('div'); gap.className = 'card'; grid.appendChild(gap); continue; }
     if (entry.group) { const h = document.createElement('div'); h.className = 'card grouphead'; h.innerHTML = `<h2>${entry.group} <span class="stats">${entry.n} plan${entry.n === 1 ? '' : 's'}</span></h2>`; grid.appendChild(h); continue; }
     const { name, plan } = entry;
@@ -382,13 +401,14 @@ $('btnFolder').onclick = async () => {
 $('btnReconnect').onclick = async () => { let h = null; try { h = await idbGet('projectDir'); } catch (e) {} if (h && await connect(h, true)) await reload(); };
 $('btnReload').onclick = reload;
 $('orient').onchange = () => { state.orient = $('orient').value; keep(); render(); };
+$('page').onchange = () => { state.page = $('page').value; keep(); render(); };
 $('notes').onchange = () => { state.notes = $('notes').checked; keep(); render(); };
 $('btnPrint').onclick = () => window.print();
 
 // ---------- Save PDF (2026-12-10): the sheet as doc/AutonomousPaths.pdf in the project folder ----------
 // Built here (no library): each map goes in as a JPEG of its canvas, the names, stats and legend as Helvetica text,
 // Letter portrait, two maps per row, a new page when the next row does not fit.
-const PDF_W = 612, PDF_H = 792, PDF_M = 25, PDF_GAP = 18, PDF_NAME = 'AutonomousPaths.pdf';
+let PDF_W = 612, PDF_H = 792; const PDF_M = 25, PDF_GAP = 18, PDF_NAME = 'AutonomousPaths.pdf';
 const pf = n => String(+n.toFixed(2));
 const mctx = document.createElement('canvas').getContext('2d');
 const textW = (t, size, bold) => { mctx.font = (bold ? 'bold ' : '') + '100px Helvetica, Arial, sans-serif'; return mctx.measureText(t).width / 100 * size; };
@@ -421,6 +441,7 @@ function buildPdf(pages, images) {
   return new Blob(chunks, { type: 'application/pdf' });
 }
 function sheetPdf() {
+  if (state.page === 'landscape') { PDF_W = 792; PDF_H = 612; } else { PDF_W = 612; PDF_H = 792; }   // the Page setting
   const pages = [], images = []; let ops = '', y = PDF_M;   // y: points down from the top of the page
   const Y = t => pf(PDF_H - t);
   const text = (t, x, base, size, o = {}) => { ops += `BT /${o.bold ? 'F2' : 'F1'} ${size} Tf ${o.grey ? '0.4' : '0'} g ${pf(x)} ${Y(base)} Td ${pdfStr(t)} Tj ET\n`; return textW(t, size, o.bold); };
@@ -438,17 +459,22 @@ function sheetPdf() {
   circle(x + 2.5, lb - 2.5, 2.2, true, true); x += 8; x += text('P/L preload balls', x, lb, 7, { grey: true }) + 10;
   x += text('12s', x, lb, 7, { bold: true }) + 3; text('estimated time at each stop (nearest second)', x, lb, 7, { grey: true });
   y += 16;
-  // the maps, two per row as on screen (an empty cell keeps its place)
-  const colW = (PDF_W - 2 * PDF_M - PDF_GAP) / 2, cells = [...$('grid').children], rows = [];
+  // the maps, two (portrait) or three (landscape) per row as on screen (an empty cell keeps its place)
+  // portrait maps are 90% of the column (2026-12-25, Mr Phil: 4 rows and a heading fit a page, so the sheet fits on two
+  // pages); the gap between the two takes up the rest
+  const NC = COLS(), fullW = (PDF_W - 2 * PDF_M - (NC - 1) * PDF_GAP) / NC, colW = NC === 2 ? fullW * 0.9 : fullW,
+    GAP = NC > 1 ? (PDF_W - 2 * PDF_M - NC * colW) / (NC - 1) : 0, cells = [...$('grid').children], rows = [];
   for (let i = 0; i < cells.length;) {
     if (cells[i].classList.contains('startimg') || cells[i].classList.contains('grouphead')) rows.push([cells[i++]]);
-    else { rows.push(cells.slice(i, i + 2).filter(c => !c.classList.contains('startimg') && !c.classList.contains('grouphead'))); i += rows[rows.length - 1].length; }
+    else { rows.push(cells.slice(i, i + NC).filter(c => !c.classList.contains('startimg') && !c.classList.contains('grouphead'))); i += rows[rows.length - 1].length; }
   }
   const jpeg = (src, w, h) => { const flat = document.createElement('canvas'); flat.width = w; flat.height = h;
     const fx = flat.getContext('2d'); fx.fillStyle = '#fff'; fx.fillRect(0, 0, w, h); fx.drawImage(src, 0, 0, w, h);
     images.push({ w, h, bytes: Uint8Array.from(atob(flat.toDataURL('image/jpeg', 0.92).split(',')[1]), ch => ch.charCodeAt(0)) }); return images.length - 1; };
   const picture = (n, x0, top, w, h) => { ops += `q ${pf(w)} 0 0 ${pf(h)} ${pf(x0)} ${Y(top + h)} cm /Im${n} Do Q\n0 G 0.75 w [] 0 d ${pf(x0)} ${Y(top + h)} ${pf(w)} ${pf(h)} re S\n`; };
-  const hOf = c => { const cv = c.querySelector('canvas'); return cv ? 12 + colW * cv.height / cv.width + c.querySelectorAll('.notes').length * 12 + 9 : 0; };
+  const hOf = c => { const cv = c.querySelector('canvas'), im = c.classList.contains('startcell') && c.querySelector('img');
+    if (im) return 12 + colW * im.naturalHeight / im.naturalWidth + 9;
+    return cv ? 12 + colW * cv.height / cv.width + c.querySelectorAll('.notes').length * 12 + 9 : 0; };
   for (const row of rows) {
     if (row[0] && row[0].classList.contains('grouphead')) {   // a group heading: its title, ruled, kept with the maps below it
       if (y + 24 + 120 > PDF_H - PDF_M && y > PDF_M + 1) { pages.push(ops); ops = ''; y = PDF_M; }
@@ -468,8 +494,13 @@ function sheetPdf() {
       y += rh; continue;
     }
     row.forEach((c, k) => {
+      if (c.classList.contains('startcell')) {   // the starting locations picture in a map's cell (landscape)
+        const im = c.querySelector('img'), x0 = PDF_M + k * (colW + GAP);
+        text('Plan starting locations', x0, y + 8.5, 8.5, { bold: true });
+        picture(jpeg(im, im.naturalWidth, im.naturalHeight), x0, y + 12, colW, colW * im.naturalHeight / im.naturalWidth); return;
+      }
       const cv = c.querySelector('canvas'); if (!cv) return;
-      const x0 = PDF_M + k * (colW + PDF_GAP), name = (c.querySelector('.name') || {}).textContent || '', stats = (c.querySelector('.stats') || {}).textContent || '';
+      const x0 = PDF_M + k * (colW + GAP), name = (c.querySelector('.name') || {}).textContent || '', stats = (c.querySelector('.stats') || {}).textContent || '';
       // a long name (with its start point) squeezes the stats smaller rather than running into them
       let ns = 8.5, ss = 6.5;
       if (stats) { ss = Math.min(6.5, (colW - textW(name, ns, true) - 8) / textW(stats, 1)); if (ss < 5) { ss = 5; ns = Math.min(8.5, (colW - textW(stats, ss) - 8) / textW(name, 1, true)); } }
