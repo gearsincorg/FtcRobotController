@@ -611,7 +611,8 @@ function build(plan, points) {
         for (const w of ws) if (w.used.includes('topFlower')) { err(m, 'Top flower is already collected on this run (rule H2)'); break; }
         let blocks;
         // rule PU1 (2026-12-25, Mr Phil): every Top flower cycle pushes into the flower while it collects (PushCommand)
-        const tfCollect = t => pushCollectB(m, 'collect', t);
+        // the collect-only cycle (shoot no) collects for 1500 ms (2026-12-25, Mr Phil)
+        const tfCollect = t => pushCollectB(m, 'collect', m.shoot === 'no' ? 1500 : t);
         if (direct) {
           // straight to the flower (2026-12-14, Mr Phil; not yet run on the robot): ONE goto from where the robot is to
           // Top flower, no Top flower Shot and no point in between.  Its curve (field.js planSquareDrive) has its last
@@ -641,7 +642,7 @@ function build(plan, points) {
           blocks = [par(m, 'par', (d > 0 ? seq(m, 'seq', waitB(m, 'wait', d), flowerB(m, 'down', 'down')) : seq(m, 'seq', flowerB(m, 'down', 'down'))), path),
                     ...(m.firstShot === 'atFlower' ? [shootB(m, 'shoot1', 1500)] : []), tfCollect(1000)];
           for (const w of ws) w.flower = 'down';
-        } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), tfCollect(m.shoot === 'no' ? 1000 : 2000)];
+        } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), tfCollect(2000)];
         else {
           if (f !== null && f !== 'topFlowerShot') warn(m, `starts at Top flower Shot or Loading shot 1 (the robot is at ${LOC_LABEL[f] || 'another place'})`);
           // the first shot empties the robot before it collects; skipped when it has just shot (e.g. shoot at Top flower
