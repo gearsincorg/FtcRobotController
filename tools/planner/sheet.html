@@ -309,30 +309,15 @@ async function readRobot() {
 // Test... plans are never on the sheet (2026-12-25, Mr Phil: they are not for the drive team); untick others to leave them off.
 // Loading and Park share a group (2026-12-25, Mr Phil), so their single plans share rows and the sheet fits on two pages
 const SHEET_GROUPS = [['Garden', /^garden/i], ['Loading and Park', /^(loading|park)/i], ['Other', /^(?!test)/i]];
-// Rows of n (2 portrait, 3 landscape) for one group (2026-12-25, Mr Phil): a plan ending -L whose -R twin is also
-// shown sits beside it, L on the left, in the same row (the next row if the current one has no room for both); pairs
-// come first, then the other plans fill the cells in name order, a cell a pair left empty earlier in the group first, so few gaps open.
+// -L / -R twins (2026-12-25, Mr Phil, replaces showing both side by side): the two differ only in where they park, so
+// only the -L plan is drawn, titled with its name without the -L and "(L&R)" (e.g. "Loading-T2-3 (L&R)"), and its -R twin is left off.  A -R plan whose -L twin is not
+// shown (unticked, or none) is drawn as itself.
 const COLS = () => state.page === 'landscape' ? 3 : 2;
-function pairRows(list, n = COLS()) {
-  const key = p => { const m = /^(.*)[-_]([LR])$/i.exec(p.name); return m ? { base: m[1].toLowerCase(), side: m[2].toUpperCase() } : null; };
-  const twin = p => { const k = key(p); if (!k) return null; const want = k.side === 'L' ? 'R' : 'L';
-    return list.find(q => q !== p && (k2 => k2 && k2.base === k.base && k2.side === want)(key(q))) || null; };
-  const rows = [], done = new Set();
-  // pairs first, then the single plans (2026-12-25, Mr Phil: Loading-T2-3-L / R lead Loading and Park), each in name order
-  const paired = list.filter(p => twin(p)), single = list.filter(p => !twin(p));
-  for (const p of [...paired, ...single]) {
-    if (done.has(p)) continue;
-    const t = twin(p);
-    if (t) {
-      const k = key(p), two = k.side === 'L' ? [p, t] : [t, p], last = rows[rows.length - 1];
-      if (last && n - last.length >= 2) last.push(...two); else rows.push(two);
-      done.add(p); done.add(t); continue;
-    }
-    const room = rows.find(r => r.length < n);   // the first cell a pair left empty in this group
-    if (room) room.push(p); else rows.push([p]);
-    done.add(p);
-  }
-  return rows;
+const lrKey = name => { const m = /^(.*)[-_]([LR])$/i.exec(name); return m ? { base: m[1].toLowerCase(), side: m[2].toUpperCase() } : null; };
+function dropRightTwins(list) {   // -> [{ p, alsoRight }] in name order
+  const has = (base, side) => list.some(q => { const k = lrKey(q.name); return k && k.base === base && k.side === side; });
+  return list.filter(p => { const k = lrKey(p.name); return !(k && k.side === 'R' && has(k.base, 'L')); })
+    .map(p => { const k = lrKey(p.name); return { p, alsoRight: !!(k && k.side === 'L' && has(k.base, 'R')) }; });
 }
 function render() {
   $('orient').value = state.orient; $('notes').checked = state.notes; $('page').value = state.page;
@@ -349,8 +334,8 @@ function render() {
     l.append(c, ' ' + name); $('picks').appendChild(l);
   }
   const grid = $('grid'); grid.innerHTML = '';
-  // the starting locations picture (2026-12-25, Mr Phil, so the sheet fits on two pages): one map-sized cell, the
-  // first empty cell of the sheet; its own row at the top if there is none
+  // the starting locations picture (2026-12-25, Mr Phil): one map-sized cell, the FIRST picture on the sheet (the first
+  // cell of the first group, before its maps); its own row at the top if no plan is shown
   const startCard = cls => { const card = document.createElement('div'); card.className = 'card ' + cls;
     const head = document.createElement('div'); head.className = 'head'; head.innerHTML = '<div class="name">Plan starting locations</div>';
     card.append(head, startImg.cloneNode()); return card; };
@@ -358,22 +343,23 @@ function render() {
   for (const [title, re] of SHEET_GROUPS) {
     const ps = plans.filter(p => !used.has(p) && re.test(p.name)); ps.forEach(p => used.add(p));
     const shown = ps.filter(p => !state.hidden.includes(p.name)); if (!shown.length) continue;
-    order.push({ group: title, n: shown.length });
     const n = COLS();
-    for (const row of pairRows(shown, n)) for (let i = 0; i < n; i++) order.push(row[i] || null);   // the next group starts a new row
+    order.push({ group: title, n: dropRightTwins(shown).length });
+    const cells = dropRightTwins(shown).map(({ p, alsoRight }) => Object.assign({}, p, { alsoRight }));
+    if (startImg && !order.some(e => e && e.start)) cells.unshift({ start: true });
+    for (let i = 0; i < cells.length; i += n) for (let j = 0; j < n; j++) order.push(cells[i + j] || null);   // the next group starts a new row
   }
-  if (startImg) { const gap = order.indexOf(null);
-    if (gap >= 0) order[gap] = { start: true }; else grid.appendChild(startCard('startimg')); }
+  if (startImg && !order.some(e => e && e.start)) grid.appendChild(startCard('startimg'));
   for (const entry of order) {
     if (entry && entry.start) { grid.appendChild(startCard('startcell')); continue; }
     if (!entry) { const gap = document.createElement('div'); gap.className = 'card'; grid.appendChild(gap); continue; }
     if (entry.group) { const h = document.createElement('div'); h.className = 'card grouphead'; h.innerHTML = `<h2>${entry.group} <span class="stats">${entry.n} plan${entry.n === 1 ? '' : 's'}</span></h2>`; grid.appendChild(h); continue; }
-    const { name, plan } = entry;
+    const { name, plan, alsoRight } = entry;
     const card = document.createElement('div'); card.className = 'card';
     // after the name, where it starts: the start pose's named point (current name from points.js), e.g. "( Start at G1 )" (2026-12-10)
     const sp = plan.startPose || {}, spq = POINTS.find(q => q.id === sp.pointId) || POINTS.find(q => q.name === sp.point);
     const startAt = (spq && spq.name) || sp.point || '';
-    const head = document.createElement('div'); head.className = 'name'; head.textContent = name + (startAt ? `  ( Start at ${startAt} )` : '');
+    const head = document.createElement('div'); head.className = 'name'; head.textContent = (alsoRight ? name.replace(/[-_]L$/i, '') + ' (L&R)' : name) + (startAt ? `  ( Start at ${startAt} )` : '');
     const cv = document.createElement('canvas');
     const stats = document.createElement('div'); stats.className = 'stats';
     const row = document.createElement('div'); row.className = 'head'; row.append(head, stats);
