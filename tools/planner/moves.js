@@ -613,8 +613,9 @@ function build(plan, points) {
         if (direct) {
           // straight to the flower (2026-12-14, Mr Phil; not yet run on the robot): ONE goto from where the robot is to
           // Top flower, no Top flower Shot and no point in between.  Its curve (field.js planSquareDrive) has its last
-          // via point straight behind the flower, so it comes in square (rule F2), and stays clear of the hive; at most
-          // 40 in/s in a playbook plan (the mx: 40 below; a goal plan has no caps, rule SP1, so 65).  The flower is lowered FLOWER_DOWN_LEAD_MS before it arrives (all of the drive if that is shorter).
+          // via point straight behind the flower, so it comes in square (rule F2), and stays clear of the hive.  Speed: a
+          // goal plan ignores every mx (rule SP1, in G()), so 65 in/s; a playbook plan gets the mx: 40 below on the
+          // planned curve, or a saved route's own mx (none = 65).  The flower is lowered FLOWER_DOWN_LEAD_MS before it arrives (all of the drive if that is shorter).
           const tf = where('topFlower') || { x: 48, y: 129.8 }, a = f ? where(f) : (ws[0] && ws[0].pos);
           // A standard route (routes.topFlower[from], saved from a reshaped path, 2026-12-24) is used instead when there is one.
           const key = { table: 'routes', to: 'topFlower', from: f, found: false }, saved = ROUTES.topFlower && ROUTES.topFlower[f];

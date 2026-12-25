@@ -19,7 +19,12 @@
       "y": 120,
       "headingDeg": 90,
       "maxSpeed": 0,
-      "via": [],
+      "via": [
+        {
+          "x": 13,
+          "y": 133.5
+        }
+      ],
       "timeoutMs": 2700,
       "move": "g2",
       "part": "goto",

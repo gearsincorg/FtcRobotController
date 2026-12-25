@@ -132,8 +132,8 @@
                   "y": 28
                 },
                 {
-                  "x": 29.5,
-                  "y": 48
+                  "x": 29,
+                  "y": 49
                 }
               ],
               "timeoutMs": 3100,
@@ -193,12 +193,12 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 20,
-                  "y": 68
+                  "x": 28,
+                  "y": 84
                 },
                 {
                   "x": 48,
-                  "y": 115.8
+                  "y": 110
                 }
               ],
               "timeoutMs": 4200,
@@ -270,7 +270,7 @@
                   "pointId": "p31",
                   "x": 22,
                   "y": 73.5,
-                  "headingDeg": 180,
+                  "headingDeg": -170,
                   "maxSpeed": 0,
                   "via": [],
                   "timeoutMs": 2800,
@@ -286,7 +286,12 @@
                   "y": 70.5,
                   "headingDeg": 180,
                   "maxSpeed": 30,
-                  "via": [],
+                  "via": [
+                    {
+                      "x": 21,
+                      "y": 71.5
+                    }
+                  ],
                   "timeoutMs": 1200,
                   "untilStopped": true,
                   "move": "g19",
@@ -396,7 +401,7 @@
               "point": "Top flower Shot",
               "pointId": "p19",
               "x": 48,
-              "y": 120,
+              "y": 122,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
@@ -490,7 +495,7 @@
                 },
                 {
                   "x": 48,
-                  "y": 115.8
+                  "y": 106
                 }
               ],
               "timeoutMs": 4500,
@@ -562,7 +567,7 @@
                   "pointId": "p31",
                   "x": 22,
                   "y": 73.5,
-                  "headingDeg": 180,
+                  "headingDeg": -170,
                   "maxSpeed": 0,
                   "via": [],
                   "timeoutMs": 2800,
@@ -578,7 +583,12 @@
                   "y": 70.5,
                   "headingDeg": 180,
                   "maxSpeed": 30,
-                  "via": [],
+                  "via": [
+                    {
+                      "x": 21,
+                      "y": 71.5
+                    }
+                  ],
                   "timeoutMs": 1200,
                   "untilStopped": true,
                   "move": "g6",
@@ -693,8 +703,8 @@
                       "y": 28
                     },
                     {
-                      "x": 29.5,
-                      "y": 48
+                      "x": 29,
+                      "y": 49
                     }
                   ],
                   "timeoutMs": 3100,
@@ -806,7 +816,7 @@
               "point": "Top flower Shot",
               "pointId": "p19",
               "x": 48,
-              "y": 120,
+              "y": 122,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
@@ -1107,7 +1117,17 @@
         {
           "id": "g19",
           "move": "harvest",
-          "source": "preload"
+          "source": "preload",
+          "tune": {
+            "contact": {
+              "via": [
+                {
+                  "x": 21,
+                  "y": 71.5
+                }
+              ]
+            }
+          }
         },
         {
           "id": "g20",
@@ -1129,7 +1149,12 @@
             {
               "id": "g23",
               "move": "shootAt",
-              "at": "topFlowerShot"
+              "at": "topFlowerShot",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 4400
+                }
+              }
             },
             {
               "id": "g24",
@@ -1150,7 +1175,17 @@
         {
           "id": "g6",
           "move": "harvest",
-          "source": "preload"
+          "source": "preload",
+          "tune": {
+            "contact": {
+              "via": [
+                {
+                  "x": 21,
+                  "y": 71.5
+                }
+              ]
+            }
+          }
         },
         {
           "id": "g7",
@@ -1183,7 +1218,12 @@
             {
               "id": "g12",
               "move": "shootAt",
-              "at": "topFlowerShot"
+              "at": "topFlowerShot",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 4400
+                }
+              }
             },
             {
               "id": "g13",

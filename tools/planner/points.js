@@ -143,7 +143,7 @@ window.PLAN_POINTS = {
       "id": "p19",
       "name": "Top flower Shot",
       "x": 48,
-      "y": 120
+      "y": 122
     }
   ]
 };

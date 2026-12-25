@@ -132,8 +132,8 @@
                   "y": 28
                 },
                 {
-                  "x": 29.5,
-                  "y": 48
+                  "x": 29,
+                  "y": 49
                 }
               ],
               "timeoutMs": 3100,
@@ -193,12 +193,12 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 20,
-                  "y": 68
+                  "x": 28,
+                  "y": 84
                 },
                 {
                   "x": 48,
-                  "y": 115.8
+                  "y": 110
                 }
               ],
               "timeoutMs": 4200,
@@ -290,7 +290,7 @@
                   "x": 25.5,
                   "y": 134.5,
                   "headingDeg": 90,
-                  "maxSpeed": 0,
+                  "maxSpeed": 30,
                   "via": [],
                   "timeoutMs": 1300,
                   "untilStopped": true,
@@ -432,7 +432,7 @@
                 },
                 {
                   "x": 48,
-                  "y": 115.8
+                  "y": 106
                 }
               ],
               "timeoutMs": 4500,
@@ -524,7 +524,7 @@
                   "x": 25.5,
                   "y": 134.5,
                   "headingDeg": 90,
-                  "maxSpeed": 0,
+                  "maxSpeed": 30,
                   "via": [],
                   "timeoutMs": 1300,
                   "untilStopped": true,
@@ -1005,12 +1005,7 @@
         {
           "id": "g19",
           "move": "harvest",
-          "source": "cornerPL",
-          "tune": {
-            "contact": {
-              "maxSpeed": 0
-            }
-          }
+          "source": "cornerPL"
         },
         {
           "id": "g20",
@@ -1052,12 +1047,7 @@
         {
           "id": "g6",
           "move": "harvest",
-          "source": "cornerPL",
-          "tune": {
-            "contact": {
-              "maxSpeed": 0
-            }
-          }
+          "source": "cornerPL"
         },
         {
           "id": "g7",

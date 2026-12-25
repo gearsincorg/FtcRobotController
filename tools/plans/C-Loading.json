@@ -16,7 +16,7 @@
       "point": "Top flower Shot",
       "pointId": "p19",
       "x": 48,
-      "y": 120,
+      "y": 122,
       "headingDeg": 90,
       "maxSpeed": 0,
       "via": [
@@ -59,7 +59,7 @@
           "point": "Top flower",
           "pointId": "p8",
           "x": 48,
-          "y": 129,
+          "y": 129.8,
           "headingDeg": 90,
           "maxSpeed": 0,
           "via": [],
@@ -81,7 +81,7 @@
           "point": "Top flower Shot",
           "pointId": "p19",
           "x": 48,
-          "y": 120,
+          "y": 122,
           "headingDeg": 90,
           "maxSpeed": 0,
           "via": [],
@@ -225,7 +225,18 @@
         {
           "id": "g5",
           "move": "topFlowerCycle",
-          "firstShot": "no"
+          "firstShot": "no",
+          "tune": {
+            "in": {
+              "timeoutMs": 2500
+            },
+            "collect": {
+              "jiggleMs": 1000
+            },
+            "out": {
+              "timeoutMs": 2500
+            }
+          }
         },
         {
           "id": "g6",

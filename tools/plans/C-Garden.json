@@ -122,7 +122,7 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
@@ -132,8 +132,8 @@
                   "y": 28
                 },
                 {
-                  "x": 29.5,
-                  "y": 48
+                  "x": 29,
+                  "y": 49
                 }
               ],
               "timeoutMs": 3100,
@@ -285,7 +285,7 @@
               "label": "",
               "point": "Left flower",
               "pointId": "p6",
-              "x": 15.5,
+              "x": 14.7,
               "y": 48,
               "headingDeg": 180,
               "maxSpeed": 0,
@@ -295,8 +295,8 @@
                   "y": 28
                 },
                 {
-                  "x": 29.5,
-                  "y": 48
+                  "x": 29,
+                  "y": 49
                 }
               ],
               "timeoutMs": 3100,

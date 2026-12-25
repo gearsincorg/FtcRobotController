@@ -152,7 +152,7 @@
       <button id="zoomFit" title="Show the whole field">Fit</button>
       <label class="hint" title="Draw the field with the red wall at the bottom (x runs up the screen)"><input type="checkbox" id="rotView"> red wall at bottom</label>
       <button id="zoom100" title="Fill the pane's width (the field is twice as tall, so scroll down)">Width</button>
-      <span class="hint">Ctrl + wheel = zoom at the cursor · middle-button drag or scrollbars = move around</span>
+      <span class="hint">Ctrl + wheel = zoom at the cursor · middle-button drag or scrollbars = move around · handles on top of each other: the selected path’s win, Shift-click for the next</span>
     </div>
     <div id="mapPane"><canvas id="cv" width="360" height="720"></canvas></div>
     <div class="row" id="animBar">
@@ -182,6 +182,7 @@
       <button data-tab="playbook" class="on" role="tab" title="The plan as playbook moves (tools/playbook/PLAYBOOK.md): the blocks are made from them">Playbook</button>
       <button data-tab="blocks" role="tab" title="The plan's blocks (what the robot runs): the start pose (always the first row), the block list and the selected block">Blocks</button>
       <button data-tab="field" role="tab" title="Partner keep-out zones, the robot's size and the named points">Field</button>
+      <button data-tab="reports" role="tab" title="Reports across the plans: every drive that is not on its standard route (tools/planner/routes.js), with a link to its block">Reports</button>
     </div>
     <div class="tabpane" id="tab-goals" role="tabpanel" hidden>
     <div class="card"><h2>Goals</h2><div id="goalsBody" class="lockable"></div></div>
@@ -232,6 +233,13 @@
         <input type="file" id="ptFile" accept=".js,.json" hidden>
       </div>
       <div class="msg" id="ptStatus"></div>
+    </div>
+    </div>
+    <div class="tabpane" id="tab-reports" role="tabpanel" hidden>
+    <div class="card"><h2>Non-standard routes</h2>
+      <div class="hint">Every drive a move makes from a standard route (<code>tools/planner/routes.js</code>) whose path is not that route: no route saved yet, a path tuned on the move, or a plan saved before the route changed. Click a row to open its block; its <b>Save as / Update standard route</b> button is in the Selected block card.</div>
+      <div class="row"><button id="rptRefresh" title="Read every plan in tools/plans again">Refresh</button> <span class="hint" id="rptInfo"></span></div>
+      <div id="rptBody"></div>
     </div>
     </div>
     <div class="card" id="checkCard"><h2>Check</h2><div id="checks"></div></div>
@@ -1022,13 +1030,18 @@ function draw() {
     if (s.ghost) continue;   // the same goto from where the other branch ends: just the line (its end is drawn with the goto)
     const b = s.b, col = css(ALT_COLORS[s.alt]);
     drawRobot(b.x, b.y, num(b.headingDeg, 0), col, b === selected ? 2 : 1);   // where the robot ends up
-    (b.via || []).forEach((v, i) => { square(v.x, v.y, col, b === selected); hits.push({ kind: 'via', b, i, x: v.x, y: v.y }); });
-    dot(b.x, b.y, col, b === selected); hits.push({ kind: 'end', b, x: b.x, y: b.y });
+    (b.via || []).forEach((v, i) => { square(v.x, v.y, col, b === selected); hits.push({ kind: 'via', b, i, x: v.x, y: v.y, alt: s.alt }); });
+    dot(b.x, b.y, col, b === selected); hits.push({ kind: 'end', b, x: b.x, y: b.y, alt: s.alt });
     const hr = num(b.headingDeg, 0) * Math.PI / 180, hx = b.x + 9 * Math.cos(hr), hy = b.y + 9 * Math.sin(hr);
     cx.strokeStyle = col; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(px(b.x), py(b.y)); cx.lineTo(px(hx), py(hy)); cx.stroke();
-    cx.fillStyle = col; cx.beginPath(); cx.arc(px(hx), py(hy), 4, 0, 7); cx.fill(); hits.push({ kind: 'head', b, x: hx, y: hy });
+    cx.fillStyle = col; cx.beginPath(); cx.arc(px(hx), py(hy), 4, 0, 7); cx.fill(); hits.push({ kind: 'head', b, x: hx, y: hy, alt: s.alt });
   }
   cx.setLineDash([]);
+  // the selected goto's handles again, on top of any other path's that sit on the same spot (what a click picks first)
+  for (const s of segs) if (s.b === selected && !s.ghost) {
+    const col = css(ALT_COLORS[s.alt]);
+    (selected.via || []).forEach(v => square(v.x, v.y, col, true)); dot(selected.x, selected.y, col, true);
+  }
   const sp = plan.startPose, sr = num(sp.headingDeg, 0) * Math.PI / 180;
   drawRobot(sp.x, sp.y, num(sp.headingDeg, 0), css('--ink'), 1.5);
   cx.fillStyle = css('--ink'); cx.beginPath(); cx.arc(px(sp.x), py(sp.y), 7, 0, 7); cx.fill();
@@ -1168,8 +1181,8 @@ cv.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const p = fieldPt(e);
   if (plan.locked) {   // locked: only look (select a block), never drag or add
-    let lb = null, ld = 1e9; const lt = 9 / S * 1.6;
-    for (const h of hits) { const d = Math.hypot(h.x - p.x, h.y - p.y); const o = h.b || (h.kind === 'start' || h.kind === 'starthead' ? START : null); if (o && d < lt && d < ld) { lb = o; ld = d; } }
+    const lh = handlesAt(p, false).find(h => h.b || h.kind === 'start' || h.kind === 'starthead');
+    let lb = lh ? (lh.b || START) : null;
     if (!lb) { const ps = pathAt(p); if (ps) lb = ps.b; }
     selected = lb; renderAll(); lockedTip();
     return;
@@ -1191,8 +1204,18 @@ cv.addEventListener('pointerdown', e => {
     const lh = labelHits.find(l => cxp >= l.x1 && cxp <= l.x2 && cyp >= l.y1 && cyp <= l.y2);
     if (lh) { drag = { kind: 'point', p: lh.p, x: lh.p.x, y: lh.p.y, off: { x: p.x - lh.p.x, y: p.y - lh.p.y } }; cv.setPointerCapture(e.pointerId); return; }
   }
-  let best = null, bd = 1e9; const tol = 9 / S * 1.6;
-  for (const h of hits) { if ((h.kind === 'point') !== ptOnly) continue; const d = Math.hypot(h.x - p.x, h.y - p.y); if (d < tol && d < bd) { best = h; bd = d; } }
+  // Overlapping handles (2026-12-25): the selected goto's win, then its move's, then paths that will run, then the
+  // dashed ones that won't (handleRank); Shift-click in the same place again steps to the next one under the cursor.
+  let cands = handlesAt(p, ptOnly), best = cands[0] || null;
+  if (e.shiftKey && cands.length > 1 && lastPick && Math.hypot(lastPick.x - p.x, lastPick.y - p.y) < 9 / S * 1.6) {
+    // keep the order the cycle started with (picking one re-ranks them, which would bounce between the first two)
+    const order = lastPick.order.map(o => cands.find(h => sameHandle(h, o))).filter(Boolean);
+    if (order.length === cands.length) cands = order;
+    const i = cands.findIndex(h => sameHandle(h, lastPick.h));
+    best = cands[(i + 1) % cands.length];
+  }
+  lastPick = best ? { h: best, x: p.x, y: p.y, order: cands } : null;
+  if (best && new Set(cands.map(h => h.b || h.p || h.kind)).size > 1) flash(`${cands.indexOf(best) + 1} of ${cands.length} handles here: ${handleName(best)}. Shift-click for the next.`);
   if (ptOnly && !best) return;   // Ctrl-click off any point: nothing
   if (best) { drag = best; if (best.b) pickBlock(best.b); else if (best.kind === 'start' || best.kind === 'starthead') pickBlock(START); cv.setPointerCapture(e.pointerId); renderAll(); }
   else {
@@ -1255,10 +1278,29 @@ function addVia(b, pt) {
   b.via.sort((u, v) => ((u.x - a.x) * dx + (u.y - a.y) * dy) / len2 - ((v.x - a.x) * dx + (v.y - a.y) * dy) / len2);
   return true;
 }
-function viaAt(p) {   // the via handle under field position p, or null
-  const tol = 9 / S * 1.6;
-  return hits.find(h => h.kind === 'via' && Math.hypot(h.x - p.x, h.y - p.y) < tol) || null;
+function viaAt(p) {   // the via handle under field position p (the one a click would pick), or null
+  return handlesAt(p, false).find(h => h.kind === 'via') || null;
 }
+// Which handle a click picks when several overlap (2026-12-25): the selected goto's, then the selected move's, then
+// handles on paths that will run (solid), then those on dashed paths that won't; nearest first within each.
+function handleRank(h) {
+  if (h.b && h.b === selected) return 0;
+  if (h.b && selMoveId && h.b.move === selMoveId) return 1;
+  return h.alt === 2 ? 3 : 2;
+}
+function handlesAt(p, ptOnly) {   // every handle within reach of field position p, best first
+  const tol = 9 / S * 1.6;
+  return hits.filter(h => (h.kind === 'point') === ptOnly && Math.hypot(h.x - p.x, h.y - p.y) < tol)
+    .map(h => ({ h, r: handleRank(h), d: Math.hypot(h.x - p.x, h.y - p.y) }))
+    .sort((a, b) => a.r - b.r || a.d - b.d).map(o => o.h);
+}
+const sameHandle = (a, b) => !!a && !!b && a.kind === b.kind && a.b === b.b && a.i === b.i && a.p === b.p;
+function handleName(h) {
+  const what = { via: 'via ' + ((h.i || 0) + 1), end: 'end', head: 'heading', start: 'start', starthead: 'start heading', point: 'point' }[h.kind] || h.kind;
+  const of = h.b ? (h.b.point || h.b.label || `goto to ${h.b.x}, ${h.b.y}`) : h.p ? h.p.name : '';
+  return `${what}${of ? ' of ' + of : ''}${h.alt === 2 ? ' (dashed path)' : ''}`;
+}
+let lastPick = null;   // the handle the last click picked, and where (for Shift-click)
 function removeVia(h) { h.b.via.splice(h.i, 1); selected = h.b; save(); renderAll(); }
 cv.addEventListener('dblclick', e => {   // double-click a path to add a via point there; double-click a ■ to remove it
   if (plan.locked) { lockedTip(); return; }
@@ -1268,14 +1310,15 @@ cv.addEventListener('dblclick', e => {   // double-click a path to add a via poi
   const best = pathAt(p);
   if (best && addVia(best.b, { x: snap(p.x), y: snap(p.y) })) { selected = best.b; save(); renderAll(); }
 });
-function pathAt(p) {   // the drawn goto path within 3 in of field position p (the nearest one), or null
-  let best = null, bd = 3;
+function pathAt(p) {   // the drawn goto path within 3 in of field position p, or null: solid before dashed
+  let best = null, bd = 3, br = 9;   // solid paths before dashed ones, nearest first within each
   for (const s of simulate().segs) {
+    const r = s.alt === 2 ? 1 : 0;   // not the selected one first: a click must be able to pick another path
     for (let i = 1; i < s.pts.length; i++) {
       const a = s.pts[i - 1], c = s.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
       const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-      if (d < bd) { bd = d; best = s; }
+      if (d < 3 && (r < br || (r === br && d < bd))) { bd = d; br = r; best = s; }
     }
   }
   return best;
@@ -1300,6 +1343,7 @@ function showTab(t) {
   for (const btn of document.querySelectorAll('#tabBar button')) btn.classList.toggle('on', btn.dataset.tab === t);
   for (const pane of document.querySelectorAll('#side > .tabpane')) pane.hidden = pane.id !== 'tab-' + t;
   try { localStorage.setItem('plannerTab', t); } catch (e) {}
+  if (t === 'reports') setTimeout(() => { if (plan) renderReports(); }, 0);   // later: at page load the plan isn't made yet
 }
 document.getElementById('tabBar').addEventListener('click', e => { const btn = e.target.closest('button[data-tab]'); if (btn) showTab(btn.dataset.tab); });
 try { showTab(localStorage.getItem('plannerTab') || 'playbook'); } catch (e) { showTab('playbook'); }
@@ -1814,7 +1858,7 @@ document.getElementById('planList').onchange = async e => {
 async function savePlanFile() {
   const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
   if (projectDir) {
-    try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); projOk(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); }
+    try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); projOk(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); renderReports(); }
     catch (e) { alert('Could not save: ' + e.message); }
     return null;
   }
@@ -1982,12 +2026,47 @@ function routeButton(b) {
   const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? 0 }, k.table));
   if (same) return null;   // already the standard route
   const name = `${PLAYBOOK.label(k.from)} → ${PLAYBOOK.label(k.to)}${k.table === 'park' ? ' (park)' : ''}`;
+  const box = document.createElement('span');
+  // the other way round (2026-12-25, Mr Phil): take the standard route's vias; the move's own (tuned) heading and
+  // other values stay, so it is offered only while the vias differ
+  if (cur && rptVia((b.via || []).map(v => [v.x, v.y])) !== rptVia(cur.via)) {
+    const ub = document.createElement('button'); ub.className = 'lockable'; ub.textContent = 'Use standard route ' + name;
+    ub.title = `Drop this move's own vias and take the standard route's (${rptVia(cur.via)}) for ${name}. A tuned heading and other tuned values stay. routes.js is not changed. Undo brings the old vias back.`;
+    ub.onclick = () => useStandardRoute(b);
+    box.appendChild(ub); box.appendChild(document.createTextNode(' '));
+  }
   const btn = document.createElement('button'); btn.className = 'lockable';
   btn.textContent = (k.found ? 'Update standard route ' : 'Save as standard route ') + name;
   btn.title = (k.found ? 'Make this path the standard route ' : 'There is no standard route ') + name + (k.found ? '' : ' yet: save this path as it')
     + '. Writes tools/planner/routes.js (commit it). This plan gets it wherever it makes this drive; other plans ask when you open them. A path tuned on a move stays until Reset tuned values.';
   btn.onclick = () => saveRoute(b, k, spec, name);
-  return btn;
+  box.appendChild(btn);
+  return box;
+}
+// Use standard route: the move's tuned vias for this part are dropped (a tuned heading and every other tuned value
+// stay, 2026-12-25, Mr Phil) and the blocks are rebuilt, so the goto takes the route's vias; a plan saved before the
+// route changed (no tune) is just rebuilt.
+function useStandardRoute(b) {
+  const k0 = routeKeyOf(b), t0 = k0 && k0.found ? (k0.table === 'park' ? PLAYBOOK.routes().park : PLAYBOOK.routes().routes) : null;
+  const cur0 = t0 ? t0[k0.to][k0.from] : null;
+  const key = b.move + '|' + b.part, nth = gotosOf(plan.blocks).filter(g => g.move + '|' + g.part === key).indexOf(b);
+  pbEdit(() => {
+    const m = PLAYBOOK.findMove(plan.moves, b.move);
+    if (m && m.tune && m.tune[b.part]) {
+      delete m.tune[b.part].via;
+      if (!Object.keys(m.tune[b.part]).length) delete m.tune[b.part];
+      if (!Object.keys(m.tune).length) delete m.tune;
+    }
+  }, true);
+  const again = gotosOf(plan.blocks).filter(g => g.move + '|' + g.part === key);
+  const nb = again[Math.max(0, nth)] || again[0];
+  if (nb) { pickBlock(nb); renderAll(); }
+  if (curTab === 'reports') renderReports();
+  flash('This drive now takes the standard route\u2019s vias' + (nb && cur0 && num(nb.headingDeg, 0) !== num(cur0.h, 0) ? ` (its own heading ${num(nb.headingDeg, 0)} kept; the route\u2019s is ${num(cur0.h, 0)})` : '') + '. Save All to keep it.');
+}
+function gotosOf(l, out = []) {   // every goto in a block list, in order, branches included
+  for (const x of l || []) { if (x.type === 'goto') out.push(x); for (const kk of (SCHEMA[x.type] && SCHEMA[x.type].lists) || []) gotosOf(x[kk], out); }
+  return out;
 }
 async function saveRoute(b, k, spec, name) {
   if (plan.locked) { lockedTip(); return; }
@@ -2013,7 +2092,139 @@ async function saveRoute(b, k, spec, name) {
     a.download = 'routes.js'; a.click(); URL.revokeObjectURL(a.href);
     alert('Saved routes.js in your Downloads folder.\nMove it over tools/planner/routes.js and commit it so everyone gets the route.\n(Set the project folder to skip this step.)');
   }
+  await renderReports();   // the route changed: every plan's report rows may have (2026-12-25, Mr Phil)
 }
+// ---------- Reports tab: non-standard routes (2026-12-25) ----------
+// Every goto a move made from a standard route (moves.js `routed`: the drive from one named place to another) whose
+// path (heading and vias, as routesChanged() compares them) is not that route, in the open plan (as it is now, saved
+// or not) and in every plan in tools/plans (project folder).  Kinds: no route saved (driven straight / on a planned
+// curve), a borrowed route (from Top flower: Top flower Shot's), tuned on the move, or a plan saved before its route
+// changed.  A row opens the plan and selects the block, whose Selected block card has the route button.
+// No route saved is split (2026-12-25, Mr Phil): the default path Stinger made (none / borrowed), or one adjusted
+// in this plan (a heading or vias tuned on the move, or blocks that differ from what Stinger makes) that has not been
+// saved as the standard route yet ('adjusted', with its own Save as standard button on the row).
+const RPT_KIND = {
+  none: ['no standard route \u00b7 default path (straight, or a planned curve round the hive)', 'Stinger\u2019s default for a drive with no route: shape it on the map, then Save as standard route'],
+  borrowed: ['no standard route \u00b7 default path (borrows Top flower Shot\u2019s)', 'From the flower it borrows the route from Top flower Shot, a few inches away: check it, then Save as standard route'],
+  adjusted: ['no standard route \u00b7 adjusted, not saved as standard', 'This plan has its own path for the drive, but it is not the standard route yet: Save as standard gives it to every plan'],
+  tuned: ['tuned on this move', 'This move has its own heading / vias, so it does not follow the standard route: Use standard takes the route\u2019s vias (keeps a tuned heading), Update standard route shares this path'],
+  stale: ['older than the standard route', 'The plan was saved before the route changed: Use standard (or opening it, which asks) takes the new route'],
+};
+const rptPath = (h, via) => canon([num(h, 0), via || []]);
+const rptVia = via => (via || []).map(([x, y]) => `(${x}, ${y})`).join(' ') || 'none';
+function routeReport(p) {   // -> [{key, idx, k, kind, h, via, std}] for plan p (needs its moves)
+  if (!p || !p.moves || typeof PLAYBOOK === 'undefined') return [];
+  let r; try { r = PLAYBOOK.build(p, POINTS); } catch (e) { return []; }
+  const tables = PLAYBOOK.routes(), out = [], seen = {}, gen = {}, gseen = {};
+  (function g(l) {   // the paths Stinger makes for these moves now (tuned values included), by key and order
+    for (const b of l || []) {
+      if (b.type === 'goto' && b.move) { const key = b.move + '|' + b.part; gen[key + '#' + (gseen[key] = (gseen[key] || 0) + 1)] = rptPath(b.headingDeg, (b.via || []).map(v => [v.x, v.y])); }
+      for (const kk of (SCHEMA[b.type] && SCHEMA[b.type].lists) || []) g(b[kk]);
+    }
+  })(r.blocks);
+  (function w(l) {
+    for (const b of l || []) {
+      if (b.type === 'goto' && b.move) {
+        const key = b.move + '|' + b.part, k = r.routed.get(key), idx = (seen[key] = (seen[key] || 0) + 1);
+        if (k) {
+          const t = k.table === 'park' ? tables.park : tables.routes, std = k.found ? t[k.to][k.from] : null;
+          const via = (b.via || []).map(v => [v.x, v.y]), m = PLAYBOOK.findMove(p.moves, b.move), tune = (m && m.tune && m.tune[b.part]) || {};
+          let kind = null;
+          if (!std) {
+            const tunedPath = 'via' in tune || 'headingDeg' in tune, handPath = gen[key + '#' + idx] !== undefined && gen[key + '#' + idx] !== rptPath(b.headingDeg, via);
+            kind = tunedPath || handPath ? 'adjusted' : k.from === 'topFlower' && t[k.to] && t[k.to].topFlowerShot ? 'borrowed' : 'none';
+          }
+          else if (rptPath(b.headingDeg, via) !== rptPath(std.h, std.via)) kind = 'via' in tune || 'headingDeg' in tune ? 'tuned' : 'stale';
+          if (kind) out.push({ key, idx, k, kind, h: num(b.headingDeg, 0), via, std });
+        }
+      }
+      for (const kk of (SCHEMA[b.type] && SCHEMA[b.type].lists) || []) w(b[kk]);
+    }
+  })(p.blocks);
+  return out;
+}
+const fileNameOf = p => (p.name || 'plan').replace(/[^\w\-]+/g, '_');
+let rptBusy = false, rptAgain = false;   // a run asked for while one is going runs again after it (it may have read old files)
+async function renderReports() {
+  const body = document.getElementById('rptBody'), info = document.getElementById('rptInfo');
+  if (rptBusy) { rptAgain = true; return; } rptBusy = true;
+  try {
+    const plans = [{ name: fileNameOf(plan), open: true, p: plan }];
+    if (projectDir) {
+      const names = [];
+      for await (const [n, h] of (await dirAt(PLANS_DIR)).entries()) if (h.kind === 'file' && n.endsWith('.json')) names.push(n.slice(0, -5));
+      names.sort((a, b) => a.localeCompare(b));
+      for (const n of names) {
+        if (n === plans[0].name) continue;   // the open plan is reported as it is in the editor
+        try { plans.push({ name: n, p: JSON.parse(await readText(PLANS_DIR + '/' + n + '.json')) }); } catch (e) { plans.push({ name: n, err: e.message }); }
+      }
+    }
+    body.innerHTML = '';
+    let total = 0, withAny = 0;
+    for (const e of plans) {
+      const items = e.err ? [] : routeReport(e.p);
+      if (!e.err && !items.length) continue;
+      withAny++; total += items.length;
+      const h = document.createElement('div'); h.className = 'msg'; h.style.marginTop = '8px';
+      h.innerHTML = `<b>${e.name}</b>${e.open ? ' <span class="hint">(open' + (isDirty() ? ', unsaved' : '') + ')</span>' : ''}` + (e.err ? ` <span class="msg bad">could not read: ${e.err}</span>` : ` <span class="hint">${items.length}</span>`);
+      body.appendChild(h);
+      for (const it of items) {
+        const [what, why] = RPT_KIND[it.kind];
+        const row = document.createElement('div'); row.className = 'msg warnrow ' + (it.kind === 'stale' ? '' : 'warn');
+        const name = `${PLAYBOOK.label(it.k.from)} \u2192 ${PLAYBOOK.label(it.k.to)}${it.k.table === 'park' ? ' (park)' : ''}`;
+        row.textContent = `${name} \u00b7 ${it.key.replace('|', ' ')} \u00b7 ${what}: h ${it.h}, via ${rptVia(it.via)}` + (it.std ? `  (standard: h ${num(it.std.h, 0)}, via ${rptVia(it.std.via)})` : '');
+        row.title = why + '. Click to open the block.';
+        row.onclick = () => openReportItem(e.name, !!e.open, it.key, it.idx);
+        if ((it.kind === 'tuned' || it.kind === 'stale') && rptVia(it.via) !== rptVia(it.std.via)) {
+          const ub = document.createElement('button'); ub.textContent = 'Use standard'; ub.style.marginLeft = '8px';
+          ub.title = `Take the standard route\u2019s vias for ${name} in ${e.name}` + (e.open ? '' : ` (opens ${e.name} first)`) + '; a tuned heading and other tuned values stay. routes.js is not changed.';
+          ub.onclick = async ev => { ev.stopPropagation(); const f = await reportBlock(e.name, !!e.open, it.key, it.idx); if (f) { useStandardRoute(f); showTab('reports'); renderReports(); } };
+          row.appendChild(ub);
+        }
+        if (it.kind === 'adjusted') {
+          const sb = document.createElement('button'); sb.textContent = 'Save as standard'; sb.style.marginLeft = '8px';
+          sb.title = `Make this path the standard route ${name} (tools/planner/routes.js): every plan that makes this drive gets it (others ask when opened)` + (e.open ? '' : `. Opens ${e.name} first.`);
+          sb.onclick = ev => { ev.stopPropagation(); saveReportItem(e.name, !!e.open, it.key, it.idx, name); };
+          row.appendChild(sb);
+        }
+        body.appendChild(row);
+      }
+    }
+    if (!total) body.innerHTML = '<div class="msg ok">Every drive is on its standard route.</div>';
+    info.textContent = `${total} drive${total === 1 ? '' : 's'} in ${withAny} plan${withAny === 1 ? '' : 's'}` + (projectDir ? ` (of ${plans.length})` : ' \u00b7 open plan only: set the project folder to see every plan');
+  } catch (err) { info.textContent = 'Could not read the plans: ' + err.message; }
+  finally { rptBusy = false; if (rptAgain) { rptAgain = false; renderReports(); } }
+}
+async function reportBlock(name, isOpen, key, idx) {   // open the report row's plan if it isn't, -> its goto (or null)
+  if (!isOpen) {
+    if (!projectDir || !confirmDiscard()) return null;
+    try { openPlanText(await readText(PLANS_DIR + '/' + name + '.json'), name); }
+    catch (err) { alert('Could not open ' + name + ': ' + err.message); return null; }
+  }
+  let n = 0, found = null;
+  (function w(l) { for (const b of l || []) { if (found) return; if (b.type === 'goto' && b.move + '|' + b.part === key && ++n === idx) { found = b; return; } for (const kk of (SCHEMA[b.type] && SCHEMA[b.type].lists) || []) w(b[kk]); } })(plan.blocks);
+  if (!found) { flash('That drive is no longer in ' + name); renderReports(); }
+  return found;
+}
+async function openReportItem(name, isOpen, key, idx) {
+  const found = await reportBlock(name, isOpen, key, idx); if (!found) return;
+  pickBlock(found); showTab('blocks'); renderAll();
+  const sel = document.querySelector('#tree .blk.sel'); if (sel) sel.scrollIntoView({ block: 'center' });
+}
+// The row's Save as standard button: opens the plan if needed and saves that goto's path as the route, exactly as
+// the Selected block card's Save as standard route button does (saveRoute: the move's tuned path is dropped, so the
+// plan then follows the route and is unsaved until Save All).
+async function saveReportItem(name, isOpen, key, idx, label) {
+  const found = await reportBlock(name, isOpen, key, idx); if (!found) return;
+  pickBlock(found); renderAll();
+  const k = routeKeyOf(found);
+  if (!k) { flash('Stinger can\u2019t tell which route this drive is: open it on the Blocks tab'); return; }
+  await saveRoute(found, k, routeSpecOf(found, k.table), label);
+  showTab('reports');   // stay on the report (pickBlock may have shown Blocks): its rows were just re-run
+  if (isDirty()) flash(`Saved the standard route ${label}. ${plan.name} now follows it and is unsaved: Save All to keep it.`);
+}
+document.getElementById('rptRefresh').onclick = () => renderReports();
+
 function renderMoves() {
   const tree = document.getElementById('mvTree'), banner = document.getElementById('pbBanner'), add = document.getElementById('mvAdd'), props = document.getElementById('mvProps');
   tree.innerHTML = ''; add.innerHTML = ''; props.innerHTML = ''; mvRowOf.clear();

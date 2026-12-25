@@ -149,9 +149,11 @@ for (const at of ['loading', 'corner']) {
   const mv = [{ id: 'a', move: 'start', at: 'gardenStart' }, { id: 'h', move: 'harvest', source: 'leftFlower', approach: 'direct' },
     { id: 'b', move: 'topFlowerCycle', firstShot: 'atFlower', approach: 'direct' }];
   const goto = r => r.blocks.find(b => b.move === 'b' && b.part === 'par').blocks.find(b => b.part === 'in');
-  const k = PB.build({ moves: mv }, POINTS).routed.get('b|in');
+  // with none saved (removed from a copy, so a route saved in routes.js doesn't change the test): offered
+  const all = PB.routes(), none = JSON.parse(JSON.stringify(all)); if (none.routes.topFlower) delete none.routes.topFlower.leftFlower;
+  PB.setRoutes(none); const k = PB.build({ moves: mv }, POINTS).routed.get('b|in'); PB.setRoutes(all);
   ok(k && k.to === 'topFlower' && k.from === 'leftFlower' && !k.found, 'route: Left flower to Top flower is offered as a standard route');
-  const all = PB.routes(), t = JSON.parse(JSON.stringify(all)); (t.routes.topFlower = t.routes.topFlower || {}).leftFlower = { h: 90, via: [[39, 91.5], [48, 115.8]] };
+  const t = JSON.parse(JSON.stringify(all)); (t.routes.topFlower = t.routes.topFlower || {}).leftFlower = { h: 90, via: [[39, 91.5], [48, 115.8]] };
   PB.setRoutes(t); const r = PB.build({ moves: mv }, POINTS); PB.setRoutes(all);
   ok(goto(r).via[0].x === 39 && r.routed.get('b|in').found, 'route: once saved, it is the path that is driven');
 }
