@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Path Sheet</title>
 <style>
-  /* Printable autonomous path sheet (2026-12-09): every saved plan as a small field map, two per row in the fixed
-     order of SHEET_ORDER (2026-12-10).  The best run (hive up at every check, unless the plan sets a check's Sim to down in Stinger, 2026-12-10) is solid, the other branches (missed shots,
+  /* Printable autonomous path sheet (2026-12-09): every saved plan as a small field map, two per row, grouped
+     Garden / Loading / Park / other, Test... plans left off (SHEET_GROUPS, 2026-12-25).  The best run (hive up at every check, unless the plan sets a check's Sim to down in Stinger, 2026-12-10) is solid, the other branches (missed shots,
      timed-out waits) dotted.  Black and white only (it is printed that way): solid = best, dotted = other branches. */
   :root { --ink: #1d2129; --muted: #667085; --line: #d5d9e0; --accent: #2563eb; --bad: #b91c1c;
           --field: #ffffff; --grid: #e3e6eb; --keepline: #dc2626;  }
@@ -31,7 +31,9 @@
   .card .name { font-weight: 700; font-size: 11px; }
   .card .stats { color: var(--muted); font-size: 9px; }
   .card canvas { width: 100%; display: block; border: 1px solid var(--ink); }
-  .startimg { grid-column: 1 / -1; }
+  .startimg, .grouphead { grid-column: 1 / -1; }
+  .grouphead h2 { font-size: 13px; margin: 6px 0 2px; padding-bottom: 2px; border-bottom: 2px solid var(--ink); }
+  .grouphead .stats { color: var(--muted); font-size: 9px; font-weight: 400; }
   .startimg .head { justify-content: center; }
   .startimg img { width: calc(50% - 0.125in); display: block; margin: 0 auto; border: 1px solid var(--ink); }
   .card .notes { border-bottom: 1px solid var(--line); height: 16px; }
@@ -298,17 +300,35 @@ async function readRobot() {
   const n = (v, d) => typeof v === 'number' && isFinite(v) ? v : d, D = FK.DEFAULT_ROBOT;
   ROBOT = st ? { L: n(st.robotLengthIn, D.L), W: n(st.robotWidthIn, D.W), C: n(st.robotClearanceIn, D.C), O: n(st.robotCenterAheadIn, D.O) } : { ...D };
 }
-// Fixed sheet order (Mr Phil, 2026-12-10), filled left-right then top to bottom, two per row.  Names match ignoring
-// case and - _ spaces; a listed plan that is missing or unticked leaves its cell empty so the rows below stay paired.
-// Every ticked plan not listed follows the last listed one, in name order, so all plans print (no blank spare, 2026-12-10).
-const SHEET_ORDER = ['Garden-Solo-PL', 'Garden-Solo-PR', 'Garden-Corner-Preload', 'Garden-Alliance-Preload', 'Park-Left', 'Park-Right',
-  'A-Loading', 'A-Garden', 'B-Garden-Center', 'B-Garden-Garden', 'C-Loading', 'C-Garden', 'Garden-1Tip-PR'];
-const normName = n => n.toLowerCase().replace(/[-_\s]+/g, '');
+// Sheet order (Mr Phil, 2026-12-25; replaces the fixed SHEET_ORDER list of 2026-12-10): grouped by the start of the
+// plan's name, Garden..., then Loading..., then Park..., then every other plan (not Test...: those are left off), each group in
+// name order, filled left-right then top to bottom, two per row, under its own heading; each group starts a new row.
+// Unticked plans are left out.
+// Test... plans are never on the sheet (2026-12-25, Mr Phil: they are not for the drive team); untick others to leave them off.
+const SHEET_GROUPS = [['Garden', /^garden/i], ['Loading', /^loading/i], ['Park', /^park/i], ['Other', /^(?!test)/i]];
+// Rows of two for one group (2026-12-25, Mr Phil): a plan ending -L whose -R twin is also shown gets a row of its own
+// with the L on the left; the other plans fill rows two at a time in name order (a single waits for the next single,
+// so no gap opens before a pair).  Rows keep the order in which their first plan comes in the name order.
+function pairRows(list) {
+  const key = p => { const m = /^(.*)[-_]([LR])$/i.exec(p.name); return m ? { base: m[1].toLowerCase(), side: m[2].toUpperCase() } : null; };
+  const twin = p => { const k = key(p); if (!k) return null; const want = k.side === 'L' ? 'R' : 'L';
+    return list.find(q => q !== p && (k2 => k2 && k2.base === k.base && k2.side === want)(key(q))) || null; };
+  const rows = [], done = new Set(); let open = null;
+  for (const p of list) {
+    if (done.has(p)) continue;
+    const t = twin(p);
+    if (t) { const k = key(p); rows.push(k.side === 'L' ? [p, t] : [t, p]); done.add(p); done.add(t); continue; }
+    if (open) { open.push(p); open = null; } else { open = [p]; rows.push(open); }
+    done.add(p);
+  }
+  return rows;
+}
 function render() {
   $('orient').value = state.orient; $('notes').checked = state.notes;
   const wide = state.orient === 'wide';
   $('picks').innerHTML = '';
   for (const { name } of plans) {
+    if (/^test/i.test(name)) continue;   // never on the sheet
     const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = !state.hidden.includes(name);
     c.onchange = () => { state.hidden = state.hidden.filter(n => n !== name); if (!c.checked) state.hidden.push(name); keep(); render(); };
     l.append(c, ' ' + name); $('picks').appendChild(l);
@@ -319,12 +339,16 @@ function render() {
     const head = document.createElement('div'); head.className = 'head'; head.innerHTML = '<div class="name">Plan starting locations</div>';
     const im = startImg.cloneNode(); card.append(head, im); grid.appendChild(card);
   }
-  const byName = new Map(plans.map(p => [normName(p.name), p]));
-  const listed = new Set(SHEET_ORDER.map(normName));
-  const order = [...SHEET_ORDER.map(n => byName.get(normName(n)) || null),
-    ...plans.filter(p => !listed.has(normName(p.name)) && !state.hidden.includes(p.name))];
+  const order = [], used = new Set();
+  for (const [title, re] of SHEET_GROUPS) {
+    const ps = plans.filter(p => !used.has(p) && re.test(p.name)); ps.forEach(p => used.add(p));
+    const shown = ps.filter(p => !state.hidden.includes(p.name)); if (!shown.length) continue;
+    order.push({ group: title, n: shown.length });
+    for (const row of pairRows(shown)) order.push(row[0], row[1] || null);   // the next group starts a new row
+  }
   for (const entry of order) {
-    if (!entry || state.hidden.includes(entry.name)) { const gap = document.createElement('div'); gap.className = 'card'; grid.appendChild(gap); continue; }
+    if (!entry) { const gap = document.createElement('div'); gap.className = 'card'; grid.appendChild(gap); continue; }
+    if (entry.group) { const h = document.createElement('div'); h.className = 'card grouphead'; h.innerHTML = `<h2>${entry.group} <span class="stats">${entry.n} plan${entry.n === 1 ? '' : 's'}</span></h2>`; grid.appendChild(h); continue; }
     const { name, plan } = entry;
     const card = document.createElement('div'); card.className = 'card';
     // after the name, where it starts: the start pose's named point (current name from points.js), e.g. "( Start at G1 )" (2026-12-10)
@@ -337,9 +361,8 @@ function render() {
     card.append(row, cv);
     if (state.notes) for (let i = 0; i < 2; i++) { const n = document.createElement('div'); n.className = 'notes'; card.appendChild(n); }
     grid.appendChild(card);
-    let p; try { p = drawPlan(cv, applyPoints(plan), wide); } catch (e) { stats.textContent = 'could not draw: ' + e.message; continue; }
-    const best = p.shots.filter(s => s.best).length, alt = p.segs.filter(s => !s.best).length;
-    stats.textContent = `best run ${Math.round(p.time)} s, ${best} shot${best === 1 ? '' : 's'}` + (alt ? ` · ${alt} other path${alt === 1 ? '' : 's'}` : ' · no other branches');
+    // no "best run" stats line (2026-12-25, Mr Phil): the title and start point get the whole width; only an error shows
+    try { drawPlan(cv, applyPoints(plan), wide); } catch (e) { stats.textContent = 'could not draw: ' + e.message; continue; }
   }
   $('sub').textContent = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + ' · RED side · plans from tools/plans';
 }
@@ -418,8 +441,8 @@ function sheetPdf() {
   // the maps, two per row as on screen (an empty cell keeps its place)
   const colW = (PDF_W - 2 * PDF_M - PDF_GAP) / 2, cells = [...$('grid').children], rows = [];
   for (let i = 0; i < cells.length;) {
-    if (cells[i].classList.contains('startimg')) rows.push([cells[i++]]);
-    else { rows.push(cells.slice(i, i + 2).filter(c => !c.classList.contains('startimg'))); i += rows[rows.length - 1].length; }
+    if (cells[i].classList.contains('startimg') || cells[i].classList.contains('grouphead')) rows.push([cells[i++]]);
+    else { rows.push(cells.slice(i, i + 2).filter(c => !c.classList.contains('startimg') && !c.classList.contains('grouphead'))); i += rows[rows.length - 1].length; }
   }
   const jpeg = (src, w, h) => { const flat = document.createElement('canvas'); flat.width = w; flat.height = h;
     const fx = flat.getContext('2d'); fx.fillStyle = '#fff'; fx.fillRect(0, 0, w, h); fx.drawImage(src, 0, 0, w, h);
@@ -427,6 +450,13 @@ function sheetPdf() {
   const picture = (n, x0, top, w, h) => { ops += `q ${pf(w)} 0 0 ${pf(h)} ${pf(x0)} ${Y(top + h)} cm /Im${n} Do Q\n0 G 0.75 w [] 0 d ${pf(x0)} ${Y(top + h)} ${pf(w)} ${pf(h)} re S\n`; };
   const hOf = c => { const cv = c.querySelector('canvas'); return cv ? 12 + colW * cv.height / cv.width + c.querySelectorAll('.notes').length * 12 + 9 : 0; };
   for (const row of rows) {
+    if (row[0] && row[0].classList.contains('grouphead')) {   // a group heading: its title, ruled, kept with the maps below it
+      if (y + 24 + 120 > PDF_H - PDF_M && y > PDF_M + 1) { pages.push(ops); ops = ''; y = PDF_M; }
+      const t = row[0].querySelector('h2').firstChild.textContent.trim();
+      text(t, PDF_M, y + 12, 11, { bold: true });
+      ops += `0 G 1.2 w [] 0 d ${pf(PDF_M)} ${Y(y + 15)} m ${pf(PDF_W - PDF_M)} ${Y(y + 15)} l S\n`;
+      y += 21; continue;
+    }
     const im = row[0] && row[0].classList.contains('startimg') ? row[0].querySelector('img') : null;
     const rh = im ? 12 + colW * im.naturalHeight / im.naturalWidth + 9 : Math.max(0, ...row.map(hOf));
     if (!rh) { y += 12; continue; }

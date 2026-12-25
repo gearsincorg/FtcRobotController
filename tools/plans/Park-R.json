@@ -1,11 +1,11 @@
 {
-  "name": "Park-Left",
+  "name": "Park-R",
   "version": 1,
   "startPose": {
-    "point": "PL",
-    "pointId": "p23",
-    "x": 18,
-    "y": 134,
+    "point": "PR",
+    "pointId": "p22",
+    "x": 10,
+    "y": 78.5,
     "headingDeg": 180
   },
   "keepOut": [],
@@ -13,19 +13,19 @@
     {
       "type": "goto",
       "label": "",
-      "point": "Park left",
-      "pointId": "p9",
+      "point": "Park right",
+      "pointId": "p13",
       "x": 11.5,
-      "y": 120,
-      "headingDeg": 90,
+      "y": 96,
+      "headingDeg": -180,
       "maxSpeed": 0,
       "via": [
         {
-          "x": 13,
-          "y": 133.5
+          "x": 15,
+          "y": 88.5
         }
       ],
-      "timeoutMs": 2700,
+      "timeoutMs": 2800,
       "move": "g2",
       "part": "goto",
       "untilStopped": true
@@ -34,7 +34,7 @@
   "goals": {
     "version": 1,
     "start": {
-      "at": "corner",
+      "at": "allianceWall",
       "preload": false,
       "delayMs": 0,
       "shot": {
@@ -46,7 +46,7 @@
     "tips": [],
     "harvest": [],
     "park": {
-      "at": "left"
+      "at": "right"
     },
     "spots": "fixed"
   },
@@ -54,12 +54,12 @@
     {
       "id": "g1",
       "move": "start",
-      "at": "corner"
+      "at": "allianceWall"
     },
     {
       "id": "g2",
       "move": "park",
-      "at": "left"
+      "at": "right"
     }
   ]
 }

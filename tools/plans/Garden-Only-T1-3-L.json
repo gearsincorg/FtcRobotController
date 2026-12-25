@@ -1,5 +1,5 @@
 {
-  "name": "Garden-Only-2-tips",
+  "name": "Garden-Only-T1-3-L",
   "version": 1,
   "startPose": {
     "point": "G1",
@@ -204,7 +204,7 @@
         },
         {
           "type": "waitHiveUp",
-          "timeoutMs": 20000,
+          "timeoutMs": 18000,
           "move": "g12",
           "part": "wait"
         },
@@ -222,23 +222,23 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Park right",
-              "pointId": "p13",
+              "point": "Park left",
+              "pointId": "p9",
               "x": 11.5,
-              "y": 96,
+              "y": 120,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23.5,
-                  "y": 38
+                  "x": 24,
+                  "y": 63
                 },
                 {
-                  "x": 20,
-                  "y": 89
+                  "x": 30,
+                  "y": 112
                 }
               ],
-              "timeoutMs": 4000,
+              "timeoutMs": 4200,
               "move": "g14",
               "part": "goto",
               "untilStopped": true
@@ -248,23 +248,23 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Park right",
-              "pointId": "p13",
+              "point": "Park left",
+              "pointId": "p9",
               "x": 11.5,
-              "y": 96,
+              "y": 120,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23.5,
-                  "y": 38
+                  "x": 24,
+                  "y": 63
                 },
                 {
-                  "x": 20,
-                  "y": 89
+                  "x": 30,
+                  "y": 112
                 }
               ],
-              "timeoutMs": 4000,
+              "timeoutMs": 4200,
               "move": "g13",
               "part": "goto",
               "untilStopped": true
@@ -277,7 +277,7 @@
       "ifTipped": [
         {
           "type": "waitHiveUp",
-          "timeoutMs": 20000,
+          "timeoutMs": 18000,
           "move": "g5",
           "part": "wait"
         },
@@ -409,23 +409,23 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Park right",
-              "pointId": "p13",
+              "point": "Park left",
+              "pointId": "p9",
               "x": 11.5,
-              "y": 96,
+              "y": 120,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23.5,
-                  "y": 38
+                  "x": 24,
+                  "y": 63
                 },
                 {
-                  "x": 20,
-                  "y": 89
+                  "x": 30,
+                  "y": 112
                 }
               ],
-              "timeoutMs": 4000,
+              "timeoutMs": 4200,
               "move": "g9",
               "part": "goto",
               "untilStopped": true
@@ -435,23 +435,23 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Park right",
-              "pointId": "p13",
+              "point": "Park left",
+              "pointId": "p9",
               "x": 11.5,
-              "y": 96,
+              "y": 120,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23.5,
-                  "y": 38
+                  "x": 24,
+                  "y": 63
                 },
                 {
-                  "x": 20,
-                  "y": 89
+                  "x": 30,
+                  "y": 112
                 }
               ],
-              "timeoutMs": 4000,
+              "timeoutMs": 4400,
               "move": "g6",
               "part": "goto",
               "untilStopped": true
@@ -489,9 +489,7 @@
         "side": "loading",
         "on": true,
         "by": "partner",
-        "volleys": 2,
-        "check": true,
-        "waitMs": 20000
+        "waitMs": 18000
       },
       {
         "side": "garden",
@@ -524,8 +522,9 @@
       }
     ],
     "park": {
-      "at": "right"
-    }
+      "at": "left"
+    },
+    "spots": "fixed"
   },
   "moves": [
     {
@@ -563,19 +562,29 @@
           "id": "g12",
           "move": "waitUpAt",
           "at": "tiltCheck",
-          "waitMs": 20000,
+          "waitMs": 18000,
           "shot": [
             {
               "id": "g14",
               "move": "park",
-              "at": "right"
+              "at": "left",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 4200
+                }
+              }
             }
           ],
           "timedOut": [
             {
               "id": "g13",
               "move": "park",
-              "at": "right"
+              "at": "left",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 4200
+                }
+              }
             }
           ]
         }
@@ -585,13 +594,23 @@
           "id": "g5",
           "move": "waitUpAt",
           "at": "tiltCheck",
-          "waitMs": 20000,
+          "waitMs": 18000,
           "shot": [
             {
               "id": "g7",
               "move": "harvest",
               "source": "leftFlower",
-              "approach": "direct"
+              "approach": "direct",
+              "tune": {
+                "in": {
+                  "via": [
+                    {
+                      "x": 24.5,
+                      "y": 49
+                    }
+                  ]
+                }
+              }
             },
             {
               "id": "g8",
@@ -601,14 +620,19 @@
             {
               "id": "g9",
               "move": "park",
-              "at": "right"
+              "at": "left",
+              "tune": {
+                "goto": {
+                  "timeoutMs": 4200
+                }
+              }
             }
           ],
           "timedOut": [
             {
               "id": "g6",
               "move": "park",
-              "at": "right"
+              "at": "left"
             }
           ]
         }

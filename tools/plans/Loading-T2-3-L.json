@@ -1,5 +1,5 @@
 {
-  "name": "A-Loading",
+  "name": "Loading-T2-3-L",
   "version": 1,
   "startPose": {
     "point": "L1",
@@ -289,23 +289,23 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Park right",
-              "pointId": "p13",
+              "point": "Park left",
+              "pointId": "p9",
               "x": 11.5,
-              "y": 96,
+              "y": 120,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23.5,
-                  "y": 38
+                  "x": 24,
+                  "y": 63
                 },
                 {
-                  "x": 20,
-                  "y": 89
+                  "x": 30,
+                  "y": 112
                 }
               ],
-              "timeoutMs": 4000,
+              "timeoutMs": 4400,
               "move": "g11",
               "part": "goto",
               "untilStopped": true
@@ -431,23 +431,23 @@
             {
               "type": "goto",
               "label": "",
-              "point": "Park right",
-              "pointId": "p13",
+              "point": "Park left",
+              "pointId": "p9",
               "x": 11.5,
-              "y": 96,
+              "y": 120,
               "headingDeg": 90,
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23.5,
-                  "y": 38
+                  "x": 24,
+                  "y": 63
                 },
                 {
-                  "x": 20,
-                  "y": 89
+                  "x": 30,
+                  "y": 112
                 }
               ],
-              "timeoutMs": 4000,
+              "timeoutMs": 4400,
               "move": "g15",
               "part": "goto",
               "untilStopped": true
@@ -777,23 +777,23 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Park right",
-                  "pointId": "p13",
+                  "point": "Park left",
+                  "pointId": "p9",
                   "x": 11.5,
-                  "y": 96,
+                  "y": 120,
                   "headingDeg": 90,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 23.5,
-                      "y": 38
+                      "x": 24,
+                      "y": 63
                     },
                     {
-                      "x": 20,
-                      "y": 89
+                      "x": 30,
+                      "y": 112
                     }
                   ],
-                  "timeoutMs": 4000,
+                  "timeoutMs": 4400,
                   "move": "g37",
                   "part": "goto",
                   "untilStopped": true
@@ -834,23 +834,14 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Park right",
-                  "pointId": "p13",
+                  "point": "Park left",
+                  "pointId": "p9",
                   "x": 11.5,
-                  "y": 96,
+                  "y": 120,
                   "headingDeg": 180,
                   "maxSpeed": 0,
-                  "via": [
-                    {
-                      "x": 49,
-                      "y": 118.5
-                    },
-                    {
-                      "x": 32.5,
-                      "y": 99.5
-                    }
-                  ],
-                  "timeoutMs": 3500,
+                  "via": [],
+                  "timeoutMs": 3300,
                   "move": "g39",
                   "part": "goto",
                   "untilStopped": true
@@ -1135,23 +1126,23 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Park right",
-                  "pointId": "p13",
+                  "point": "Park left",
+                  "pointId": "p9",
                   "x": 11.5,
-                  "y": 96,
+                  "y": 120,
                   "headingDeg": 90,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 23.5,
-                      "y": 38
+                      "x": 24,
+                      "y": 63
                     },
                     {
-                      "x": 20,
-                      "y": 89
+                      "x": 30,
+                      "y": 112
                     }
                   ],
-                  "timeoutMs": 4000,
+                  "timeoutMs": 4400,
                   "move": "g26",
                   "part": "goto",
                   "untilStopped": true
@@ -1277,23 +1268,23 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Park right",
-                  "pointId": "p13",
+                  "point": "Park left",
+                  "pointId": "p9",
                   "x": 11.5,
-                  "y": 96,
+                  "y": 120,
                   "headingDeg": 90,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 23.5,
-                      "y": 38
+                      "x": 24,
+                      "y": 63
                     },
                     {
-                      "x": 20,
-                      "y": 89
+                      "x": 30,
+                      "y": 112
                     }
                   ],
-                  "timeoutMs": 4000,
+                  "timeoutMs": 4400,
                   "move": "g30",
                   "part": "goto",
                   "untilStopped": true
@@ -1381,7 +1372,7 @@
       }
     ],
     "park": {
-      "at": "right"
+      "at": "left"
     },
     "spots": "fixed"
   },
@@ -1445,7 +1436,7 @@
             {
               "id": "g11",
               "move": "park",
-              "at": "right"
+              "at": "left"
             }
           ],
           "tipped": [
@@ -1472,7 +1463,7 @@
             {
               "id": "g15",
               "move": "park",
-              "at": "right"
+              "at": "left"
             }
           ],
           "far": true,
@@ -1530,7 +1521,7 @@
                 {
                   "id": "g37",
                   "move": "park",
-                  "at": "right"
+                  "at": "left"
                 }
               ],
               "tipped": [
@@ -1547,7 +1538,7 @@
                 {
                   "id": "g39",
                   "move": "park",
-                  "at": "right"
+                  "at": "left"
                 }
               ],
               "far": true
@@ -1612,7 +1603,7 @@
                 {
                   "id": "g26",
                   "move": "park",
-                  "at": "right"
+                  "at": "left"
                 }
               ],
               "tipped": [
@@ -1639,7 +1630,7 @@
                 {
                   "id": "g30",
                   "move": "park",
-                  "at": "right"
+                  "at": "left"
                 }
               ],
               "far": true,

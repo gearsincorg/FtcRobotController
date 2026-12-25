@@ -1,5 +1,5 @@
 {
-  "name": "Garden-Only-T1-T3",
+  "name": "Garden-Only-T1-3-R",
   "version": 1,
   "startPose": {
     "point": "G1",
@@ -128,11 +128,7 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 20,
-                  "y": 28
-                },
-                {
-                  "x": 29,
+                  "x": 24.5,
                   "y": 49
                 }
               ],
@@ -329,11 +325,7 @@
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 20,
-                      "y": 28
-                    },
-                    {
-                      "x": 29,
+                      "x": 24.5,
                       "y": 49
                     }
                   ],

@@ -116,6 +116,7 @@ window.PLAN_ROUTES = {
       "flowerLane": {"h":90,"via":[[24,116]]},
       "gardenShot": {"h":-60,"via":[[69.5,127],[58.5,119.5]]},
       "gardenShot2": {"h":-180,"via":[[30,46.5],[48,125.5]]},
+      "gardenShot3": {"h":90,"via":[[29,116.5]]},
       "gardenStart2": {"h":-70,"via":[[63,55.5],[79.5,135.5]]},
       "tiltCheck": {"h":90,"via":[[24,63],[30,112]]},
       "topFlower": {"h":180},
