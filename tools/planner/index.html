@@ -1724,11 +1724,15 @@ document.getElementById('btnRestoreX').onclick = () => {
 };
 // Close (2026-12-25, Mr Phil): an empty, untitled plan (no name, no blocks), so nothing is open: Save All refuses it until
 // it has a name, and the old plan's file is not written back (rename or delete it in Explorer after closing).
-document.getElementById('btnClose').onclick = () => {
-  if (!confirmDiscard()) return;
-  const was = plan.name; startedEmpty = false;
+function closeNow() {   // no questions: the callers ask first
+  startedEmpty = false;
   plan = closedPlan();
   selected = null; addList = null; selMoveId = null; moveAdd = null; pbHand = false; showTab('blocks'); simFresh(); renderAll(); markClean(); save(); histReset(); projOk();
+}
+document.getElementById('btnClose').onclick = () => {
+  if (!confirmDiscard()) return;
+  const was = plan.name;
+  closeNow();
   flash((was ? `Closed ${was}. ` : '') + 'Nothing is open: Open plan… or New to start one.');
 };
 function openPlanText(text, nameHint, fileName) {   // fileName: opened from tools/plans/<fileName>.json
@@ -1886,7 +1890,8 @@ async function refreshPlanList() {
   sel.hidden = false; document.getElementById('btnDelete').hidden = false;
   updateDeleteButton();
 }
-// Delete: removes tools/plans/<this plan's file name>.json (the file Save would write).  No Recycle Bin.
+// Delete: removes tools/plans/<this plan's file name>.json (the file Save would write).  No Recycle Bin.  Then the plan
+// is closed (2026-12-25, Mr Phil), as Close does, so Save All can't write the deleted file back by mistake.
 let planFiles = new Set();
 const planFileName = () => (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
 function updateDeleteButton() {   // only enabled when this plan has a file in tools/plans, and the plan is not locked
@@ -1903,11 +1908,11 @@ document.getElementById('btnDelete').onclick = async () => {
   // The plan open here may have been unlocked without saving: the FILE is what gets deleted, so check it too.
   try { if (JSON.parse(await readText(PLANS_DIR + '/' + name + '.json')).locked) { flash('The saved file ' + name + '.json is locked: unlock the plan and Save All first, then delete.'); return; } }
   catch (e) { /* unreadable: the delete below reports the problem */ }
-  if (!confirm('Delete tools/plans/' + name + '.json ?\n\nThis can\'t be undone: it does not go to the Recycle Bin. If the file is committed to git you can restore it from there. The copy on the Control Hub is not touched (python tools/plan_push.py delete ' + name + ').\n\nThe plan stays open in the editor, unsaved.')) return;
+  if (!confirm('Delete tools/plans/' + name + '.json ?\n\nThis can\'t be undone: it does not go to the Recycle Bin. If the file is committed to git you can restore it from there. The copy on the Control Hub is not touched (python tools/plan_push.py delete ' + name + ').\n\nThe plan is then closed in the editor' + (isDirty() ? ', and its unsaved changes are lost' : '') + '.')) return;
   try {
     await (await dirAt(PLANS_DIR)).removeEntry(name + '.json');
-    savedSnapshot = '';   // no file any more: the open plan counts as unsaved
-    flash('Deleted tools/plans/' + name + '.json');
+    closeNow();
+    flash('Deleted tools/plans/' + name + '.json and closed it. Nothing is open: Open plan… or New to start one.');
     await refreshPlanList(); updateDirty();
   } catch (e) { alert('Could not delete: ' + e.message); }
 };
