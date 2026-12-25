@@ -66,6 +66,9 @@ function makeHive(opt) {
     }
     return { result: 'good', text: `volley into the ${side} side: ${of()}` };
   };
+  // All paths: make the side at this end (garden = true) read up / down now: any tip under way is dropped, the new
+  // up side starts empty (a forced DOWN stands for a tip the sim did not have: it is not counted in h.tips)
+  h.force = (garden, up) => { h.tip = null; h.gardenUp = garden ? up : !up; h.count = 0; };
   h.snapshot = t => ({ gardenUp: h.gardenUp, count: h.count, tip: h.tip ? { ...h.tip, f: Math.min(1, (t - h.tip.t0) / opt.tipTime) } : null,
     seen: { garden: h.isUp(t, true), loading: h.isUp(t, false) } });
   return h;
@@ -127,9 +130,10 @@ function staticSegs(plan) {
 // ---------- the block interpreter ----------
 // Each node: start(t) then update(t) every tick until it returns true (done).  Zero-time blocks finish in the tick
 // they start, and a sequence moves straight on to the next child in the same tick.
-function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard: { spots, taken: Map spot name -> robot, unlimited }
+function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard, force) {   // yard: { spots, taken: Map spot name -> robot, unlimited }; force: Map checkHive key -> up (All paths)
   const sp = plan.startPose || { x: 0, y: 0 };
-  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, balls: CAPACITY, flags: new Set(), active: new Set(), driven: [], flowerLog: [], volleys: [], done: false, endT: null };
+  const R = { idx, name, pose: { x: sp.x, y: sp.y, h: num(sp.headingDeg, 0) }, balls: CAPACITY, flags: new Set(), active: new Set(), driven: [], flowerLog: [], volleys: [], decisions: [], done: false, endT: null };
+  const sees = (t, g) => hive.isUp(t, g);
   const say = (t, kind, text, key, extra) => emit(Object.assign({ t, robot: idx, kind, text, key }, extra || {}));
   const timed = (key, dur, onEnd) => {
     let t0 = 0;
@@ -236,9 +240,15 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
         const up = seq(b.ifUp, `${key}.ifUp`), tipped = seq(b.ifTipped, `${key}.ifTipped`); let kid = null;
         return {
           start(t) {
-            const g = atGarden(R.pose), isUp = hive.isUp(t, g), fl = String(b.remember || '').trim();
+            const g = atGarden(R.pose), read = sees(t, g), fl = String(b.remember || '').trim();
+            const isUp = force && force.has(key) ? force.get(key) : read;   // All paths: this way, whatever the hive reads
+            // All paths: a check forced the other way sets the hive in this match that way, so the waits, checks and
+            // volleys after it (both robots') follow from a hive that really reads so (2026-12-25: with the hive left as
+            // it was, a forced DOWN's wait for up ended at once and a forced UP's volleys were all wasted)
+            if (isUp !== read) { hive.force(g, isUp); say(t, 'forced', `all paths: the hive is set ${isUp ? sideName(g) : sideName(!g)} side up here`, key); }
+            R.decisions.push({ key, t, up: isUp });
             if (!isUp && fl) R.flags.add(fl);
-            say(t, 'check', `check hive (${sideName(g)} end): ${isUp ? 'UP → if up' : 'DOWN → if down'}${!isUp && fl ? `, flag '${fl}' set` : ''}`, key, { up: isUp });
+            say(t, 'check', `check hive (${sideName(g)} end): ${isUp ? 'UP → if up' : 'DOWN → if down'}${!isUp && fl ? `, flag '${fl}' set` : ''}${isUp !== read ? ` (all paths: the hive reads ${read ? 'up' : 'down'})` : ''}`, key, { up: isUp, read });
             kid = isUp ? up : tipped; kid.start(t);
           },
           update(t) { return kid.update(t); },
@@ -261,7 +271,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
           start(t) { t0 = t; R.active.add(key); },
           update(t) {
             const g = atGarden(R.pose);
-            if (hive.isUp(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait for up (${sideName(g)} end): UP after ${(t - t0).toFixed(1)} s`, key); return true; }
+            if (sees(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait for up (${sideName(g)} end): UP after ${(t - t0).toFixed(1)} s`, key); return true; }
             if (lim > 0 && t - t0 >= lim - 1e-9) { R.active.delete(key); say(t, 'waitTimeout', `wait for up (${sideName(g)} end): timed out after ${lim.toFixed(1)} s`, key); return true; }
             return false;
           },
@@ -273,7 +283,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard) {   // yard
           start(t) { t0 = t; R.active.add(key); },
           update(t) {
             const g = atGarden(R.pose);
-            if (!hive.isUp(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait for down (${sideName(g)} end): DOWN after ${(t - t0).toFixed(1)} s`, key); return true; }
+            if (!sees(t, g)) { R.active.delete(key); say(t, 'waitDone', `wait for down (${sideName(g)} end): DOWN after ${(t - t0).toFixed(1)} s`, key); return true; }
             if (lim > 0 && t - t0 >= lim - 1e-9) { R.active.delete(key); say(t, 'waitTimeout', `wait for down (${sideName(g)} end): timed out after ${lim.toFixed(1)} s`, key); return true; }
             return false;
           },
@@ -313,7 +323,7 @@ function run(opts) {
   const robots = (opts.robots || []).filter(r => r && r.plan).map((r, i) => {
     const ap = applyPoints(r.plan, opts.points);
     if (ap.missing.length) warnings.push({ robot: i, text: `${r.name}: linked point(s) not in points.js: ${[...new Set(ap.missing)].join(', ')} (the robot would refuse the plan; the plan's own numbers are used)` });
-    return makeRobot(i, r.name, ap.plan, r.delayS, r.shots, hive, emit, yard);
+    return makeRobot(i, r.name, ap.plan, r.delayS, r.shots, hive, emit, yard, opts.force && opts.force[i]);
   });
   let collide = null;
   let t = 0;
@@ -335,7 +345,36 @@ function run(opts) {
     if (R.pose.x > FIELD_W) warnings.push({ robot: R.idx, text: `${R.name}: ends past the centre line` });
   }
   return { dt, end: t, frames, events, warnings, hive: hiveOpt, spots: yard.spots,
-    robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven, flowerLog: R.flowerLog, volleys: R.volleys })) };
+    robots: robots.map(R => ({ name: R.name, endT: R.endT, done: R.done, flags: [...R.flags], driven: R.driven, flowerLog: R.flowerLog, volleys: R.volleys, decisions: R.decisions })) };
+}
+// All paths (2026-12-25, Mr Phil): the run as it goes (run(opts), robot r = A1 / B1), plus one more run for every
+// other way each robot's hive checks can go.  A variant forces that robot's checks up to and including the one it
+// splits at (the earlier ones as they went in its parent, that one the other way) and lets everything after run as
+// the sim decides; the other robot is not forced.  Every variant is a whole match of its own, the same as its parent
+// until it splits.  -> { base, variants: [{ robot, name, parent, splitT, key, up, res }] }, names A2, A3, ... in
+// the order they split off (ties: as found).  At most `limit` (40) variants per robot (truncated: true past it).
+function runAll(opts, limit = 40) {
+  const base = run(opts), variants = [], letters = ['A', 'B'];
+  let truncated = false;
+  base.robots.forEach((_, r) => {
+    const found = [];
+    const explore = (res, forced, parent) => {   // forced: [{key, up}] for robot r, in the order its checks ran
+      const D = res.robots[r].decisions;
+      for (let j = forced.length; j < D.length; j++) {
+        if (found.length >= limit) { truncated = true; return; }
+        const f = D.slice(0, j).map(d => ({ key: d.key, up: d.up })).concat([{ key: D[j].key, up: !D[j].up }]);
+        const force = [new Map(), new Map()]; f.forEach(d => force[r].set(d.key, d.up));
+        const vres = run(Object.assign({}, opts, { force }));
+        const v = { robot: r, parent, splitT: D[j].t, key: D[j].key, up: !D[j].up, res: vres };
+        found.push(v); explore(vres, f, v);
+      }
+    };
+    explore(base, [], null);
+    found.map((v, i) => ({ v, i })).sort((a, b) => a.v.splitT - b.v.splitT || a.i - b.i).forEach(({ v }, n) => { v.name = letters[r] + (n + 2); });
+    variants.push(...found);
+  });
+  for (const v of variants) v.parentName = v.parent ? v.parent.name : letters[v.robot] + '1';
+  return { base, variants, truncated };
 }
 // The frame at time t (frames are dt apart from 0).
 function frameAt(res, t) { const i = Math.max(0, Math.min(res.frames.length - 1, Math.round(t / res.dt))); return res.frames[i]; }
@@ -351,6 +390,6 @@ function flowerDownSpans(log, a, b) {
   if (down) out.push([from, Infinity]);
   return out.map(([x, y]) => [Math.max(a, x), Math.min(b, y)]).filter(([x, y]) => y > x);
 }
-const HS = { flowerDownSpans, DEFAULTS, CAPACITY, run, frameAt, listShoots, staticSegs, applyPoints, makeHive };
+const HS = { flowerDownSpans, DEFAULTS, CAPACITY, run, runAll, frameAt, listShoots, staticSegs, applyPoints, makeHive };
 if (typeof module !== 'undefined' && module.exports) module.exports = HS; else root.HIVESIM = HS;
 })(typeof window !== 'undefined' ? window : this);

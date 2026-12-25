@@ -128,11 +128,7 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 20,
-                  "y": 28
-                },
-                {
-                  "x": 29,
+                  "x": 24.5,
                   "y": 49
                 }
               ],
@@ -329,11 +325,7 @@
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 20,
-                      "y": 28
-                    },
-                    {
-                      "x": 29,
+                      "x": 24.5,
                       "y": 49
                     }
                   ],
@@ -608,7 +600,17 @@
               "id": "g7",
               "move": "harvest",
               "source": "leftFlower",
-              "approach": "direct"
+              "approach": "direct",
+              "tune": {
+                "in": {
+                  "via": [
+                    {
+                      "x": 24.5,
+                      "y": 49
+                    }
+                  ]
+                }
+              }
             },
             {
               "id": "g8",

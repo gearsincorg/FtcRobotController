@@ -146,5 +146,20 @@ const run = (a, b, extra) => HS.run(Object.assign({ robots: [{ name: 'A', plan: 
   ok(errs === 0, `${runs} plan pairs from tools/plans run without errors`);
   fails += errs ? 0 : 0;
 }
+// 10. All paths (runAll): one robot with two checks in a row splits into every way they can go (4 runs), each forced
+// to its own branch, named A2.. in the order they split.
+{
+  const chk = (n, ifUp) => ({ type: 'checkHive', ifUp, ifTipped: [{ type: 'wait', ms: 1000 * n }] });
+  const plan = { startPose: { x: 20, y: 20, headingDeg: 0 }, blocks: [{ type: 'wait', ms: 500 }, chk(1, [{ type: 'wait', ms: 500 }, chk(2, [])])] };
+  const far = { startPose: { x: -100, y: -100 }, blocks: [] };
+  const all = HS.runAll({ robots: [{ name: 'A', plan }, { name: '', plan: far }], points: POINTS });
+  const ways = [all.base, ...all.variants.map(v => v.res)].map(r => r.robots[0].decisions.map(d => d.up ? 'U' : 'D').join(''));
+  ok(all.variants.length === 2 && new Set(ways).size === 3, `runAll: two nested checks give three ways (${ways.join(' ')})`);
+  ok(all.variants.map(v => v.name).join() === 'A2,A3' && all.variants.every(v => v.res.robots[0].decisions.some(d => d.key === v.key && d.up === v.up)), 'runAll: splits are named in order and take the other branch');
+  const both = { startPose: { x: 20, y: 20, headingDeg: 0 }, blocks: [chk(1, [chk(1, [])]), chk(1, [])] };
+  const all2 = HS.runAll({ robots: [{ name: 'A', plan: both }, { name: '', plan: far }], points: POINTS });
+  const w2 = [all2.base, ...all2.variants.map(v => v.res)].map(r => r.robots[0].decisions.map(d => d.up ? 'U' : 'D').join(''));
+  ok(new Set(w2).size === w2.length && w2.length === 6, `runAll: every way once (${w2.join(' ')})`);
+}
 console.log(fails ? `${fails} FAILED` : 'all passed');
 process.exit(fails ? 1 : 0);

@@ -128,11 +128,7 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 20,
-                  "y": 28
-                },
-                {
-                  "x": 29,
+                  "x": 24.5,
                   "y": 49
                 }
               ],
@@ -197,8 +193,8 @@
                   "y": 84
                 },
                 {
-                  "x": 49,
-                  "y": 113.5
+                  "x": 48,
+                  "y": 110
                 }
               ],
               "timeoutMs": 4200,
@@ -323,12 +319,12 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 23,
-                  "y": 105.5
+                  "x": 28,
+                  "y": 100
                 },
                 {
-                  "x": 49,
-                  "y": 110.5
+                  "x": 48,
+                  "y": 106
                 }
               ],
               "timeoutMs": 4500,
@@ -728,21 +724,7 @@
           "id": "g14",
           "move": "topFlowerCycle",
           "firstShot": "atFlower",
-          "approach": "direct",
-          "tune": {
-            "in": {
-              "via": [
-                {
-                  "x": 28,
-                  "y": 84
-                },
-                {
-                  "x": 49,
-                  "y": 113.5
-                }
-              ]
-            }
-          }
+          "approach": "direct"
         },
         {
           "id": "g15",
@@ -755,21 +737,7 @@
           "id": "g5",
           "move": "topFlowerCycle",
           "firstShot": "atFlower",
-          "approach": "direct",
-          "tune": {
-            "in": {
-              "via": [
-                {
-                  "x": 23,
-                  "y": 105.5
-                },
-                {
-                  "x": 49,
-                  "y": 110.5
-                }
-              ]
-            }
-          }
+          "approach": "direct"
         },
         {
           "id": "g6",

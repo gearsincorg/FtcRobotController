@@ -134,6 +134,8 @@
     <button id="btnSave" title="Writes the plan and/or the named points, whichever changed">Save All</button>
     <span id="dirtyMark" class="msg warn" style="visibility:hidden;margin:0" title="This plan has changes that are not saved to its file">● unsaved</span>
     <button id="btnNew">New</button>
+    <button id="btnRestore" hidden></button><button id="btnRestoreX" hidden title="Forget the unsaved working copy">✕</button>
+    <button id="btnClose" title="Close this plan (asks first if it has unsaved changes): the editor is left with an empty, untitled plan, so Save All can't write the old file back. Close a plan before renaming or deleting its file in Explorer.">Close</button>
     <!-- Undo / Redo / Load… buttons hidden 2026-12-09 (the user's choice); Ctrl+Z / Ctrl+Y still undo and redo -->
     <button id="btnUndo" disabled hidden>↶ Undo</button><button id="btnRedo" disabled hidden>↷ Redo</button>
     <button id="btnLoad" hidden title="Open a plan file from anywhere">Load…</button>
@@ -320,7 +322,13 @@ function newPlan() {   // a goal plan ("Do Everything", 2026-12-14): call pbFill
   }
   return { name: 'my_plan', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [], moves: [{ id: 'm1', move: 'start', at: 'garden' }] };
 }
-function save() { if (typeof animStop === 'function') animStop(); pbSync(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} histNote(); updateDirty(); }   // the browser's working copy; the FILE is only written by Save
+function save() { if (typeof animStop === 'function') animStop(); pbSync(); try { localStorage.setItem('autoPlannerPlan', JSON.stringify(plan)); } catch (e) {} histNote(); updateDirty(); keepStartInfo(); }
+// What the next session starts from (2026-12-25, Mr Phil): the plan last open (its file is opened again once the
+// folder is connected; '' after Close) and whether the working copy had unsaved changes (only then is it offered back)
+let startedEmpty = true;   // still the empty start, not a Close: the last plan's name is kept for the next session
+function keepStartInfo() { try { if (!(startedEmpty && isClosed(plan))) { startedEmpty = false; localStorage.setItem('plannerLastPlan', plan.name || ''); } localStorage.setItem('autoPlannerDirty', isDirty() ? '1' : '0'); localStorage.setItem('autoPlannerAt', new Date().toISOString()); } catch (e) {} }
+const closedPlan = () => ({ name: '', version: 1, startPose: { x: 30, y: 10, headingDeg: 270 }, keepOut: [], blocks: [] });
+const isClosed = p => !p.name && !(p.blocks || []).length;   // the browser's working copy; the FILE is only written by Save
 
 // ---------- unsaved-change tracking ----------
 // savedSnapshot = the plan as it is in its file (taken when it is saved, opened or new).  null = a working copy
@@ -1685,13 +1693,56 @@ const nameEl = document.getElementById('planName');
 document.getElementById('btnUndo').onclick = undo; document.getElementById('btnRedo').onclick = redo;
 nameEl.oninput = () => { plan.name = nameEl.value.replace(/[^\w\-]+/g, '_'); save(); };
 document.getElementById('btnNew').onclick = () => { if (confirmDiscard()) { plan = newPlan(); pbFill(); selected = null; addList = null; selMoveId = null; moveAdd = null; showTab('goals'); simFresh(); renderAll(); markClean(); save(); histReset(); projOk(); } };
-function openPlanText(text, nameHint) {
+// Restore unsaved (2026-12-25, Mr Phil): the last session's working copy, when it had changes not saved to its file
+// (kept in localStorage autoPlannerUnsaved until restored or dismissed).  It opens as unsaved; with the folder
+// connected it is compared with its file, as a reload used to.
+function unsavedCopy() { try { return JSON.parse(localStorage.getItem('autoPlannerUnsaved')); } catch (e) { return null; } }
+function updateRestoreButton() {
+  const u = unsavedCopy(), b = document.getElementById('btnRestore'), x = document.getElementById('btnRestoreX');
+  b.hidden = x.hidden = !(u && u.plan);
+  if (u && u.plan) {
+    const when = u.at ? new Date(u.at) : null;
+    b.textContent = 'Restore unsaved ' + (u.plan.name || 'untitled plan');
+    b.title = 'Your last session left changes to ' + (u.plan.name || 'an untitled plan') + ' that were never saved to its file' + (when ? ' (last edited ' + when.toLocaleString() + ')' : '') + '. Restore opens them here as unsaved.';
+  }
+}
+document.getElementById('btnRestore').onclick = async () => {
+  const u = unsavedCopy(); if (!u || !u.plan || !confirmDiscard()) return;
+  plan = u.plan; plan.keepOut = plan.keepOut || [];
+  selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); routesChanged(); pbSync();
+  if (plan.goals && !pbHand && typeof GOALPLAN !== 'undefined') {   // as a reload used to: the goals' blocks with the planner as it is now
+    try { const ex = GOALPLAN.expand(plan.goals, POINTS); GOALPLAN.carryTune(plan.moves, ex.moves); plan.moves = ex.moves; goalsResult = ex; pbFill(); } catch (e) {}
+  }
+  savedSnapshot = null; simFresh(); renderAll(); save(); histReset();
+  try { localStorage.removeItem('autoPlannerUnsaved'); } catch (e) {} updateRestoreButton();
+  if (projectDir) { const n = await compareWithFile(); projStatus('Project folder: ' + projectDir.name + ' ✓' + (n ? '   ⚠ ' + n : ''), n ? 'warn' : 'ok'); }
+  flash('Restored the unsaved copy of ' + (plan.name || 'an untitled plan') + (isDirty() ? ': Save All to keep it' : ' (the same as its file)'));
+};
+document.getElementById('btnRestoreX').onclick = () => {
+  if (!confirm('Forget the unsaved changes the last session left? They cannot be got back.')) return;
+  try { localStorage.removeItem('autoPlannerUnsaved'); } catch (e) {} updateRestoreButton();
+};
+// Close (2026-12-25, Mr Phil): an empty, untitled plan (no name, no blocks), so nothing is open: Save All refuses it until
+// it has a name, and the old plan's file is not written back (rename or delete it in Explorer after closing).
+document.getElementById('btnClose').onclick = () => {
+  if (!confirmDiscard()) return;
+  const was = plan.name; startedEmpty = false;
+  plan = closedPlan();
+  selected = null; addList = null; selMoveId = null; moveAdd = null; pbHand = false; showTab('blocks'); simFresh(); renderAll(); markClean(); save(); histReset(); projOk();
+  flash((was ? `Closed ${was}. ` : '') + 'Nothing is open: Open plan… or New to start one.');
+};
+function openPlanText(text, nameHint, fileName) {   // fileName: opened from tools/plans/<fileName>.json
   const p = JSON.parse(text);
   if (!p.startPose || !Array.isArray(p.blocks)) throw new Error('not a plan file');
   p.keepOut = p.keepOut || []; p.version = p.version || 1; p.name = p.name || nameHint;
   const fileState = canon(p);   // the plan as the file has it, before linked points are re-applied
+  // a file whose plan name is not its file name (renamed outside Stinger, 2026-12-25): the file name wins, or Save
+  // All would write (and overwrite) the other name's file and the Reports tab would list the file as another plan
+  let renamed = null;
+  if (fileName && p.name !== fileName) { renamed = p.name; p.name = fileName; }
   plan = p; selected = null; addList = null; selMoveId = null; moveAdd = null; applyPoints(); routesChanged(); pbSync(); simFresh(); renderAll();
   savedSnapshot = fileState; save(); histReset(); projOk();   // if a named point moved since, the plan now differs from its file: shown as unsaved
+  if (renamed != null) { document.getElementById('planName').value = plan.name; renderAll(); flash(`${fileName}.json had the plan name '${renamed}' inside it: it is now ${fileName}. Save All to fix the file.`); }
 }
 document.getElementById('btnLoad').onclick = () => document.getElementById('fileIn').click();
 document.getElementById('fileIn').onchange = e => {
@@ -1781,7 +1832,7 @@ async function restoreProject() {
   if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') { projectDir = h; await projectReady(); return; }
   pendingDir = h;
   document.getElementById('btnProject').textContent = 'Reconnect ' + h.name;
-  projStatus('Click “Reconnect ' + h.name + '” to let this page use the project folder again (Chrome asks once per session).', 'warn');
+  projStatus('Click “Reconnect ' + h.name + '” to let this page use the project folder again (Chrome asks once per session)' + (lastPlanName && isClosed(plan) ? ': it opens ' + lastPlanName + ' again, from its file.' : '.'), 'warn');
 }
 document.getElementById('btnProject').onclick = async () => {
   if (pendingDir) {
@@ -1794,6 +1845,21 @@ async function projectReady() {
   try {
     await dirAt(PLANS_DIR, true);
     await loadSettings(); await loadPointsFromFolder(); await refreshPlanList();
+    if (!reopenTried && isClosed(plan) && lastPlanName && planFiles.has(lastPlanName)) {   // the plan last open, from its file
+      reopenTried = true;
+      try { openPlanText(await readText(PLANS_DIR + '/' + lastPlanName + '.json'), lastPlanName, lastPlanName); flash('Opened ' + lastPlanName + ', the plan you last had open, from its file'); }
+      catch (e) { console.warn('could not reopen', lastPlanName, e); }
+    }
+    reopenTried = true;
+    staleNote = await compareWithFile();
+    document.getElementById('btnProject').textContent = 'Change folder';
+    projStatus('Project folder: ' + projectDir.name + ' ✓   plans → tools/plans · points + settings → tools/planner' + (staleNote ? '   ⚠ ' + staleNote : ''), staleNote ? 'warn' : 'ok');
+  } catch (e) { projectDir = null; projStatus('Project folder problem: ' + e.message, 'warn'); }
+}
+let reopenTried = false;
+async function compareWithFile() {   // a restored working copy (savedSnapshot null): is it the same as its file? -> a note, or null
+  let staleNote = null;
+  {
     if (savedSnapshot === null) {   // a working copy from the last session: is it the same as its file?
       try {
         const t = await readText(PLANS_DIR + '/' + (plan.name || 'plan').replace(/[^\w\-]+/g, '_') + '.json');
@@ -1806,9 +1872,8 @@ async function projectReady() {
         else staleNote = 'This is the browser’s working copy of ' + plan.name + ', and it differs from its file. To see the file, pick it in Open plan… (unsaved changes here are lost).';
       } catch (e) { /* no file yet: stays unsaved */ }
     }
-    document.getElementById('btnProject').textContent = 'Change folder';
-    projStatus('Project folder: ' + projectDir.name + ' ✓   plans → tools/plans · points + settings → tools/planner' + (staleNote ? '   ⚠ ' + staleNote : ''), staleNote ? 'warn' : 'ok');
-  } catch (e) { projectDir = null; projStatus('Project folder problem: ' + e.message, 'warn'); }
+  }
+  return staleNote;
 }
 
 // plans
@@ -1850,12 +1915,13 @@ document.getElementById('planList').onfocus = () => { if (projectDir) refreshPla
 document.getElementById('planList').onchange = async e => {
   const n = e.target.value; if (!n) return;
   if (!confirmDiscard()) { e.target.value = ''; return; }
-  try { openPlanText(await readText(PLANS_DIR + '/' + n + '.json'), n); }
+  try { openPlanText(await readText(PLANS_DIR + '/' + n + '.json'), n, n); }
   catch (err) { alert('Could not open ' + n + ': ' + err.message); }
   e.target.value = '';
 };
 // Write the plan (partner keep-out zones are part of it): tools/plans/<name>.json, else a download (returns a note).
 async function savePlanFile() {
+  if (!String(plan.name || '').trim()) { alert('This plan has no name (a closed plan, or the name box is empty): type a Plan name first.'); return null; }
   const name = (plan.name || 'plan').replace(/[^\w\-]+/g, '_');
   if (projectDir) {
     try { await writeText(PLANS_DIR + '/' + name + '.json', JSON.stringify(plan, null, 2) + '\n'); markClean(); projOk(); flash('Saved tools/plans/' + name + '.json'); await refreshPlanList(); renderReports(); }
@@ -2198,7 +2264,7 @@ async function renderReports() {
 async function reportBlock(name, isOpen, key, idx) {   // open the report row's plan if it isn't, -> its goto (or null)
   if (!isOpen) {
     if (!projectDir || !confirmDiscard()) return null;
-    try { openPlanText(await readText(PLANS_DIR + '/' + name + '.json'), name); }
+    try { openPlanText(await readText(PLANS_DIR + '/' + name + '.json'), name, name); }
     catch (err) { alert('Could not open ' + name + ': ' + err.message); return null; }
   }
   let n = 0, found = null;
@@ -2650,8 +2716,19 @@ function countRuns(ms) {   // runs through a move list (each check / flag / time
   return runs;
 }
 function renderAll() { animStop(); nameEl.value = plan.name; renderMoves(); renderGoals(); renderStart(); renderTree(); renderAdd(); renderProps(); renderKeeps(); renderPoints(); renderPointStatus(); draw(); updateLockUI(); updateDeleteButton(); updateDirty(); }
-const draftPlan = loadSaved();   // the working copy from the last session, if any
-plan = draftPlan || newPlan();
+// Start (2026-12-25, Mr Phil): EMPTY, not the last session's working copy (which may be from before work on another
+// PC, or not checked against its file because the folder is not connected yet, so its warnings may not apply).  Once
+// the folder is connected the plan last open is opened again from its FILE (projectReady).  A working copy that had
+// unsaved changes is kept aside and offered back (the Restore unsaved button).
+const lastDraft = loadSaved();
+let lastPlanName = null;
+try {
+  lastPlanName = localStorage.getItem('plannerLastPlan'); if (lastPlanName == null && lastDraft) lastPlanName = lastDraft.name || '';
+  const wasDirty = localStorage.getItem('autoPlannerDirty');
+  if (lastDraft && !isClosed(lastDraft) && wasDirty !== '0') localStorage.setItem('autoPlannerUnsaved', JSON.stringify({ plan: lastDraft, at: localStorage.getItem('autoPlannerAt') || '' }));
+} catch (e) {}
+const draftPlan = null;
+plan = closedPlan();
 if (!plan.keepOut) plan.keepOut = [];
 loadPoints(); applyPoints();
 if (!draftPlan) pbFill(); else { routesChanged(); pbSync(); }
@@ -2664,13 +2741,14 @@ if (draftPlan && plan.goals && !pbHand && typeof GOALPLAN !== 'undefined') {
   try { const ex = GOALPLAN.expand(plan.goals, POINTS); GOALPLAN.carryTune(plan.moves, ex.moves); plan.moves = ex.moves; goalsResult = ex; pbFill(); }
   catch (e) { console.warn('goal rebuild on reload failed', e); }
 }
-savedSnapshot = draftPlan ? null : canon(plan);   // a restored copy counts as unsaved until compared with its file
+savedSnapshot = canon(plan);
 setTool('sel'); simFresh(); renderAll(); histReset();
 if (goalRebuildAsk) setTimeout(() => {
   if (confirm('The blocks of ' + plan.name + ' are not what its goals make with the planner as it is now (the planner has changed since this working copy was kept, or blocks were changed by hand).\n\nRebuild them from the goals? Tuned numbers are kept; Undo brings the old blocks back.')) {
     pbHand = false; goalsApply();
   }
 }, 300);
+keepStartInfo(); updateRestoreButton();
 restoreProject();
 window.addEventListener('resize', () => applyZoom());
 zoom = 0; applyZoom();

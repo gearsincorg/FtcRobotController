@@ -90,6 +90,7 @@
   <section class="mapcol">
     <div class="row">
       <label title="Draw the field with the red wall at the bottom (x runs up the screen), as in Stinger"><input type="checkbox" id="rotView"> red wall at bottom</label>
+      <label title="Split a new robot off at every hive check, so every way each plan can go is shown at once: A1 / B1 is the run as the hive decides it, and A2, A3 ... (B2 ...) split off at a check that goes the other way, numbered in the order they split. Each split is a match of its own from there on (the other robot is not split with it, and may then do something else)."><input type="checkbox" id="allPaths"> all paths</label>
       <span class="legend"><span style="color:var(--ra)">■ Robot A</span><span style="color:var(--rb)">■ Robot B</span><span>faint dashed = branches not taken</span><span>● good ★ tip ✕ miss ○ wasted ∅ no balls</span></span>
     </div>
     <div id="mapPane"><canvas id="cv" width="300" height="600"></canvas></div>
@@ -150,6 +151,7 @@ const COLORS = ['--ra', '--rb'], NAMES = ['A', 'B'];
 let state = { hive: { ...HS.DEFAULTS }, robots: [{ plan: '', delayS: 0 }, { plan: '', delayS: 0 }], shots: {} };   // shots[planName][key] = 'miss'
 try { const s = JSON.parse(localStorage.getItem('hiveState')); if (s && s.robots) state = Object.assign(state, s); } catch (e) {}
 state.hive = { ...HS.DEFAULTS, ...state.hive };   // a setting added since the state was saved gets its default
+const nm = r => NAMES[r] + (state.allPaths ? '1' : '');   // the robot's name on the page: A1 / B1 with All paths on
 const keep = () => { try { localStorage.setItem('hiveState', JSON.stringify(state)); } catch (e) {} };
 const loaded = [null, null];   // { name, plan }
 let res = null, staticCache = [[], []];
@@ -295,25 +297,49 @@ for (const [id, k] of hv) { $(id).value = state.hive[k]; $(id).onchange = () => 
 function rerun() {
   const robots = [0, 1].map(r => loaded[r] ? { name: NAMES[r] + ': ' + loaded[r].name, plan: loaded[r].plan, delayS: state.robots[r].delayS, shots: state.shots[loaded[r].name] || {} } : null);
   // keep the robot index = A / B even when only B has a plan
-  res = HS.run({ robots: robots.map((r, i) => r || { name: '', plan: { startPose: { x: -100 * (i + 1), y: -100, headingDeg: 0 }, blocks: [] } }), points: POINTS, hive: state.hive });   // apart, or two empty places "collide"
+  const opts = { robots: robots.map((r, i) => r || { name: '', plan: { startPose: { x: -100 * (i + 1), y: -100, headingDeg: 0 }, blocks: [] } }), points: POINTS, hive: state.hive };
+  if (state.allPaths) {   // All paths: the run as it goes, plus a variant for every other way the hive checks can go
+    const all = HS.runAll(opts);
+    res = all.base; res.truncated = all.truncated;
+    res.variants = all.variants.filter(v => robots[v.robot]);
+    for (const v of res.variants) {
+      res.end = Math.max(res.end, v.res.end);
+      v.where = placeAt(HS.frameAt(v.res, v.splitT).poses[v.robot]);
+      res.events.push({ t: v.splitT, robot: v.robot, kind: 'split', split: v.name, text: `${v.name} splits off from ${v.parentName}: the hive check at ${v.where} goes ${v.up ? 'UP' : 'DOWN'} (${v.parentName}: ${v.up ? 'down' : 'up'})` });
+    }
+    res.events.sort((a, b) => a.t - b.t);
+  } else { res = HS.run(opts); res.variants = []; }   // the empty places are apart, or two empty places "collide"
   res.present = robots.map(Boolean);
   anim.t = Math.min(anim.t, res.end);
   renderEvents(); renderSummary(); draw(); ui();
+}
+function placeAt(p) {   // the named point within 6 in of pose p, else its x, y
+  let best = null, bd = 6;
+  for (const q of (POINTS || [])) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = q; } }
+  return best ? best.name : `(${Math.round(p.x)}, ${Math.round(p.y)})`;
 }
 function renderSummary() {
   const out = [];
   res.robots.forEach((R, i) => {
     if (!res.present[i]) return;
-    out.push(`<div class="msg ${R.endT == null ? 'bad' : R.endT > FK.BUDGET_S ? 'warn' : 'ok'}"><b style="color:var(${COLORS[i]})">${NAMES[i]}</b> ${R.endT == null ? 'never finishes' : 'done at ' + R.endT.toFixed(1) + ' s'} · volleys ${res.events.filter(e => e.robot === i && e.kind === 'volley').map(e => MARK[e.result]).join(' ') || 'none'}${R.flags.length ? ' · flags ' + R.flags.map(esc).join(', ') : ''}</div>`);
+    out.push(`<div class="msg ${R.endT == null ? 'bad' : R.endT > FK.BUDGET_S ? 'warn' : 'ok'}"><b style="color:var(${COLORS[i]})">${nm(i)}</b> ${R.endT == null ? 'never finishes' : 'done at ' + R.endT.toFixed(1) + ' s'} · volleys ${res.events.filter(e => e.robot === i && e.kind === 'volley').map(e => MARK[e.result]).join(' ') || 'none'}${R.flags.length ? ' · flags ' + R.flags.map(esc).join(', ') : ''}</div>`);
   });
   const tips = res.events.filter(e => e.kind === 'volley' && e.result === 'tip').map(e => e.t.toFixed(1) + ' s');
   out.push(`<div class="msg">Tips started at ${tips.length ? tips.join(', ') : '— (no tip)'}</div>`);
+  if (state.allPaths) {   // every split: where it came from, how it ends, and the tips in its own match
+    if (!res.variants.length) out.push('<div class="msg">All paths: no hive check, so no splits.</div>');
+    for (const v of [...res.variants].sort((a, b) => a.robot - b.robot || +a.name.slice(1) - +b.name.slice(1))) {
+      const R = v.res.robots[v.robot], vt = v.res.events.filter(e => e.kind === 'volley' && e.result === 'tip').length;
+      out.push(`<div class="msg ${R.endT == null ? 'bad' : R.endT > FK.BUDGET_S ? 'warn' : 'ok'}"><b style="color:var(${COLORS[v.robot]})">${v.name}</b> from ${v.parentName} at ${v.splitT.toFixed(1)} s (check at ${esc(v.where)}: ${v.up ? 'UP' : 'DOWN'}) · ${R.endT == null ? 'never finishes' : 'done at ' + R.endT.toFixed(1) + ' s'} · volleys ${v.res.events.filter(e => e.robot === v.robot && e.kind === 'volley').map(e => MARK[e.result]).join(' ') || 'none'} · tips ${vt}</div>`);
+    }
+    if (res.truncated) out.push('<div class="msg warn">All paths: stopped at 40 splits for a robot; some ways are not shown.</div>');
+  }
   for (const w of res.warnings) if (w.robot < 0 || res.present[w.robot]) out.push(`<div class="msg bad">${esc(w.text)}</div>`);
   $('summary').innerHTML = out.join('');
 }
 function renderEvents() {
   $('events').innerHTML = res.events.filter(e => e.robot < 0 || res.present[e.robot]).map((e, i) =>
-    `<div class="ev ${e.kind === 'volley' && e.result === 'tip' || e.kind === 'tipDone' ? 'tip' : ''} ${/collision/.test(e.kind) || e.result === 'miss' || e.result === 'empty' || e.kind === 'waitTimeout' ? 'bad' : ''}" data-t="${e.t}"><span class="tm">${e.t.toFixed(2)}</span><span class="who" style="color:${e.robot < 0 ? 'var(--muted)' : `var(${COLORS[e.robot]})`}">${e.robot < 0 ? '⬢' : NAMES[e.robot]}</span><span>${esc(e.text)}</span></div>`).join('');
+    `<div class="ev ${e.kind === 'volley' && e.result === 'tip' || e.kind === 'tipDone' ? 'tip' : ''} ${/collision/.test(e.kind) || e.result === 'miss' || e.result === 'empty' || e.kind === 'waitTimeout' ? 'bad' : ''}" data-t="${e.t}"><span class="tm">${e.t.toFixed(2)}</span><span class="who" style="color:${e.robot < 0 ? 'var(--muted)' : `var(${COLORS[e.robot]})`}">${e.robot < 0 ? '⬢' : e.split || nm(e.robot)}</span><span>${esc(e.text)}</span></div>`).join('');
   document.querySelectorAll('.ev').forEach(el => el.onclick = () => { stop(); anim.t = +el.dataset.t; draw(); ui(); });
 }
 function ui() {
@@ -552,18 +578,46 @@ function draw() {
     cx.fillText(MARK[e.result], px(e.at.x) + (e.robot ? 8 : -8), py(e.at.y) - 8);
   }
   cx.textAlign = 'start';
+  drawVariants();
   const hit = res.present[0] && res.present[1] && FK.robotsOverlap(f.poses[0], f.poses[1], FK.DEFAULT_ROBOT);
   [0, 1].forEach(r => {
     if (!res.present[r]) return;
     const p = f.poses[r], col = hit ? css('--bad') : css(COLORS[r]);
     FK.drawRobot(g, FK.DEFAULT_ROBOT, p.x, p.y, p.h, col, 3);
     cx.fillStyle = css(COLORS[r]); cx.beginPath(); cx.arc(px(p.x), py(p.y), 4, 0, 7); cx.fill();
-    cx.font = '600 12px system-ui'; cx.fillText(NAMES[r], px(p.x) + 6, py(p.y) - 6);
+    cx.font = '600 12px system-ui'; cx.fillText(nm(r), px(p.x) + 6, py(p.y) - 6);
     drawLoad(f.balls[r], p);
   });
   [0, 1].forEach(r => { if (res.present[r]) drawShooting(r, f.poses[r]); });   // on top of both robots
   drawTaken(f.taken);
 }
+
+// All paths: each split robot once it has split off (before that it is where its parent is): its drives from its own
+// match (faint ahead, solid behind), its volley marks, and the robot itself, paler, with its name
+function drawVariants() {
+  for (const v of res.variants || []) {
+    if (!res.present[v.robot] || anim.t < v.splitT - 1e-9) continue;
+    const col = css(COLORS[v.robot]), R = v.res.robots[v.robot];
+    for (const d of R.driven) {
+      if (d.t1 <= v.splitT + 1e-9) continue;   // before the split: the parent's path
+      line(d.pts, col, 1.5, [2, 4], 0.45);
+      if (anim.t > d.t0) { const fr = d.t1 > d.t0 ? Math.min(1, (anim.t - d.t0) / (d.t1 - d.t0)) : 1; line(d.pts.slice(0, Math.max(2, Math.ceil(fr * (d.pts.length - 1)) + 1)), col, 2.5, [], 0.6); }
+    }
+    cx.font = `${Math.max(10, Math.round(S * 2.4))}px system-ui`; cx.textAlign = 'center';
+    for (const e of v.res.events) if (e.kind === 'volley' && e.robot === v.robot && e.t >= v.splitT - 1e-9 && e.t <= anim.t + 1e-9) {
+      cx.fillStyle = e.result === 'miss' || e.result === 'empty' ? css('--bad') : e.result === 'wasted' ? css('--muted') : e.result === 'tip' ? css('--warn') : css('--ok');
+      cx.fillText(MARK[e.result], px(e.at.x) + (v.robot ? 8 : -8), py(e.at.y) - 8);
+    }
+    cx.textAlign = 'start';
+    const vf = HS.frameAt(v.res, anim.t), p = vf.poses[v.robot];
+    cx.globalAlpha = 0.6; FK.drawRobot({ cx, px, py }, FK.DEFAULT_ROBOT, p.x, p.y, p.h, col, 2); cx.globalAlpha = 1;
+    cx.fillStyle = col; cx.beginPath(); cx.arc(px(p.x), py(p.y), 3, 0, 7); cx.fill();
+    cx.font = '600 11px system-ui'; cx.fillText(v.name + (vf.done[v.robot] ? ' ✓' : ''), px(p.x) + 6, py(p.y) - 6);
+  }
+}
+const apBox = $('allPaths');
+apBox.checked = !!state.allPaths;
+apBox.onchange = () => { state.allPaths = apBox.checked; keep(); rerun(); };
 
 // ---------- play ----------
 function stop() { if (anim.playing) { anim.playing = false; cancelAnimationFrame(anim.raf); } }

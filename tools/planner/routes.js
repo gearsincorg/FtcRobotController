@@ -49,7 +49,7 @@ window.PLAN_ROUTES = {
     "leftFlower": {
       "cornerPL": {"h":180,"via":[[24.5,123],[31,44.5]]},
       "gardenShot3": {"h":180,"via":[[24,39.5],[24,48.5]]},
-      "tiltCheck": {"h":180,"via":[[20,28],[29,49]]},
+      "tiltCheck": {"h":180,"via":[[24.5,49]]},
       "topFlower": {"h":180,"via":[[30,100],[38,48]]},
       "topFlowerShot": {"h":180,"via":[[28,92],[28.7,48]]}
     },
