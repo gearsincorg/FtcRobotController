@@ -285,7 +285,7 @@ function build(plan, points) {
   const shootB = (m, part, min) => tag({ type: 'shoot', minShootTimeMs: min || 0, transferOnly: false }, m, part);
   const flowerB = (m, part, pos) => tag({ type: 'flower', position: pos }, m, part);
   const collectB = (m, part, t, j) => tag({ type: 'collect', timeoutMs: t, jiggleMs: j }, m, part);
-  // rule PU1 (2026-12-24, Mr Phil): at Garden corner and Left flower the robot pushes forward in pulses while it collects (PushCommand)
+  // rule PU1 (2026-12-24, Mr Phil): at Garden corner, Left flower and Top flower the robot pushes forward in pulses while it collects (PushCommand)
   const pushCollectB = (m, part, t) => tag({ type: 'collect', timeoutMs: t, jiggleMs: 0, push: true }, m, part);
   const waitB = (m, part, ms) => tag({ type: 'wait', ms }, m, part);
   const par = (m, part, ...bs) => tag({ type: 'parallel', blocks: bs }, m, part);
@@ -610,6 +610,8 @@ function build(plan, points) {
         if (!direct) for (const w of ws) if (w.flower !== 'down') { err(m, 'the flower must be down first (cross to the loading end, or wait for up at Loading shot 1 with the flower down)'); break; }
         for (const w of ws) if (w.used.includes('topFlower')) { err(m, 'Top flower is already collected on this run (rule H2)'); break; }
         let blocks;
+        // rule PU1 (2026-12-25, Mr Phil): every Top flower cycle pushes into the flower while it collects (PushCommand)
+        const tfCollect = t => pushCollectB(m, 'collect', t);
         if (direct) {
           // straight to the flower (2026-12-14, Mr Phil; not yet run on the robot): ONE goto from where the robot is to
           // Top flower, no Top flower Shot and no point in between.  Its curve (field.js planSquareDrive) has its last
@@ -637,14 +639,14 @@ function build(plan, points) {
           // (the flower sequence goes first in the parallel only so check.py, which walks a parallel's children in order,
           // sees the tool down before the run in; both run together)
           blocks = [par(m, 'par', (d > 0 ? seq(m, 'seq', waitB(m, 'wait', d), flowerB(m, 'down', 'down')) : seq(m, 'seq', flowerB(m, 'down', 'down'))), path),
-                    ...(m.firstShot === 'atFlower' ? [shootB(m, 'shoot1', 1500)] : []), collectB(m, 'collect', 1000, FLOWER_JIGGLE_MS)];
+                    ...(m.firstShot === 'atFlower' ? [shootB(m, 'shoot1', 1500)] : []), tfCollect(1000)];
           for (const w of ws) w.flower = 'down';
-        } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), collectB(m, 'collect', m.shoot === 'no' ? 1000 : 2000, FLOWER_JIGGLE_MS)];
+        } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), tfCollect(m.shoot === 'no' ? 1000 : 2000)];
         else {
           if (f !== null && f !== 'topFlowerShot') warn(m, `starts at Top flower Shot or Loading shot 1 (the robot is at ${LOC_LABEL[f] || 'another place'})`);
           // the first shot empties the robot before it collects; skipped when it has just shot (e.g. shoot at Top flower
           // Shot, flower down on the way), on every way the branches can have gone
-          blocks = (m.firstShot === 'no' || (ws.length && ws.every(w => w.shot)) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), collectB(m, 'collect', 1000, FLOWER_JIGGLE_MS));
+          blocks = (m.firstShot === 'no' || (ws.length && ws.every(w => w.shot)) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), tfCollect(1000));
         }
         // (shoot = atFlower, the old shoot-while-collecting (TP2), is read as 'yes': a first shot at the flower, then the double shoot)
         const shot1 = blocks.some(b => b.part === 'shoot1' && b.minShootTimeMs > 0);
