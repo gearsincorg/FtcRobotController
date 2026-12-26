@@ -52,6 +52,10 @@ function makeHive(opt) {
     if (h.tip) return garden === h.tip.garden ? t < h.tip.t0 + opt.seenInterval - 1e-9 : t >= h.tip.t0 + opt.tipTime - opt.seenInterval - 1e-9;
     return garden ? h.gardenUp : !h.gardenUp;
   };
+  // Midway and coming up at this end (a tip that the other side's volley started): a far check counts that as up
+  h.comingUp = garden => !!h.tip && garden !== h.tip.garden;
+  // seconds until that tip is done and this end is up
+  h.upIn = (t, garden) => h.comingUp(garden) && !h.isUp(t, garden) ? Math.max(0, h.tip.t0 + opt.tipTime - opt.seenInterval - t) : 0;
   // A volley ends: returns what it did.
   // n: how many volleys' worth of balls it shot (balls / CAPACITY)
   h.volley = (t, garden, good, n = 1) => {
@@ -193,14 +197,14 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard, force) {   
         const end = t => {
           // collected during the volley (shooting while collecting): the volley shoots those as well as what it started with
           rec.balls = Math.max(rec.balls, R.balls, loaded + rec.gotDuring);
-          R.shooting--;
+          R.shooting--; R.lastVolley = t;
           const v = loaded > 0 || R.balls > 0 ? hive.volley(t, atGarden(R.pose), good, rec.balls / CAPACITY) : { result: 'empty', text: 'shoot: NO BALLS' };
           if (!yard.unlimited) R.balls = 0;
           say(t, 'volley', v.text, key, { result: v.result, at: { x: R.pose.x, y: R.pose.y } });
         };
         // R.volleys: when each volley ran, for the page's animation.  No shot before the flywheel is up to speed
         // (SPINUP_S from START: the robots start together, whatever their start delay)
-        return { start(t) { const w = Math.max(0, SPINUP_S - t); loaded = R.balls; rec = { key, t0: t + w, t1: t + w + dur, good, balls: loaded, gotDuring: 0 }; R.volleys.push(rec);
+        return { start(t) { const w = Math.max(0, SPINUP_S - t, R.riseWait ? hive.upIn(t, atGarden(R.pose)) : 0); R.riseWait = false; loaded = R.balls; rec = { key, t0: t + w, t1: t + w + dur, good, balls: loaded, gotDuring: 0 }; R.volleys.push(rec);
           R.shooting = (R.shooting || 0) + 1; R.volley = rec;
           volley = timed(key, w + dur, end); volley.start(t); }, update: t => volley.update(t) };
       }
@@ -228,7 +232,7 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard, force) {   
           update: c.update,
         };
       }
-      case 'prune': return timed(key, 2 * (b.ms || 0) / 1000);
+      case 'prune': return timed(key, (b.ms || 0) / 1000);
       case 'jiggle': return timed(key, (b.ms || 0) / 1000);
       case 'wait': return timed(key, (b.ms || 0) / 1000);
       case 'flower': {   // R.flowerLog: when the flower was commanded down / up (the page draws the path thicker while it is down)
@@ -237,10 +241,13 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard, force) {   
       }
       case 'setFlag': return instant(t => { const f = String(b.flag || '').trim(); if (f) { R.flags.add(f); say(t, 'flag', `flag '${f}' set`, key); } });
       case 'checkHive': {   // the sim always sees the hive, so the robot's wait for one it can't see (HIVE_SEE_WAIT_S) never runs
+        // far (the side opposite the last volley): midway counts as up and the next shoot waits for it; no movement: it
+        // keeps looking until HIVE_MOVE_BY_S after that volley (robot: VisionSubsystem.waitForFarHiveCommand())
         const up = seq(b.ifUp, `${key}.ifUp`), tipped = seq(b.ifTipped, `${key}.ifTipped`); let kid = null;
-        return {
-          start(t) {
-            const g = atGarden(R.pose), read = sees(t, g), fl = String(b.remember || '').trim();
+        const reads = t => sees(t, atGarden(R.pose)) || (!!b.far && hive.comingUp(atGarden(R.pose)));
+        const until = () => b.far && R.lastVolley !== undefined ? R.lastVolley + FK.HIVE_MOVE_BY_S : -1;
+        const decide = t => {
+            const g = atGarden(R.pose), read = reads(t), fl = String(b.remember || '').trim();
             const isUp = force && force.has(key) ? force.get(key) : read;   // All paths: this way, whatever the hive reads
             // All paths: a check forced the other way sets the hive in this match that way, so the waits, checks and
             // volleys after it (both robots') follow from a hive that really reads so (2026-12-25: with the hive left as
@@ -249,9 +256,18 @@ function makeRobot(idx, name, plan, delayS, shots, hive, emit, yard, force) {   
             R.decisions.push({ key, t, up: isUp });
             if (!isUp && fl) R.flags.add(fl);
             say(t, 'check', `check hive (${sideName(g)} end): ${isUp ? 'UP → if up' : 'DOWN → if down'}${!isUp && fl ? `, flag '${fl}' set` : ''}${isUp !== read ? ` (all paths: the hive reads ${read ? 'up' : 'down'})` : ''}`, key, { up: isUp, read });
+            // notSeen up (after a wait for the partner's tip): tipped also makes the next shoot, at the other side, wait for up
+            R.riseWait = isUp ? !sees(t, g) : b.notSeen === 'up';
             kid = isUp ? up : tipped; kid.start(t);
+        };
+        // a check All paths forces UP doesn't look first: the hive is set up there and then
+        const ready = t => reads(t) || t >= until() - 1e-9 || (force && force.get(key) === true);
+        return {
+          start(t) { if (ready(t)) decide(t); else R.active.add(key); },
+          update(t) {
+            if (!kid) { if (!ready(t)) return false; R.active.delete(key); decide(t); }
+            return kid.update(t);
           },
-          update(t) { return kid.update(t); },
         };
       }
       case 'ifFlag': {

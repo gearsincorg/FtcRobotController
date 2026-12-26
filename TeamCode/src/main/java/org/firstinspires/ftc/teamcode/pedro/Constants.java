@@ -122,7 +122,15 @@ public class Constants {
         return chassis() == Chassis.PRODUCTION ? PRODUCTION_DRIVETRAIN : PROTOTYPE_DRIVETRAIN;
     }
 
+    /**
+     * True while the OctoQuad's own pose is a real field pose: set by whoever gives it one
+     * (BiobuzzRobot.setStartPose()), cleared by localizerConfig().  See BiobuzzRobot.refreshSavedPose().
+     */
+    public static boolean octoQuadHasFieldPose = false;
+
+    /** For building an OctoQuadLocalizer, whose constructor resets the OctoQuad to (0, 0, 0). */
     public static OctoQuadConfig localizerConfig() {
+        octoQuadHasFieldPose = false;
         return chassis() == Chassis.PRODUCTION ? PRODUCTION_LOCALIZER : PROTOTYPE_LOCALIZER;
     }
 

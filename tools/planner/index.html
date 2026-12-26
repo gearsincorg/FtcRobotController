@@ -300,7 +300,7 @@ const HELP = {
   shoot: 'Turn to the goal and fire everything. transferOnly = only what is already in the transfer.',
   collect: 'Wait for a full intake (timeoutMs); jiggleMs > 0 strafes side to side while waiting. push = press gently forward in pulses (30% power, 150 ms on, 100 ms coasting) until the collect ends; jiggleMs is then ignored.',
   jiggle: 'Strafe left and right for ms to shake balls into the intake (put it in a parallel with shoot to jiggle while firing).',
-  prune: 'Back up then forward (power 0-1, ms each way) to pull pollen into the intake.',
+  prune: 'Back up (power 0-1, for ms) and stop, to pull pollen into the intake.',
   flower: 'Move the flower servo.', wait: 'Pause.',
   checkHive: 'Branch on the hive tilt at this moment: the if up blocks, or the if down blocks. remember (optional): a flag name that is SET when the hive is down, so a later If flag block can act on it. If the camera cannot see the hive it waits up to 0.5 s for it, then counts it as tipped. notSeen: up = count it as up instead, with no wait.',
   setFlag: 'Set a named flag (it stays set for the rest of the run). Test it later with an If flag block. Flags start not set.',
@@ -800,7 +800,7 @@ function simulate() {
       case 'collect':
         if (b.push && b.jiggleMs > 0) out.warn.push({ text: 'collect: push and jiggle are both on; the robot only pushes', b });
         return { pos, time: FIELDKIT.collectTime(b) };   // measured.js, else its timeout
-      case 'prune': return { pos, time: 2 * (b.ms || 0) / 1000 };
+      case 'prune': return { pos, time: (b.ms || 0) / 1000 };
       case 'jiggle': return { pos, time: (b.ms || 0) / 1000 };
       case 'wait': return { pos, time: (b.ms || 0) / 1000 };
       case 'waitHiveUp': case 'waitHiveDown': return { pos, time: (b.timeoutMs || 0) / 1000 };
@@ -816,7 +816,7 @@ function simulate() {
         const c = run(b.ifTipped, pos, tipped ? takenAlt : 2, out, at, tipped ? gh : []), fTp = flags;
         flags = tipped ? fTp : fUp;
         const t = tipped ? c : a;
-        return { pos: t.pos, time: t.time, worst: Math.max(a.worst, c.worst) + (b.notSeen === 'up' ? 0 : FIELDKIT.HIVE_SEE_WAIT_S), ghosts: ghostsAfter(t, tipped ? a : c) };
+        return { pos: t.pos, time: t.time, worst: (b.notSeen === 'up' ? Math.max(a.worst, c.worst + FIELDKIT.HIVE_RISE_WAIT_S) : Math.max(a.worst + FIELDKIT.HIVE_RISE_WAIT_S, c.worst)) + (b.notSeen === 'up' ? 0 : b.far ? FIELDKIT.HIVE_FAR_WAIT_S : FIELDKIT.HIVE_SEE_WAIT_S), ghosts: ghostsAfter(t, tipped ? a : c) };
       }
       case 'setFlag': {
         const fl = String(b.flag || '').trim();

@@ -86,6 +86,9 @@ import java.util.Locale;
  *   drive_limit       Foresight's speed limit now, in/s (GoToCommand's slow-down ramp); -1 = no limit
  *   drive_target      Foresight's target speed from its last path update, in/s (negative: braking back)
  *   drive_braking     1 while Foresight is in its braking phase (both keep their last value while holding)
+ *   hive_side         the side of the hive the tilt is read from: AUDIENCE, SCORING, empty = not seen
+ *   hive_roll         that cluster's roll, deg (near 0 on the robot's side, 90 and more is rejected; 0 = not seen)
+ *   hive_mirrored     1 while the latest frame gave the mirrored pose, which is ignored (the tilt is the held one)
  */
 public class ShooterLog {
 
@@ -105,7 +108,8 @@ public class ShooterLog {
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
             + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms,"
             + "hive_tilt_deg,hive_up,hive_seen,hive_check,hive_checks,"
-            + "drive_limit,drive_target,drive_braking";
+            + "drive_limit,drive_target,drive_braking,"
+            + "hive_side,hive_roll,hive_mirrored";
 
     private final OpMode opMode;
     private final Mode   mode;
@@ -191,7 +195,7 @@ public class ShooterLog {
         Foresight foresight = (Foresight) drive.algorithm();
         double limit = foresight.config.maxVelocityConstraint.get();
         return String.format(Locale.US,
-                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d,%d,%.1f,%.1f,%d",
+                ",%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%.2f,%.2f,%.1f,%.1f,%.3f,%.2f,%.2f,%.2f,%.1f,%d,%d,%d,%d,%.1f,%.1f,%d,%s,%.1f,%d",
                 Math.toDegrees(shooter.getTurretTargetRad()), Math.toDegrees(shooter.getactualTurretRad()),
                 Math.toDegrees(shooter.getTurretWantRad()), shooter.getTurretPower(),
                 shooter.getTurretPTerm(), shooter.getTurretITerm(), shooter.getTurretDTerm(),
@@ -201,7 +205,8 @@ public class ShooterLog {
                 shooter.getPoseAgeMs(), shooter.getPoseUpdateMs(), lastRowMs,
                 vision.getTiltAngleDeg(), b(vision.isHiveUp()), b(vision.hasTarget()),
                 vision.getLastHiveCheck(), vision.getHiveCheckCount(),
-                Double.isInfinite(limit) ? -1.0 : limit, foresight.targetVelocity(), b(foresight.isBraking()));
+                Double.isInfinite(limit) ? -1.0 : limit, foresight.targetVelocity(), b(foresight.isBraking()),
+                vision.getHiveSide(), vision.getHiveRollDeg(), b(vision.isPoseMirrored()));
     }
 
     /** "shooter_log/<file> (n rows)", or why it isn't logging. */

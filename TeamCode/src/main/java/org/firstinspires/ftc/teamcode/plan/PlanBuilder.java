@@ -38,6 +38,11 @@ import org.json.JSONObject;
  *   wait       ms (1000)
  *   checkHive  ifUp [blocks], ifTipped [blocks] (required): branch on the hive tilt right now; if the
  *              hive isn't seen, first waits up to HIVE_SEE_WAIT_MS for it (not with notSeen "up");
+ *              far (true / false, default false): this is the opposite side to the one last shot at.  A
+ *              hive seen MIDWAY is moving: far, it is coming up and counts as up, and the next shoot waits
+ *              for it to get there; not far, it is going down and counts as tipped (before our first
+ *              volley its direction decides).  A far check that sees no movement keeps looking until
+ *              HIVE_MOVE_BY_MS after the last volley (VisionSubsystem.checkHive(), waitForFarHiveCommand());
  *              remember (flag name, optional): that flag is SET when the hive is tipped;
  *              notSeen ("tipped" default, or "up"): what a hive the camera can't see counts as
  *   setFlag    flag (name, required): set the named flag (it stays set for the rest of the run; flags start not set)
@@ -109,11 +114,20 @@ public class PlanBuilder {
             }
             // shoot, collect, jiggle, prune and waitHiveUp leave a line in the auto event log (LoggedCommand), with
             // how long they took, for calibrating Stinger's block times (python tools/shotlog.py --times)
+            // A shoot after a checkHive that saw the hive coming up first waits for the hive to be up.  It has its own line in the
+            // log (hiverise), so the shoot's time stays the volley's own.
             case "shoot":
-                return logged(robot, "shoot", b, b.optBoolean("transferOnly", false)
-                        ? robot.aimAndShootTransferOnlyCommand()
-                        : robot.aimAndShootCommand(b.optLong("minShootTimeMs", 0)),
-                        () -> robot.intake.isEmpty() ? "empty" : "left " + robot.intake.ballCount());
+                return new SequentialCommandGroup(
+                        new ConditionalCommand(
+                                logged(robot, "hiverise", b, robot.vision.waitForRisenHiveCommand(),
+                                        () -> robot.vision.isHiveUp() ? "up" : "timed out"),
+                                new InstantCommand(),
+                                robot.vision::isRisePending),
+                        logged(robot, "shoot", b, b.optBoolean("transferOnly", false)
+                                ? robot.aimAndShootTransferOnlyCommand()
+                                : robot.aimAndShootCommand(b.optLong("minShootTimeMs", 0)),
+                                () -> robot.intake.isEmpty() ? "empty" : "left " + robot.intake.ballCount()),
+                        new InstantCommand(robot.vision::noteVolleyEnd));
             case "collect": {
                 long timeout = b.optLong("timeoutMs", 2000);
                 int jiggle = b.optInt("jiggleMs", 0);
@@ -145,18 +159,23 @@ public class PlanBuilder {
                 if (!remember.isEmpty())
                     tipped = new SequentialCommandGroup(new InstantCommand(() -> flags.add(remember)), tipped);
                 boolean notSeenAsUp = "up".equals(b.optString("notSeen", "tipped"));
+                boolean far = b.optBoolean("far", false);
                 long[] startNs = { System.nanoTime() };
                 Command decide = new ConditionalCommand(
                         sequence(robot, flags, b.getJSONArray("ifUp")),
                         tipped,
                         // vision.checkHive() plus a line in the auto event log
-                        () -> robot.checkHiveLogged(notSeenAsUp, (System.nanoTime() - startNs[0]) / 1_000_000L));
+                        () -> robot.checkHiveLogged(notSeenAsUp, far, (System.nanoTime() - startNs[0]) / 1_000_000L));
                 // notSeen "up" follows a waitHiveDown, which has already done the waiting.
                 if (notSeenAsUp)
                     return new SequentialCommandGroup(new InstantCommand(() -> startNs[0] = System.nanoTime()), decide);
+                if (far)
+                    return new SequentialCommandGroup(new InstantCommand(() -> startNs[0] = System.nanoTime()),
+                            robot.vision.waitForFarHiveCommand(), decide);
                 return new SequentialCommandGroup(
                         new InstantCommand(() -> startNs[0] = System.nanoTime()),
                         robot.vision.waitForSeenCommand(VisionSubsystem.HIVE_SEE_WAIT_MS),
+                        robot.vision.waitForHiveMotionCommand(),
                         decide);
             }
             case "setFlag": {
@@ -179,7 +198,7 @@ public class PlanBuilder {
             case "waitHiveDown": {
                 long timeout = b.optLong("timeoutMs", 0);
                 return logged(robot, "waithivedown", b, robot.vision.waitForSeenDownCommand(timeout),
-                        () -> robot.vision.getHiveState() == VisionSubsystem.HiveState.DOWN ? "down" : "timed out");
+                        () -> robot.vision.isTipConfirmed() ? "down" : "timed out");
             }
             case "parallel": {
                 JSONArray kids = b.getJSONArray("blocks");

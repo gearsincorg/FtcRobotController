@@ -155,7 +155,7 @@ function walk(plan) {
       case 'shoot': shots.push({ x: pos.x, y: pos.y, best }); return { pos, t: Math.max(FK.SHOOT_S, (b.minShootTimeMs || 0) / 1000) };
       case 'collect': case 'waitHiveUp': case 'waitHiveDown': return { pos, t: (b.timeoutMs || 0) / 1000 };
       case 'wait': case 'jiggle': return { pos, t: (b.ms || 0) / 1000 };
-      case 'prune': return { pos, t: 2 * (b.ms || 0) / 1000 };
+      case 'prune': return { pos, t: (b.ms || 0) / 1000 };
       case 'flower': return { pos, t: 0.2 };
       case 'setFlag': if (b.flag) flags.add(String(b.flag).trim()); return { pos, t: 0 };
       case 'checkHive': {   // best: up, or down where the plan says so (a "remember" flag is only set when down)

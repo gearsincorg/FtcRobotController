@@ -200,9 +200,9 @@ public class GFORCE_Teleop extends CommandOpMode {
                                                  : "center by hand, D-pad left zeroes (after START: Touchpad + D-pad down re-zeroes from the sensor)");
         telemetry.addData("Start pose", poseAutoReset
                 ? "none saved (no auto run): reset to the auto start"
-                : String.format(java.util.Locale.US, "from last run: x %.1f  y %.1f  hdg %.0f",
+                : String.format(java.util.Locale.US, "from last run: x %.1f  y %.1f  hdg %.0f  (%s)",
                         robot.drive.pose().x(), robot.drive.pose().y(),
-                        Math.toDegrees(robot.drive.pose().heading())));
+                        Math.toDegrees(robot.drive.pose().heading()), BiobuzzRobot.savedPoseStatus));
         telemetry.update();
     }
 

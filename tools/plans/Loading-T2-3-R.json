@@ -228,7 +228,7 @@
             {
               "type": "shoot",
               "minShootTimeMs": 0,
-              "transferOnly": true,
+              "transferOnly": false,
               "move": "g8",
               "part": "shoot"
             },
@@ -327,8 +327,8 @@
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 52,
-                      "y": 52
+                      "x": 39,
+                      "y": 47
                     },
                     {
                       "x": 20,
@@ -366,7 +366,7 @@
             {
               "type": "shoot",
               "minShootTimeMs": 0,
-              "transferOnly": true,
+              "transferOnly": false,
               "move": "g12",
               "part": "shoot"
             },
@@ -607,26 +607,26 @@
                 {
                   "type": "goto",
                   "label": "",
-                  "point": "Top flower",
-                  "pointId": "p8",
+                  "point": "Top flower Shot",
+                  "pointId": "p19",
                   "x": 48,
-                  "y": 129.8,
+                  "y": 122,
                   "headingDeg": 90,
                   "maxSpeed": 0,
                   "via": [
                     {
-                      "x": 28,
-                      "y": 84
+                      "x": 39,
+                      "y": 47
                     },
                     {
-                      "x": 48,
-                      "y": 110
+                      "x": 20,
+                      "y": 104
                     }
                   ],
                   "timeoutMs": 4200,
-                  "untilStopped": true,
                   "move": "g33",
-                  "part": "in"
+                  "part": "goto",
+                  "untilStopped": true
                 }
               ],
               "move": "g33",
@@ -634,10 +634,25 @@
             },
             {
               "type": "shoot",
-              "minShootTimeMs": 1500,
+              "minShootTimeMs": 0,
               "transferOnly": false,
               "move": "g33",
               "part": "shoot1"
+            },
+            {
+              "type": "goto",
+              "label": "",
+              "point": "Top flower",
+              "pointId": "p8",
+              "x": 48,
+              "y": 129.8,
+              "headingDeg": 90,
+              "maxSpeed": 0,
+              "via": [],
+              "timeoutMs": 2400,
+              "untilStopped": true,
+              "move": "g33",
+              "part": "in"
             },
             {
               "type": "collect",
@@ -648,16 +663,9 @@
               "part": "collect"
             },
             {
-              "type": "prune",
-              "power": 0.4,
-              "ms": 250,
-              "move": "g33",
-              "part": "prune"
-            },
-            {
               "type": "shoot",
               "minShootTimeMs": 0,
-              "transferOnly": true,
+              "transferOnly": false,
               "move": "g33",
               "part": "shoot"
             },
@@ -1076,7 +1084,7 @@
                 {
                   "type": "shoot",
                   "minShootTimeMs": 0,
-                  "transferOnly": true,
+                  "transferOnly": false,
                   "move": "g23",
                   "part": "shoot"
                 },
@@ -1175,8 +1183,8 @@
                       "maxSpeed": 0,
                       "via": [
                         {
-                          "x": 52,
-                          "y": 52
+                          "x": 39,
+                          "y": 47
                         },
                         {
                           "x": 20,
@@ -1214,7 +1222,7 @@
                 {
                   "type": "shoot",
                   "minShootTimeMs": 0,
-                  "transferOnly": true,
+                  "transferOnly": false,
                   "move": "g27",
                   "part": "shoot"
                 },
@@ -1512,7 +1520,7 @@
             {
               "id": "g33",
               "move": "topFlowerCycle",
-              "firstShot": "atFlower",
+              "firstShot": "outside",
               "approach": "direct"
             },
             {

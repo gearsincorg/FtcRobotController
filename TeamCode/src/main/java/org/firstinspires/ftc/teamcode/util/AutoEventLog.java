@@ -26,7 +26,7 @@ import java.util.Locale;
  *
  * CSV columns: t_s,event,label,how,ms,x,y,h,tx,ty,th,err_in,note
  *   t_s      seconds since the plan started (START, before any menu delay)
- *   event    plan / goto / hive / spinup / shoot / collect / jiggle / prune / waithive / waithivedown
+ *   event    plan / goto / hive / spinup / shoot / collect / jiggle / prune / waithive / waithivedown / hiverise
  *   label    goto: the leg's label (point name); hive: "check"; plan: the plan name; a block: its move part, if any
  *   how      goto: arrived / stopped (untilStopped) / timed out / already there; hive: up / tipped;
  *            shoot: empty (all fired) / left N (balls still in) ; collect: full / timed out; waithive: up / timed out; waithivedown: down / timed out;
@@ -91,10 +91,12 @@ public class AutoEventLog {
 
     public boolean started() { return startMs >= 0; }
 
-    /** A checkHive block decided. */
-    public void hiveCheck(boolean up, double tiltDeg, long waitedMs, double x, double y, double hDeg) {
-        add(String.format(Locale.US, "%.2f,hive,check,%s,%d,%.1f,%.1f,%.0f,,,,,tilt %.1f",
-                t(), up ? "up" : "tipped", waitedMs, x, y, hDeg, tiltDeg));
+    /** A checkHive block decided.  midway: seen moving, now or in the last second.  far: the side opposite the last volley. */
+    public void hiveCheck(boolean up, boolean midway, boolean far, double tiltDeg, String side, double rollDeg,
+                          long waitedMs, double x, double y, double hDeg) {
+        add(String.format(Locale.US, "%.2f,hive,check,%s,%d,%.1f,%.1f,%.0f,,,,,tilt %.1f%s",
+                t(), up ? "up" : "tipped", waitedMs, x, y, hDeg, tiltDeg,
+                (midway ? " midway" : "") + (far ? " far" : "") + (side.isEmpty() ? "" : String.format(Locale.US, " %s roll %.0f", side, rollDeg))));
     }
 
     private double t() {

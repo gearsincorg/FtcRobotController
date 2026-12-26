@@ -88,8 +88,14 @@ public class VisionSubsystem extends SubsystemBase {
     private int exposureMs = EXPOSURE_MS;
     private int gainValue  = GAIN;
 
-    // Ignore clusters that are seen from behind.
+    // Ignore the cluster on the far side of the hive: seen from this end its tags are upside down.  Looking at
+    // the hive side-on both sides are rolled near 90, so findCluster() also takes the smaller roll of two.
     private static final double MAX_ABS_ROLL = 90;
+    // A tilt below this is the mirrored answer (2026-12-26): the four tags are in one plane, so the pose has two
+    // solutions that fit the picture nearly as well, and noise flips between them (5 <-> -76 deg at Garden
+    // start, 2 <-> -30 at Top flower Shot).  Not a real tilt: the last good reading is kept instead.  At rest,
+    // real tilts went down to -6 and mirrored ones were all below -26.
+    public static double MIN_REAL_TILT_DEG = -15;
     private final double MAX_SPEED = 0.3;
 
     private final OpMode opMode;
@@ -106,7 +112,44 @@ public class VisionSubsystem extends SubsystemBase {
     // A plan's checkHive waits up to this long for a cluster that isn't seen before it counts as tipped
     // (waitForSeenCommand()).  tools/planner/field.js and tools/playbook/check.py have a copy
     // (HIVE_SEE_WAIT_S) for the worst-case times.
-    public static final long HIVE_SEE_WAIT_MS = 500;
+    public static final long HIVE_SEE_WAIT_MS = 300;
+
+    // What a hive seen part way means to a plan's checkHive (2026-12-26, Mr Phil; rule HC4; NOT yet run on the
+    // robot).  The hive never rests part way, so MIDWAY (tilt TILT_THRESHOLD_DEG .. MIDWAY_MAX_TILT_DEG) means it
+    // is moving, and after a volley of ours that the volley tipped it:
+    //   checking the side just shot at:                 it is going down, so it counts as tipped
+    //   checking the opposite side (the block's "far"): it is coming up, so it counts as up, and the next shoot
+    //                                                   waits for it to be all the way up (waitForRisenHiveCommand())
+    //   no volley of ours yet (the partner moved it):   the direction decides, isHiveRising()
+    // At rest a tipped hive reads 55-59 and an up one 2-8.
+    public static double MIDWAY_MAX_TILT_DEG = 50;
+    // The camera often loses the hive while the robot turns: midway this recently and not seen now is still midway.
+    public static final long MIDWAY_MEMORY_MS = 1000;
+    // A far check that sees no movement yet keeps looking until this long after our last volley ended, then calls it
+    // not tipped: an untouched hive started to move 2.5-3.5 s after the volley and was up a bit over 5 s after it.
+    // tools/planner/field.js has the most this adds to a check (HIVE_FAR_WAIT_S; check.py has a copy).
+    public static final long HIVE_MOVE_BY_MS = 5500;
+    // isHiveRising(): the tilt fell this much over the last RISE_WINDOW_MS.
+    public static double RISE_MIN_DROP_DEG = 3;
+    private static final long RISE_WINDOW_MS = 600;     // readings compared: the newest and the oldest this far back
+    private static final long RISE_MIN_SPAN_MS = 200;   // closer together than this: can't tell yet
+    public static final long RISE_LOOK_MS = 250;        // how long a check watches when it can't tell yet
+    // The shoot after a "midway, coming up" check waits at most this long, counted from the check, then shoots anyway
+    // (49 deg to up took about 1.5 s).  tools/planner/field.js and tools/playbook/check.py have a copy
+    // (HIVE_RISE_WAIT_S) for the worst-case times.
+    public static final long HIVE_RISE_WAIT_MS = 2500;
+    private long lastMidwayNs = 0;                      // when the hive was last seen midway (0 = never)
+    // Waiting for the partner to tip our side (waitHiveDown): this many camera frames in a row must show it tilted
+    // TILT_THRESHOLD_DEG or more, so one bad pose doesn't send the robot off (about 0.07 s a frame).
+    private static final int TIPPED_FRAMES = 2;
+    private int tippedFrames = 0;                       // frames in a row so far (an unseen hive neither adds nor clears)
+    private long tippedFrameNs = 0;                     // the last frame counted
+    private long lastVolleyNs = 0;                      // when our last volley ended (0 = none yet this run)
+    private final java.util.ArrayDeque<double[]> tiltHistory = new java.util.ArrayDeque<>();   // {time ms, tilt deg}, oldest first
+    private String historySide = "";                    // the cluster those readings are from
+    private boolean mirrored = false;                   // the latest frame's pose was the mirrored answer (ignored)
+    private boolean risePending = false;                // the last check said "coming up" and no shoot has waited for it yet
+    private long riseDeadlineNs = 0;
 
     // Hive tilt (getTiltAngleDeg(): degrees the hive has tipped from up, measured against gravity, so
     // the same from any viewing angle; + = tipping down).  waitForTipUpCommand() waits for the tilt to
@@ -370,33 +413,110 @@ public class VisionSubsystem extends SubsystemBase {
         return getTiltAngleDeg() < TILT_THRESHOLD_DEG;
     }
 
-    /** What the camera says about the hive: the cluster not seen, or seen and up, or seen and tipped down. */
-    public enum HiveState { NOT_SEEN, UP, DOWN }
+    /** What the camera says about the hive: the cluster not seen, or seen up, midway (moving) or tipped down. */
+    public enum HiveState { NOT_SEEN, UP, MIDWAY, DOWN }
 
     /**
-     * The hive state, keeping "not seen" apart from "down" (isHiveUp() counts both as not up, which is what a
-     * plan's checkHive wants).  Same cluster, hold window and threshold as isHiveUp(): UP exactly when
-     * isHiveUp() is true.
+     * The hive state right now.  Same cluster, hold window and threshold as isHiveUp(): UP exactly when isHiveUp()
+     * is true.  MIDWAY is moving, up or down (see MIDWAY_MAX_TILT_DEG).
      */
     public HiveState getHiveState() {
         if (targetCluster == null) return HiveState.NOT_SEEN;
-        return (hiveTiltDeg(targetCluster.ftcPose) < TILT_THRESHOLD_DEG) ? HiveState.UP : HiveState.DOWN;
+        double tilt = hiveTiltDeg(targetCluster.ftcPose);
+        return tilt < TILT_THRESHOLD_DEG ? HiveState.UP : tilt < MIDWAY_MAX_TILT_DEG ? HiveState.MIDWAY : HiveState.DOWN;
     }
 
-    /**
-     * The test a plan's checkHive block runs when it starts: isHiveUp(), remembered for the shooter log
-     * (getLastHiveCheck(), getHiveCheckCount()) so a log shows what each check decided.
-     */
+    /** Count camera frames in a row that show the hive tipping or tipped (see TIPPED_FRAMES). */
+    private void countTipped(AprilTagClusterDetection found) {
+        if (!found.metadata.name.equals(historySide)) tippedFrames = 0;   // the other side of the hive
+        if (hiveTiltDeg(found.ftcPose) < TILT_THRESHOLD_DEG) tippedFrames = 0;
+        else if (found.frameAcquisitionNanoTime != tippedFrameNs) tippedFrames++;
+        tippedFrameNs = found.frameAcquisitionNanoTime;
+    }
+
+    /** The hive was seen tipping or tipped in the last TIPPED_FRAMES frames that saw it. */
+    public boolean isTipConfirmed() { return tippedFrames >= TIPPED_FRAMES; }
+
+    /** Keep the recent tilt readings.  The same reading again is the same camera frame, so it isn't added. */
+    private void noteTilt(double nowMs, double tilt, String side) {
+        if (!side.equals(historySide)) tiltHistory.clear();   // the other side of the hive: never compare the two
+        historySide = side;
+        while (!tiltHistory.isEmpty() && nowMs - tiltHistory.peekFirst()[0] > RISE_WINDOW_MS) tiltHistory.pollFirst();
+        if (tilt >= TILT_THRESHOLD_DEG && tilt < MIDWAY_MAX_TILT_DEG) lastMidwayNs = System.nanoTime();
+        if (tilt > 75) return;   // a bad pose (mirrored ones never get here, see updateTarget())
+        if (tiltHistory.isEmpty() || tiltHistory.peekLast()[1] != tilt) tiltHistory.addLast(new double[] { nowMs, tilt });
+    }
+
+    /** The hive is seen midway between up and tipped, so it is moving. */
+    private boolean isHivePartWay() {
+        return getHiveState() == HiveState.MIDWAY;
+    }
+
+    /** Midway now, or not seen now but midway within the last MIDWAY_MEMORY_MS. */
+    public boolean isHiveMidway() {
+        HiveState st = getHiveState();
+        return st == HiveState.MIDWAY || (st == HiveState.NOT_SEEN && lastMidwayNs != 0
+                && System.nanoTime() - lastMidwayNs < MIDWAY_MEMORY_MS * 1_000_000L);
+    }
+
+    /** A volley of ours has just ended (a plan's shoot block calls this): checks know the hive may be moving. */
+    public void noteVolleyEnd() { lastVolleyNs = System.nanoTime(); }
+
+    /** Part way, but not enough readings yet to say which way it is moving. */
+    private boolean isHiveMotionUnknown() {
+        return isHivePartWay() && (tiltHistory.isEmpty()
+                || tiltHistory.peekLast()[0] - tiltHistory.peekFirst()[0] < RISE_MIN_SPAN_MS);
+    }
+
+    /** True when the hive is seen part way and on its way up (see RISE_MIN_DROP_DEG). */
+    public boolean isHiveRising() {
+        return isHivePartWay() && !isHiveMotionUnknown()
+                && tiltHistory.peekFirst()[1] - tiltHistory.peekLast()[1] >= RISE_MIN_DROP_DEG;
+    }
+
+    /** Which side of the hive the tilt is read from: "AUDIENCE", "SCORING", or "" when not seen. */
+    public String getHiveSide() {
+        if (targetCluster == null) return "";
+        String n = targetCluster.metadata.name;
+        return n.contains("AUDIENCE") ? "AUDIENCE" : n.contains("SCORING") ? "SCORING" : n;
+    }
+
+    /** Roll of the cluster the tilt is read from, degrees (0 when not seen): near 0 on our side, near 180 on the far side. */
+    public double getHiveRollDeg() { return targetCluster == null ? 0 : targetCluster.ftcPose.roll; }
+
+    /** True when the latest frame gave the mirrored pose, which is ignored (MIN_REAL_TILT_DEG). */
+    public boolean isPoseMirrored() { return mirrored; }
+
+    /** True from a checkHive that saw the hive coming up (midway) until a shoot has waited for it (or the next check). */
+    public boolean isRisePending() { return risePending; }
+
+    /** checkHive(false, false): the side just shot at, not seen counts as tipped. */
     public boolean checkHive() {
-        return checkHive(false);
+        return checkHive(false, false);
     }
 
     /**
-     * Same; notSeenAsUp: a hive that isn't seen counts as up instead of tipped (a plan's checkHive with
-     * notSeen "up": after a waitHiveDown, not seen must not read as "the partner tipped it").
+     * The test a plan's checkHive block runs: true = up, or on its way up.  What midway means is explained at
+     * MIDWAY_MAX_TILT_DEG.  The result is remembered for the shooter log (getLastHiveCheck(), getHiveCheckCount()).
+     * notSeenAsUp (notSeen "up", the check after a waitHiveDown): only a confirmed tip (isTipConfirmed()) counts as
+     * tipped; not seen, or one odd frame, must not read as "the partner tipped it".  Tipped: the next shoot, at the
+     * other side, first waits for that side to be up, at most HIVE_RISE_WAIT_MS from when that shoot starts.
+     * far: this is the opposite side to the one we last shot at.
      */
-    public boolean checkHive(boolean notSeenAsUp) {
-        boolean up = notSeenAsUp ? getHiveState() != HiveState.DOWN : isHiveUp();
+    public boolean checkHive(boolean notSeenAsUp, boolean far) {
+        if (notSeenAsUp) {
+            boolean tipped = isTipConfirmed();
+            risePending = tipped;
+            if (tipped) riseDeadlineNs = Long.MAX_VALUE;   // no deadline from here: the drive over takes longer than that
+            lastHiveCheck = tipped ? 0 : 1;
+            hiveChecks++;
+            return !tipped;
+        }
+        boolean midway = isHiveMidway();
+        boolean comingUp = midway && (far || (lastVolleyNs == 0 && isHiveRising()));
+        boolean up = isHiveUp() || comingUp;
+        risePending = comingUp;
+        if (comingUp) riseDeadlineNs = System.nanoTime() + HIVE_RISE_WAIT_MS * 1_000_000L;
         lastHiveCheck = up ? 1 : 0;
         hiveChecks++;
         return up;
@@ -500,19 +620,24 @@ public class VisionSubsystem extends SubsystemBase {
         if (visionPortal != null) visionPortal.close();
     }
 
-    /** The cluster of our alliance colour seen from the front in the latest frame, or null.  No hold. */
+    /**
+     * The cluster of our alliance colour on the robot's side of the hive in the latest frame, or null.  No hold.
+     * The far side is upside down from here (roll 90 or more); if both sides pass, the smaller roll wins.
+     */
     private AprilTagClusterDetection findCluster() {
         if (aprilTag == null) return null;
+        AprilTagClusterDetection best = null;
         for (AprilTagDetection detection : aprilTag.getDetections()) {
             if (detection instanceof AprilTagClusterDetection) {
                 AprilTagClusterDetection cluster = (AprilTagClusterDetection) detection;
                 if (cluster.metadata.name.contains(targetName) &&
-                    Math.abs(cluster.ftcPose.roll) < MAX_ABS_ROLL) {
-                    return cluster;
+                    Math.abs(cluster.ftcPose.roll) < MAX_ABS_ROLL &&
+                    (best == null || Math.abs(cluster.ftcPose.roll) < Math.abs(best.ftcPose.roll))) {
+                    best = cluster;
                 }
             }
         }
-        return null;
+        return best;
     }
 
     /**
@@ -541,7 +666,8 @@ public class VisionSubsystem extends SubsystemBase {
         if (isWaitingForFrame()) return "waiting for a frame";
         AprilTagClusterDetection c = findCluster();
         return (c == null) ? "not seen (" + targetName + ")"
-                : String.format("%s  tilt %5.1f  ang %5.1f  (pitch %5.1f yaw %5.1f) rng %4.1f",
+                : (hiveTiltDeg(c.ftcPose) < MIN_REAL_TILT_DEG ? "MIRRORED (ignored) " : "")
+                + String.format("%s  tilt %5.1f  ang %5.1f  (pitch %5.1f yaw %5.1f) rng %4.1f",
                         c.metadata.name, hiveTiltDeg(c.ftcPose), hiveAngleDeg(c.ftcPose),
                         c.ftcPose.pitch, c.ftcPose.yaw, c.ftcPose.range);
     }
@@ -549,15 +675,20 @@ public class VisionSubsystem extends SubsystemBase {
     private void updateTarget() {
         if (aprilTag == null || !aprilTagSwitch.hasResults()) {
             targetCluster = null;   // finder off or no frame yet: nothing to hold
+            mirrored = false;
             return;
         }
 
         AprilTagClusterDetection found = findCluster();
+        mirrored = found != null && hiveTiltDeg(found.ftcPose) < MIN_REAL_TILT_DEG;
+        if (mirrored) found = null;   // as if not seen: the last good reading is held for LOST_TIMEOUT_MS
 
         long now = System.nanoTime();
         if (found != null) {
             targetCluster = found;
             lastSeenNs = now;
+            countTipped(found);   // before noteTilt(), which updates historySide
+            noteTilt(now / 1e6, hiveTiltDeg(found.ftcPose), found.metadata.name);
         } else if (targetCluster != null && (now - lastSeenNs) > LOST_TIMEOUT_MS * 1_000_000L) {
             targetCluster = null;   // gone for longer than the window: really lost
         }
@@ -664,13 +795,14 @@ public class VisionSubsystem extends SubsystemBase {
     }
 
     /**
-     * Wait until the hive is SEEN tipped down (getHiveState() DOWN), for a plan's waitHiveDown block
+     * Wait until the hive is SEEN tipped down (isTipConfirmed(): midway or down, TIPPED_FRAMES frames in a row), for a plan's waitHiveDown block
      * (2026-12-15: the robot waits at its own end for the partner to tip that side).  Unlike
      * waitForTipDownCommand(), losing the cluster does NOT end it, so a hive the camera can't see
      * never reads as tipped.  timeoutMs 0 = wait for ever.
      */
     public Command waitForSeenDownCommand(long timeoutMs) {
-        Command c = waitForTilt(() -> getHiveState() == HiveState.DOWN);
+        // midway counts too: the side we wait at was up, so it is going down
+        Command c = waitForTilt(this::isTipConfirmed);
         return timeoutMs > 0 ? c.withTimeout(timeoutMs) : c;
     }
 
@@ -681,6 +813,48 @@ public class VisionSubsystem extends SubsystemBase {
      */
     public Command waitForSeenCommand(long timeoutMs) {
         return waitForTilt(() -> aprilTag == null || getHiveState() != HiveState.NOT_SEEN).withTimeout(timeoutMs);
+    }
+
+    /**
+     * Watch a hive that is seen part way until there are enough readings to say which way it is moving, at most
+     * RISE_LOOK_MS.  Ends at once when it is up, tipped, not seen, or already known, and when we have shot a volley:
+     * midway then needs no direction.
+     */
+    public Command waitForHiveMotionCommand() {
+        return waitForTilt(() -> aprilTag == null || lastVolleyNs != 0 || !isHiveMotionUnknown()).withTimeout(RISE_LOOK_MS);
+    }
+
+    /**
+     * Before a far checkHive: look for the hive to be up or midway, until HIVE_MOVE_BY_MS after our last volley ended,
+     * and at least HIVE_SEE_WAIT_MS if it isn't seen.  Not longer than that with no camera or no frames.  AprilTags
+     * must be on (auto keeps them on for the whole run).
+     */
+    public Command waitForFarHiveCommand() {
+        long[] startNs = { 0 };
+        return new SequentialCommandGroup(
+                new InstantCommand(() -> startNs[0] = System.nanoTime()),
+                new WaitUntilCommand(() -> {
+                    if (isHiveUp() || isHiveMidway()) return true;
+                    long now = System.nanoTime();
+                    boolean looked = getHiveState() != HiveState.NOT_SEEN
+                            || now - startNs[0] >= HIVE_SEE_WAIT_MS * 1_000_000L;
+                    boolean lateEnough = lastVolleyNs == 0 || isWaitingForFrame()
+                            || now - lastVolleyNs >= HIVE_MOVE_BY_MS * 1_000_000L;
+                    return looked && lateEnough;
+                }));
+    }
+
+    /**
+     * After a "coming up" check, or a partner's tip (checkHive(true, ...)): wait until the hive is up, or HIVE_RISE_WAIT_MS after that check.  A plan's
+     * shoot runs this first when isRisePending().
+     */
+    public Command waitForRisenHiveCommand() {
+        return waitForTilt(() -> {
+            boolean done = isHiveUp()
+                    || (riseDeadlineNs != Long.MAX_VALUE && System.nanoTime() - riseDeadlineNs >= 0);
+            if (done) risePending = false;
+            return done;
+        }).withTimeout(HIVE_RISE_WAIT_MS);
     }
 
     /**

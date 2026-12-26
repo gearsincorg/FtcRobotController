@@ -257,15 +257,15 @@ function expand(goals, points) {
     if (h.source !== 'topFlower') flushShot(st, out);
     st.used.push(h.source);
     if (h.source === 'topFlower') {
-      // already at Top flower Shot / Loading shot 1: lower the flower there; from anywhere else (or with a volley still
-      // to shoot, which is then shot at the flower) the cycle drives straight to the flower, with no stop at Top flower
-      // Shot (2026-12-14, Mr Phil: was a cross / goto / shot there, then a short run in)
+      // already at Top flower Shot / Loading shot 1: lower the flower there; from anywhere else the cycle drives
+      // straight to the flower, with no stop at Top flower Shot (2026-12-14, Mr Phil), unless a volley is still to be
+      // shot: then it stops there, shoots, and runs in with the intake running (2026-12-26, Mr Phil, rule TP2)
       const shotFirst = !!st.flowerShot; st.flowerShot = false;
       const there = !shotFirst && (st.at === 'topFlowerShot' || st.at === 'loadingShot1');
       if (there && !st.flowerDown) out.push(mv({ move: 'flower', position: 'down' }));
-      out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: shotFirst ? 'atFlower' : 'no' }, there ? {} : { approach: 'direct' },
+      out.push(mv(Object.assign({ move: 'topFlowerCycle', firstShot: shotFirst ? 'outside' : 'no' }, there ? {} : { approach: 'direct' },
         hold ? { shoot: 'no' } : {})));
-      // the double shoot ends at the flower (its second volley is fired where the prune leaves the robot, 2026-12-24,
+      // the double shoot ends at the flower (its second volley is fired where it collected, 2026-12-24,
       // Mr Phil); any other cycle drives out to Top flower Shot
       st.at = shotFirst && !hold ? 'topFlower' : 'topFlowerShot'; st.flowerDown = false; st.here = null;
       return !hold;
@@ -301,8 +301,8 @@ function expand(goals, points) {
     }
     const down = downAfter && spot === 'topFlowerShot' && spot !== st.at;
     if (down) {
-      // the Top flower cycle comes next: shoot at the flower instead, so the robot drives straight there with no stop
-      // at Top flower Shot (2026-12-14, Mr Phil); harvestMoves() takes it up (flushShot() if something else comes first)
+      // the Top flower cycle comes next: leave the volley to it (its first shot, at Top flower Shot, 2026-12-26, Mr Phil);
+      // harvestMoves() takes it up (flushShot() if something else comes first)
       st.at = spot; st.flowerDown = false; st.flowerShot = true;
       return out;
     }

@@ -31,6 +31,13 @@ public class GFORCE_Auto extends CommandOpMode {
     // on for RGB_FLASH_STEP_MS (was a yellow flash until 2026-12-15).
     private static final long RGB_FLASH_STEP_MS = 200;
     private static final double[] RGB_NO_FRAME = {RgbIndicators.RED, RgbIndicators.WHITE, RgbIndicators.BLUE};
+    // No frame after CAMERA_WARN_MS of init (normally about 0.7 s): the camera has stuck, and only a power
+    // cycle clears it for sure.  The init screen says so, and both gamepad LEDs flash red, green, blue.
+    private static final long CAMERA_WARN_MS = 3000;
+    private static final int GAMEPAD_LED_MS = 1000;   // each color ends by itself, so the flashing stops with init
+    private static final double[][] GAMEPAD_NO_FRAME = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    private ElapsedTime initTimer = null;   // started by the first init loop
+    private int gamepadLedStep = -1;        // the color last sent (sent only when it changes)
 
     // Loop (cycle) time: the time between initialize_loop() / run() calls, and a smoothed average
     // (same as teleop's Cycle line).  The average starts again at START so the run's isn't mixed with init's.
@@ -76,6 +83,7 @@ public class GFORCE_Auto extends CommandOpMode {
     @Override
     public void initialize_loop() {
         timeCycle();
+        warnIfNoCamera();   // first, so it is at the top of the screen
         robot.config.runMenu();
         applyConfig();
 
@@ -104,6 +112,25 @@ public class GFORCE_Auto extends CommandOpMode {
                              : (robot.vision.isTargetSeenNow() ? RgbIndicators.YELLOW : RgbIndicators.OFF));
     }
 
+    /** Init: the camera has given no frame for CAMERA_WARN_MS: say so on the screen and flash the gamepads. */
+    private void warnIfNoCamera() {
+        if (initTimer == null) initTimer = new ElapsedTime();
+        if (!robot.vision.isWaitingForFrame() || initTimer.milliseconds() < CAMERA_WARN_MS) return;
+
+        telemetry.addLine("*********************************");
+        telemetry.addLine("***  CAMERA NOT WORKING  ***");
+        telemetry.addLine("***  POWER CYCLE THE ROBOT  ***");
+        telemetry.addLine("*********************************");
+
+        int step = (int) ((System.currentTimeMillis() / RGB_FLASH_STEP_MS) % GAMEPAD_NO_FRAME.length);
+        if (step != gamepadLedStep) {
+            gamepadLedStep = step;
+            double[] c = GAMEPAD_NO_FRAME[step];
+            gamepad1.setLedColor(c[0], c[1], c[2], GAMEPAD_LED_MS);
+            gamepad2.setLedColor(c[0], c[1], c[2], GAMEPAD_LED_MS);
+        }
+    }
+
     @Override
     public void run() {
 
@@ -128,9 +155,10 @@ public class GFORCE_Auto extends CommandOpMode {
         LoopProfiler.add(LoopProfiler.Phase.SCHED, schedStart);
         robot.update();
         // Hive state (the side at the robot's end, the one checkHive reads): off = tag cluster not seen,
-        // yellow = seen and up, purple = seen and tipped down.
+        // yellow = up, blue = midway (moving, up or down), purple = tipped down.
         switch (robot.vision.getHiveState()) {
             case UP:   rgb.set(RgbIndicators.YELLOW); break;
+            case MIDWAY: rgb.set(RgbIndicators.BLUE); break;
             case DOWN: rgb.set(RgbIndicators.PURPLE); break;
             default:   rgb.set(RgbIndicators.OFF);    break;
         }

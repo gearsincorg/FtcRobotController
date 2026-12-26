@@ -17,7 +17,15 @@ const SHOOT_S = MEASURED.shootS > 0 ? MEASURED.shootS : 1.5;
 // (8 autos of 2026-12-07: 1.8-2.1 s), so no shot feeds before then: driving in that time is free.
 // A check hive waits up to this long for a hive it can't see (robot: VisionSubsystem.HIVE_SEE_WAIT_MS; check.py has a
 // copy).  Worst case only: normally the hive is seen and it decides at once, which is also how The Hive runs it.
-const HIVE_SEE_WAIT_S = 0.5;
+const HIVE_SEE_WAIT_S = 0.3;
+// A far check (the side opposite the last volley) that sees no movement keeps looking until HIVE_MOVE_BY_S after that
+// volley ended (robot: VisionSubsystem.HIVE_MOVE_BY_MS).  The Hive runs it so; Stinger and check.py add the most that
+// is (the robot gets to the check 3.5 s or more after the volley) to the worst case, instead of HIVE_SEE_WAIT_S.
+const HIVE_MOVE_BY_S = 5.5;
+const HIVE_FAR_WAIT_S = 2.0;
+// After a far check that saw the hive midway (coming up), the next shoot waits up to this long for it to be up (robot:
+// VisionSubsystem.HIVE_RISE_WAIT_MS; check.py has a copy).  Worst case of the up branch only.
+const HIVE_RISE_WAIT_S = 2.5;
 const SPINUP_S = MEASURED.spinupS > 0 ? MEASURED.spinupS : 2.0;
 // A collect waits for a full intake, at most timeoutMs: built in, its whole timeout; measured, the typical time a
 // collect that filled took, weighted by how often collects fill (the rest run to the timeout).
@@ -297,7 +305,7 @@ function drawRobot(g, r, x, y, hDeg, col, w) {
   cx.globalAlpha = 0.55; cx.beginPath(); cx.moveTo(l1[0], l1[1]); cx.lineTo(l2[0], l2[1]); cx.stroke(); cx.globalAlpha = 1;
 }
 
-const FK = { MEASURED, collectTime, SHOT_MAP, SHOT, shotGoal, shotQuality, driveClear, planDrive, planSquareDrive, spotClear, FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, HIVE_SEE_WAIT_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
+const FK = { MEASURED, collectTime, SHOT_MAP, SHOT, shotGoal, shotQuality, driveClear, planDrive, planSquareDrive, spotClear, FIELD, FIELD_W, MARGIN_W, BUDGET_S, MAX_PATH_SPEED, SHOOT_S, SPINUP_S, HIVE_SEE_WAIT_S, HIVE_MOVE_BY_S, HIVE_FAR_WAIT_S, HIVE_RISE_WAIT_S, GOALS, HIVE_MID_Y, ART, OBSTACLES,
   DEFAULT_ROBOT, num, pathPts, plen, gotoTime, pathTimes, poseAlong, robotHits, robotsOverlap, drawArtifacts, drawRobot };
 if (typeof module !== 'undefined' && module.exports) module.exports = FK; else root.FIELDKIT = FK;
 })(typeof window !== 'undefined' ? window : this);

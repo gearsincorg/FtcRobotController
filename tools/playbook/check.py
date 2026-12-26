@@ -28,8 +28,6 @@ Rule ids (as in PLAYBOOK.md):
   O1 no goto's footprint touches the hive legs (as the planner's obstacle check)
   S2 a shoot with a minimum shoot time (minShootTimeMs > 0) only at Top flower or straight after collecting there
      (pollen released from the flower arrives with gaps that would end the volley early); else a plain shoot
-  GC1 a shoot whose next action is the drive into Garden corner is transfer only (transferOnly), or it
-     also shoots the garden pollen as the intake takes it in
   R1 no goto turns the robot so far that the turret must flip (not shooting: past +-210 deg, the
      ShooterSubsystem flip point) or hits its soft limit (shooting: +-260 deg)
   V1 a goto with via points always starts from the same place: the robot builds the path from where it
@@ -59,7 +57,9 @@ def _measured():
 
 
 MEASURED = _measured()                             # a measured value replaces the built-in one (as field.js)
-HIVE_SEE_WAIT_S = 0.5   # field.js: a check hive waits up to this long for a hive it can't see (worst case only)
+HIVE_SEE_WAIT_S = 0.3   # field.js: a check hive waits up to this long for a hive it can't see (worst case only)
+HIVE_FAR_WAIT_S = 2.0   # field.js: a far check that sees no movement keeps looking, at most about this long (worst case only)
+HIVE_RISE_WAIT_S = 2.5  # field.js: after a check that saw the hive coming up, the next shoot waits up to this long (worst case, up branch only)
 SPINUP_S = MEASURED.get('spinupS') or 2.0          # field.js: no shot before the flywheel is up to speed (from START)
 SHOOT_S = MEASURED.get('shootS') or 1.5            # field.js: one volley
 
@@ -315,11 +315,12 @@ def flatten_runs(blocks):
             counter[0] += 1
             n = counter[0]
             rem = (b.get('remember') or '').strip()
-            wait = 0.0 if b.get('notSeen') == 'up' else HIVE_SEE_WAIT_S
+            partner = b.get('notSeen') == 'up'   # after a wait for the partner's tip: tipped, the next shoot waits for the other side
+            wait = 0.0 if b.get('notSeen') == 'up' else HIVE_FAR_WAIT_S if b.get('far') else HIVE_SEE_WAIT_S
             out = []
             for l, ev, f in state:
-                out += walk(b.get('ifUp', []), [(l + [f'check#{n} up'], ev + [('check', n, wait)], f)])
-                out += walk(b.get('ifTipped', []), [(l + [f'check#{n} tipped'], ev + [('check', n, wait)], f | ({rem} if rem else set()))])
+                out += walk(b.get('ifUp', []), [(l + [f'check#{n} up'], ev + [('check', n, wait + (0.0 if partner else HIVE_RISE_WAIT_S))], f)])
+                out += walk(b.get('ifTipped', []), [(l + [f'check#{n} tipped'], ev + [('check', n, wait + (HIVE_RISE_WAIT_S if partner else 0.0))], f | ({rem} if rem else set()))])
             return out
         if t == 'ifFlag':
             fl = (b.get('flag') or '').strip()
@@ -364,7 +365,6 @@ def check_plan(path):
         last_collect = None       # S2: where the last collect since the last shoot was
         garden_shot_unchecked = None
         pending_flower = None     # after a flower approach: {'fl', 'heading', 'jiggled', 'collected', 'done'}
-        gc1_shoot = None          # GC1: the last shoot (not transfer only), until the next action
         for ev in events:
             kind = ev[0]
             b0 = ev[1] if len(ev) > 1 and isinstance(ev[1], dict) else {}
@@ -382,7 +382,7 @@ def check_plan(path):
                 continue
             dur = {'shoot': lambda: max(SHOOT_S, (b0.get('minShootTimeMs') or 0) / 1000),
                    'collect': lambda: collect_time(b0),
-                   'prune': lambda: 2 * (b0.get('ms') or 0) / 1000,
+                   'prune': lambda: (b0.get('ms') or 0) / 1000,
                    'jiggle': lambda: (b0.get('ms') or 0) / 1000,
                    'wait': lambda: (b0.get('ms') or 0) / 1000,
                    'waitHiveUp': lambda: (b0.get('timeoutMs') or 0) / 1000,
@@ -413,11 +413,6 @@ def check_plan(path):
                 t_exp += min(exp_s, to_s) if to_s > 0 else exp_s
                 t_worst += max(exp_s, to_s)
                 gn = pname(b)
-                # GC1: a plain shoot straight before the drive into Garden corner
-                if gc1_shoot is not None and 'p4' in POINTS and math.dist((POINTS['p4']['x'], POINTS['p4']['y']), (nx, ny)) < 3:
-                    add('GC1', f"shoot at {gc1_shoot} is followed by the drive into Garden corner: make it transfer only "
-                               f"(transferOnly), or it also shoots the garden pollen", labels)
-                gc1_shoot = None
                 # F4: the first motion after a flower collect
                 if pending_flower and pending_flower['collected'] and not pending_flower['done']:
                     away = (pending_flower['heading'] + 180) % 360
@@ -492,8 +487,11 @@ def check_plan(path):
                 # time to dump into the intake, which only runs once a ball has been shot)
                 if min_ms > 0 and last_collect != 'Top flower' and math.dist((x, y), (48.0, 129.8)) > 12:
                     add('S2', f"shoot at {here_name(x, y)} has minShootTimeMs {min_ms:g} but doesn't follow a Top flower collect (use a plain shoot)", labels)
+                # F4 exception (2026-12-26, Mr Phil): the Top flower double shoot has no prune, its second volley is fired
+                # at the flower straight after the collect
+                if last_collect == 'Top flower' and pending_flower and pending_flower['collected'] and math.dist((x, y), (48.0, 129.8)) < 3:
+                    pending_flower['done'] = True
                 last_collect = None
-                gc1_shoot = None if ev[1].get('transferOnly') else here_name(x, y)
                 if y < GARDEN_MAX_Y:
                     garden_shot_unchecked = f"({x:g}, {y:g})"
                     for pid, p in POINTS.items():
@@ -502,12 +500,10 @@ def check_plan(path):
                 collected_unshot = False
             elif kind == 'check':
                 garden_shot_unchecked = None
-                gc1_shoot = None
             elif kind == 'flower':
                 flower = ev[1].get('position')
             elif kind == 'collect':
                 collected_unshot = True
-                gc1_shoot = None
                 here = min(POINTS.values(), key=lambda p: math.dist((p['x'], p['y']), (x, y)))
                 loc = here['name'] if math.dist((here['x'], here['y']), (x, y)) < 3 else f"({x:g}, {y:g})"
                 harvested[loc] = harvested.get(loc, 0) + 1
@@ -521,13 +517,9 @@ def check_plan(path):
                     if (ev[1].get('jiggleMs') or 0) > 0:
                         add('F3', f"collect at {pending_flower['fl']['name']} still has a jiggle ({ev[1]['jiggleMs']} ms): the new flower tool shouldn't need it", labels)
             elif kind == 'prune':
-                gc1_shoot = None
                 if pending_flower and pending_flower['collected']:
                     pending_flower['done'] = True
-            elif kind == 'jiggle':
-                gc1_shoot = None
             elif kind in ('waitHiveUp', 'waitHiveDown'):
-                gc1_shoot = None
                 if not (ev[1].get('timeoutMs') or 0) > 0:
                     add('W1', f"wait for {'up' if kind == 'waitHiveUp' else 'down'} has no timeout: if the partner never tips, the auto stops here", labels)
         times.append((t_exp, t_worst, labels))

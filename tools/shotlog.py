@@ -69,7 +69,7 @@ TURRET = ["tur_target", "tur_actual", "tur_want", "tur_power", "tur_p", "tur_i",
           "tur_rate_trans", "tur_rate_rot", "tur_flip", "x", "y", "heading_deg", "vx", "vy", "omega",
           "pose_age_ms", "pose_update_ms", "log_ms",
           "hive_tilt_deg", "hive_up", "hive_seen", "hive_check", "hive_checks",
-          "drive_limit", "drive_target", "drive_braking",
+          "drive_limit", "drive_target", "drive_braking", "hive_roll", "hive_mirrored",
           "sched_ms", "drive_ms", "shooter_ms", "intake_ms", "vision_ms", "tel_ms", "sh_read_ms", "sh_out_ms", "in_read_ms", "in_out_ms", "cpu_c", "cpu_mhz", "gc_n", "gc_ms",
           "cam_fps"]
 # Intake and transfer motor columns (2026-12-09, looking for nectar jams): older logs lack them and get no intake panel.
@@ -130,7 +130,7 @@ def print_summary(name, d):
 
 
 EVENTS_HUB_DIR = "/sdcard/FIRST/auto_events"
-BLOCK_EVENTS = ("shoot", "collect", "jiggle", "prune", "waithive", "waithivedown")
+BLOCK_EVENTS = ("shoot", "collect", "jiggle", "prune", "waithive", "waithivedown", "hiverise")
 MEASURED_JS = ROOT / "tools" / "planner" / "measured.js"
 
 
@@ -449,6 +449,20 @@ def summary(rows):
             prev = r["hive_checks"]
         seen = sum(1 for r in rows if r["hive_seen"]) / len(rows)
         print(f"Hive cluster seen {seen:.0%} of the run; {int(rows[-1]['hive_checks'])} checkHive block(s) ran")
+    if rows and "hive_side" in rows[0]:   # since 2026-12-26: which side of the hive the tilt came from, and its roll
+        for side in ("AUDIENCE", "SCORING"):
+            rolls = sorted(abs(r["hive_roll"]) for r in rows if r["hive_side"] == side)
+            if rolls:
+                print(f"Hive side {side}: {len(rolls) / len(rows):.0%} of the run, |roll| median {rolls[len(rolls) // 2]:.0f}"
+                      f", p95 {rolls[int(len(rolls) * 0.95)]:.0f}, max {rolls[-1]:.0f} deg (90 is rejected)")
+        prev = ""
+        for r in rows:
+            if r["hive_side"] and r["hive_side"] != prev:
+                if prev:
+                    print(f"  {r['t_s']:6.2f}  hive side now {r['hive_side']}, roll {r['hive_roll']:.0f}, tilt {r['hive_tilt_deg']:.1f}"
+                          f", at ({r['x']:.0f},{r['y']:.0f})")
+                prev = r["hive_side"]
+        print(f"Mirrored tilt ignored in {sum(1 for r in rows if r['hive_mirrored']) / len(rows):.1%} of the loops")
 
     fit_feedforward(rows)
 

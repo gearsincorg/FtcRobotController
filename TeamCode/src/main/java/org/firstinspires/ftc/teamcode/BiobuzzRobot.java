@@ -6,9 +6,12 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.math.Vector2D;
 import com.pedropathing.utils.Angle;
+import com.qualcomm.hardware.digitalchickenlabs.OctoQuad;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.Range;
+import com.qualcomm.robotcore.util.RobotLog;
 import com.seattlesolvers.solverslib.command.Command;
 import com.seattlesolvers.solverslib.command.CommandScheduler;
 import com.seattlesolvers.solverslib.command.FunctionalCommand;
@@ -107,6 +110,9 @@ public class BiobuzzRobot {
         vision = new VisionSubsystem(opMode);
         vision.init();
 
+        // Where the robot really is, before the next lines reset the OctoQuad
+        refreshSavedPose(opMode.hardwareMap);
+
         // Setup robot
         drive = maxPathSpeed > 0
                 ? Constants.create(opMode.hardwareMap, maxPathSpeed)
@@ -203,6 +209,10 @@ public class BiobuzzRobot {
      * survives opmode changes; null again after the Robot Controller app restarts (a power cycle
      * or a new deploy).  An opmode that never set a start pose (e.g. a test opmode starting at
      * (0, 0, 0)) doesn't overwrite it.
+     *
+     * The saved pose is from the last loop, but auto is often cut off while driving and the robot then rolls on
+     * (2026-12-26: 33-42 in/s at the cutoff).  The OctoQuad keeps tracking between opmodes, so
+     * refreshSavedPose() reads its pose at the next init, before it is reset.
      */
     private static Pose savedPose = null;
     private boolean startPoseSet = false;   // this opmode has set a start pose, so its pose is real
@@ -210,9 +220,42 @@ public class BiobuzzRobot {
     /** The pose the last opmode with a known start ended at, or null if none since the app started. */
     public static Pose getSavedPose() { return savedPose; }
 
+    /** What the last refreshSavedPose() did, for telemetry. */
+    public static String savedPoseStatus = "";
+
+    /**
+     * Bring the saved pose up to date with the OctoQuad, which has gone on tracking since the last opmode stopped
+     * (run-on, or the robot rolled by hand; not lifted).  Call it before anything builds an OctoQuadLocalizer.  One
+     * quick read, no waiting; if it can't be used the saved pose stays as it was.  (2026-12-26, NOT yet run on the robot)
+     */
+    public static void refreshSavedPose(HardwareMap hardwareMap) {
+        savedPoseStatus = "";
+        if (savedPose == null) return;
+        if (!Constants.octoQuadHasFieldPose) { savedPoseStatus = "last loop"; return; }
+        try {
+            OctoQuad octoQuad = hardwareMap.get(OctoQuad.class, "octoquad");
+            OctoQuad.LocalizerDataBlock data = new OctoQuad.LocalizerDataBlock();
+            octoQuad.readLocalizerData(data);
+            if (!data.isDataValid()) octoQuad.readLocalizerData(data);   // a bad read now and then is normal
+            double x = data.posX_mm / 25.4, y = data.posY_mm / 25.4;     // as OctoQuadLocalizer.update()
+            if (!data.isDataValid() || x < 0 || x > 144 || y < 0 || y > 144) {
+                savedPoseStatus = "last loop, OctoQuad " + (data.isDataValid() ? "off the field" : "read failed");
+            } else {
+                savedPoseStatus = String.format(java.util.Locale.US, "tracked, moved %.1f in since stop",
+                        Math.hypot(x - savedPose.x(), y - savedPose.y()));
+                savedPose = new Pose(x, y, data.heading_rad);
+            }
+        } catch (Exception e) {
+            savedPoseStatus = "last loop, OctoQuad read failed";
+        }
+        RobotLog.ii("SAVEDPOSE", "%.1f %.1f %.0f %s",
+                savedPose.x(), savedPose.y(), Math.toDegrees(savedPose.heading()), savedPoseStatus);
+    }
+
     /** Set the odometry to a known pose and save it.  Use this, not drive.setPose(). */
     public void setStartPose(Pose pose) {
         drive.setPose(pose);
+        Constants.octoQuadHasFieldPose = true;
         savedPose = pose;
         startPoseSet = true;
     }
@@ -263,16 +306,17 @@ public class BiobuzzRobot {
 
     /** A plan checkHive block: runs the vision check and logs what it decided. */
     public boolean checkHiveLogged() {
-        return checkHiveLogged(false, 0);
+        return checkHiveLogged(false, false, 0);
     }
 
     /** Same; notSeenAsUp: a hive that isn't seen counts as up (VisionSubsystem.checkHive(boolean)).
      *  waitedMs: how long the check waited to see the hive, for the log. */
-    public boolean checkHiveLogged(boolean notSeenAsUp, long waitedMs) {
-        boolean up = vision.checkHive(notSeenAsUp);
+    public boolean checkHiveLogged(boolean notSeenAsUp, boolean far, long waitedMs) {
+        boolean up = vision.checkHive(notSeenAsUp, far);
         if (eventLog != null) {
             Pose p = drive.pose();
-            eventLog.hiveCheck(up, vision.getTiltAngleDeg(), waitedMs, p.x(), p.y(), Math.toDegrees(p.heading()));
+            eventLog.hiveCheck(up, vision.isHiveMidway(), far, vision.getTiltAngleDeg(),
+                    vision.getHiveSide(), vision.getHiveRollDeg(), waitedMs, p.x(), p.y(), Math.toDegrees(p.heading()));
         }
         return up;
     }

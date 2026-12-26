@@ -86,9 +86,11 @@ const FLOWER_UP_DELAY_MS = 200;
 const FLOWER_DOWN_LEAD_MS = 1000, FLOWER_MOVE_MS = 200;
 // New Flower Tool (2026-12-24, Mr Phil; not yet run on the robot): 20 mm shorter, and its leading edge is pushed in by
 // the flower, which flips up a "pollen popper" that knocks loose the pollen at the back, so a collect at a flower
-// (Left flower, Top flower) has no jiggle (rule F3; it was 1000 ms).  The prune is still the old tool's 250 ms each
-// way: it may come down once the new tool has been run.
+// (Left flower, Top flower) has no jiggle (rule F3; it was 1000 ms).  The prune (250 ms back, then stop, since 2026-12-26)
+// may come down once the new tool has been run.
 const FLOWER_JIGGLE_MS = 0, FLOWER_PRUNE_MS = 250;
+// a Top flower cycle whose first volley is shot outside, at Top flower Shot ('atFlower' = the same move saved before 2026-12-26)
+const shootsOutside = m => m.firstShot === 'outside' || m.firstShot === 'atFlower';
 const lowerDelayMs = driveMs => Math.max(0, Math.floor((driveMs - FLOWER_DOWN_LEAD_MS - FLOWER_MOVE_MS) / 100) * 100);
 
 // ---------------------------------------------------------------- the move catalogue (for the planner's Playbook tab)
@@ -143,7 +145,7 @@ const KINDS = {
   // shot (the goal planner only starts a cycle with the robot already empty)
   // shoot = no (2026-12-14): collect, back out, flower up, and keep the balls (to shoot somewhere else); timed as the
   // Left flower harvest (collect 1000, then a FLOWER_PRUNE_MS prune)
-  topFlowerCycle: { label: 'top flower cycle', params: [['firstShot', ['auto', 'no', 'atFlower'], 'auto'], ['shoot', ['yes', 'no', 'atFlower'], 'yes'], ['approach', ['stop', 'direct'], 'stop']] },
+  topFlowerCycle: { label: 'top flower cycle', params: [['firstShot', ['auto', 'no', 'outside'], 'auto'], ['shoot', ['yes', 'no', 'atFlower'], 'yes'], ['approach', ['stop', 'direct'], 'stop']] },
   park:           { label: 'park', params: [['at', ['left', 'right'], 'left'], ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', FLOWER_UP_DELAY_MS]] },
   ifFlag:         { label: 'if flag', params: [['flag', 'text', '']], lists: ['set', 'notSet'] },
   wait:           { label: 'wait', params: [['ms', 'ms', 1000]] },
@@ -197,7 +199,7 @@ function describe1(m) {
     case 'retry': return 'retry with ' + o(m.source || 'gardenCorner') + ' pollen';
     case 'cross': return { loading: 'cross to the loading end', garden: 'cross to the garden end', loadingShot: 'to Flower lane, shoot' }[m.to || 'loading']
       + (m.to === 'garden' && m.end === 'leftStage' ? ', at ' + o('leftStage') : '');
-    case 'topFlowerCycle': return 'top flower cycle' + (m.approach === 'direct' ? ', straight to the flower' + (m.firstShot === 'atFlower' ? ', shoot there first' : '') : '') + (m.shoot === 'no' ? ' (collect only, no shot)' : m.firstShot === 'no' ? ' (no first shot)' : '');
+    case 'topFlowerCycle': return 'top flower cycle' + (m.approach === 'direct' ? (shootsOutside(m) ? ', shoot at Top flower Shot first' : ', straight to the flower') : '') + (m.shoot === 'no' ? ' (collect only, no shot)' : m.firstShot === 'no' ? ' (no first shot)' : '');
     case 'park': return 'park at ' + o(m.at || 'left');
     case 'ifFlag': return `if flag “${m.flag || ''}”`;
     case 'goto': return 'go to ' + (m.to ? label(locOfPoint(m.to)) : '(pick a point)');
@@ -569,7 +571,7 @@ function build(plan, points) {
         if (m.remember) { for (const w of upW) delete w.flags[m.remember]; for (const w of tipW) w.flags[m.remember] = true; }
         const [ub, uw] = branch(m, 'up', upW), [tb, tw] = branch(m, 'tipped', tipW);
         const cb = checkB(m, 'check', m.remember, ub, tb);
-        if (m.far) cb.far = true;   // read at the other end: its "up" is the success (Stinger's Sim; the robot ignores it)
+        if (m.far) cb.far = true;   // read at the other end: its "up" is the success and midway counts as up (rule HC4)
         blocks.push(cb);
         return { blocks, worlds: uw.concat(tw) };
       }
@@ -613,7 +615,20 @@ function build(plan, points) {
         // rule PU1 (2026-12-25, Mr Phil): every Top flower cycle pushes into the flower while it collects (PushCommand)
         // the collect-only cycle (shoot no) collects for 1500 ms (2026-12-25, Mr Phil)
         const tfCollect = t => pushCollectB(m, 'collect', m.shoot === 'no' ? 1500 : t);
-        if (direct) {
+        const outside = direct && shootsOutside(m);
+        if (outside) {
+          // The robot arrives full (rule TP2; 2026-12-26, Mr Phil; not yet run on the robot): stop outside the flower, at
+          // Top flower Shot, and shoot there, THEN run in, so the intake is running when the tool lets the pollen go.  (It
+          // used to shoot at the flower: a full robot's intake is stopped, so the pollen piled up at the bottom of the
+          // flower and then didn't flow into the intake.)  The flower is lowered on the way to Top flower Shot.  A plain
+          // shoot: nothing falls while it shoots, so it needs no minimum time.
+          const g = G(m, 'goto', 'topFlowerShot', route(m, ROUTES, 'topFlowerShot', f));
+          const a = f ? where(f) : (ws[0] && ws[0].pos), d = a ? lowerDelayMs(1000 * FK.gotoTime(g, pathLen(a, g))) : 0;
+          blocks = [par(m, 'par', (d > 0 ? seq(m, 'seq', waitB(m, 'wait', d), flowerB(m, 'down', 'down')) : seq(m, 'seq', flowerB(m, 'down', 'down'))), g),
+                    shootB(m, 'shoot1')];
+          moveTo(ws, 'topFlowerShot'); for (const w of ws) w.flower = 'down';   // the run in is timed from here
+          blocks.push(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), tfCollect(1000));
+        } else if (direct) {
           // straight to the flower (2026-12-14, Mr Phil; not yet run on the robot): ONE goto from where the robot is to
           // Top flower, no Top flower Shot and no point in between.  Its curve (field.js planSquareDrive) has its last
           // via point straight behind the flower, so it comes in square (rule F2), and stays clear of the hive.  Speed: a
@@ -632,15 +647,10 @@ function build(plan, points) {
           const P = a ? FK.pathPts(a, path) : [];
           let len = 0; for (let i = 1; i < P.length; i++) len += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y);
           const d = lowerDelayMs(FK.gotoTime(path, len) * 1000);
-          // firstShot = atFlower: the balls on board are shot at the flower (in place of a shot at Top flower Shot on the
-          // way; about 42 in and 16 deg off the loading goal's front), before it collects.  2026-12-15, Mr Phil: THIS
-          // volley has the fixed minimum shoot time (1500 ms): a full robot's intake doesn't run, so the flower can only
-          // dump into it once a ball has been shot, so the volley empties the transfer and gives the flower time to dump;
-          // then collect (the robot is no longer full) + prune, and a plain shoot right there (no drive out)
           // (the flower sequence goes first in the parallel only so check.py, which walks a parallel's children in order,
           // sees the tool down before the run in; both run together)
           blocks = [par(m, 'par', (d > 0 ? seq(m, 'seq', waitB(m, 'wait', d), flowerB(m, 'down', 'down')) : seq(m, 'seq', flowerB(m, 'down', 'down'))), path),
-                    ...(m.firstShot === 'atFlower' ? [shootB(m, 'shoot1', 1500)] : []), tfCollect(1000)];
+                    tfCollect(1000)];
           for (const w of ws) w.flower = 'down';
         } else if (f === 'loadingShot1') blocks = [G(m, 'in', 'topFlower', { h: 90, via: [[48, 119.5]], mx: 40 }, true), tfCollect(2000)];
         else {
@@ -649,16 +659,16 @@ function build(plan, points) {
           // Shot, flower down on the way), on every way the branches can have gone
           blocks = (m.firstShot === 'no' || (ws.length && ws.every(w => w.shot)) ? [] : [shootB(m, 'shoot1')]).concat(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), tfCollect(1000));
         }
-        // (shoot = atFlower, the old shoot-while-collecting (TP2), is read as 'yes': a first shot at the flower, then the double shoot)
-        const shot1 = blocks.some(b => b.part === 'shoot1' && b.minShootTimeMs > 0);
-        if (m.shoot === 'no' || shot1) blocks.push(tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, 'prune'));
-        // The double shoot's second volley is fired where the prune leaves the robot, at the flower, with no drive out to
+        // (shoot = atFlower, the old shoot-while-collecting, is read as 'yes')
+        // no prune in the double shoot (2026-12-26, Mr Phil): shoot #2 is fired where the collect leaves the robot
+        if (m.shoot === 'no') blocks.push(tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, 'prune'));
+        // The double shoot's second volley is fired where it collected, at the flower, with no drive out to
         // Top flower Shot (2026-12-24, Mr Phil; not yet run on the robot).  The other cycles still drive out.
-        const stay = shot1 && m.shoot !== 'no';
+        const stay = outside && m.shoot !== 'no';
         // The flower is raised by the NEXT move's first drive, FLOWER_UP_DELAY_MS into it (rule FL3; 2026-12-15, Mr Phil:
         // raising it after the shot took too long).  (A next move that doesn't drive leaves it down until one does, as
         // after a flower harvest.)
-        blocks.push(...(stay ? [] : [G(m, 'out', 'topFlowerShot', { h: 90 })]), ...(m.shoot !== 'no' ? [shootB(m, 'shoot', shot1 ? 0 : 1500)] : []));
+        blocks.push(...(stay ? [] : [G(m, 'out', 'topFlowerShot', { h: 90 })]), ...(m.shoot !== 'no' ? [shootB(m, 'shoot', outside ? 0 : 1500)] : []));
         moveTo(ws, stay ? 'topFlower' : 'topFlowerShot'); for (const w of ws) { w.flower = 'down'; w.harvested = true; w.raise = true; w.raiseNow = !stay; w.used.push('topFlower'); }
         return { blocks, worlds: ws, keepHarvested: true };
       }
@@ -692,7 +702,6 @@ function build(plan, points) {
   const parks = new Set(endW.map(w => w.parked || ''));
   if (parks.size > 1) err(null, `runs end at different park points (${[...parks].map(p => p ? LOC_LABEL[p] : 'no park').join(', ')}): use one park point in every branch (rule K1)`);
 
-  transferBeforeCorner(blocks, []);
   if (GOAL_PLAN) untilStoppedAll(blocks);
   finish(blocks, { x: startPose.x, y: startPose.y });
   return { startPose, blocks, errors, warnings, after, before, listEnd, routed };
@@ -706,34 +715,6 @@ function build(plan, points) {
       else for (const l of LISTS_OF_BLOCK[b.type] || []) untilStoppedAll(b[l] || []);
     }
   }
-  // ---- rule GC1 (2026-12-14, Mr Phil): a shoot whose next action is the drive into Garden corner is transfer only,
-  // or it would also shoot the garden pollen as the intake takes it in.  "Next" looks past flower / wait / setFlag
-  // blocks, into every branch and every part of a parallel.
-  function transferBeforeCorner(bs, follow) {
-    const corner = pt('gardenCorner');
-    const isCorner = b => b.type === 'goto' && corner && (b.pointId ? b.pointId === corner.id : Math.hypot(b.x - corner.x, b.y - corner.y) < 3);
-    const SKIP = { flower: 1, wait: 1, setFlag: 1 };
-    // the blocks that can run first in list bs[i..], then follow
-    function firsts(list, i, after) {
-      if (i >= list.length) return after;
-      const b = list[i];
-      if (!SKIP[b.type] && !LISTS_OF_BLOCK[b.type]) return [b];
-      const r = firsts(list, i + 1, after);
-      if (SKIP[b.type]) return r;
-      if (b.type === 'parallel') return (b.blocks || []).flatMap(k => firsts([k], 0, r));
-      return (LISTS_OF_BLOCK[b.type] || []).flatMap(l => firsts(b[l] || [], 0, r));   // sequence, path, checkHive, ifFlag
-    }
-    bs.forEach((b, i) => {
-      const next = firsts(bs, i + 1, follow);
-      if (b.type === 'shoot' && next.some(isCorner)) b.transferOnly = true;
-      for (const l of ['blocks', 'ifUp', 'ifTipped', 'ifSet', 'ifNotSet'])
-        if (b[l] && b.type !== 'path') {
-          if (b.type === 'parallel') for (const k of b[l]) transferBeforeCorner([k], next);
-          else transferBeforeCorner(b[l], next);
-        }
-    });
-  }
-
   // ---- timeouts (rules T1 / T2), as build.py: every goto gets the generous (open) timeout; a goto into a wall or
   // flower ends by itself once stopped there (untilStopped), so its timeout is only a backstop too (since 2026-12-07)
   function finish(bs, pose) {

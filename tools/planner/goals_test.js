@@ -135,19 +135,22 @@ for (const at of ['loading', 'corner']) {
   ok(!r.errors.length, 'TP1: builds without errors' + (r.errors.length ? ': ' + JSON.stringify(r.errors.slice(0, 3)) : ''));
 }
 
-// TP2 (2026-12-24): the double shoot fires its second volley at the flower, with no drive out; the tool is raised on the next drive
+// TP2 (2026-12-26): a robot that arrives full shoots at Top flower Shot, then runs in; its second volley is fired at the
+// flower, with no drive out (2026-12-24); the tool is raised on the next drive
 {
-  const blocks = PB.build({ moves: [{ id: 'a', move: 'start', at: 'gardenStart' }, { id: 'b', move: 'topFlowerCycle', firstShot: 'atFlower', approach: 'direct' },
+  const blocks = PB.build({ moves: [{ id: 'a', move: 'start', at: 'gardenStart' }, { id: 'b', move: 'topFlowerCycle', firstShot: 'outside', approach: 'direct' },
     { id: 'c', move: 'park', at: 'right' }] }, POINTS).blocks;
   const parts = blocks.filter(b => b.move === 'b').map(b => b.part).join(), next = blocks.find(b => b.move === 'c');
-  ok(parts === 'par,shoot1,collect,prune,shoot', 'TP2: the second shoot follows the prune, no drive out (' + parts + ')');
+  ok(parts === 'par,shoot1,in,collect,shoot', 'TP2: shoot outside, run in, collect, shoot there (' + parts + ')');
+  const g = blocks[0].blocks.find(b => b.type === 'goto'), in_ = blocks.find(b => b.part === 'in');
+  ok(g.point === 'Top flower Shot' && blocks.find(b => b.part === 'shoot1').minShootTimeMs === 0 && in_.point === 'Top flower' && in_.untilStopped, 'TP2: the first volley is a plain shoot at Top flower Shot');
   ok(/"part":"flowerUp"/.test(JSON.stringify(next)) && /"ms":200/.test(JSON.stringify(next)), 'TP2: the next drive raises the tool 0.2 s after it starts');
 }
 
 // The straight drive into Top flower can be saved as a standard route (2026-12-24), and a saved one is used
 {
   const mv = [{ id: 'a', move: 'start', at: 'gardenStart' }, { id: 'h', move: 'harvest', source: 'leftFlower', approach: 'direct' },
-    { id: 'b', move: 'topFlowerCycle', firstShot: 'atFlower', approach: 'direct' }];
+    { id: 'b', move: 'topFlowerCycle', firstShot: 'no', approach: 'direct' }];
   const goto = r => r.blocks.find(b => b.move === 'b' && b.part === 'par').blocks.find(b => b.part === 'in');
   // with none saved (removed from a copy, so a route saved in routes.js doesn't change the test): offered
   const all = PB.routes(), none = JSON.parse(JSON.stringify(all)); if (none.routes.topFlower) delete none.routes.topFlower.leftFlower;
@@ -186,7 +189,7 @@ for (const at of ['loading', 'corner']) {
   for (const h of goals.harvest) h.shootHere = true;
   const e = GO.expand(goals, POINTS), flat = []; (function w(l) { for (const m of l) { flat.push(m); for (const k of (PB.KINDS[m.move] || {}).lists || []) w(m[k] || []); } })(e.moves);
   ok(!GO.SHOOT_HERE.leftFlower && !GO.SHOOT_HERE.preload, 'SW1: never at Left flower or Alliance P/L (the angle is too steep)');
-  ok(!GO.SHOOT_HERE.topFlower, 'TP2: no shooting while collecting at Top flower any more (2026-12-15): the first shot is at the flower, with the minimum time');
+  ok(!GO.SHOOT_HERE.topFlower, 'TP2: no shooting while collecting at Top flower any more (2026-12-15): the first shot is outside, before the run in');
   ok(!PB.build({ moves: e.moves }, POINTS).errors.length, 'SW1: builds without errors');
   const SG = require('./suggest.js'), r = SG.suggest(GO.doEverything('garden'), POINTS, { budget: 60 });
   ok(r.base.ok && r.tried > 10, 'Suggest: evaluates the plan and its variations');
