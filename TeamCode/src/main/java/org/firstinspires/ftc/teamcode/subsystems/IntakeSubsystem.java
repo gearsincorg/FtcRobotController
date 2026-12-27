@@ -157,7 +157,7 @@ public class IntakeSubsystem extends SubsystemBase {
     // Not yet checked on a low battery.
     private static final double TRANSFER_POWER        = 0.5;   // up             (SHOOTING; INTAKING while not packed)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with TRANSFER_FAST_BALLS or fewer left, and TRANSFER_LAST_HOLD_MS after it's gone)
-    private static final int    TRANSFER_FAST_BALLS   = 2;     // SHOOTING: TRANSFER_LAST_POWER once this many balls or fewer are left (was 1 until 2026-12-27; 0.4 power with 1 was tried 16:33 and was worse: slower volleys, more SPINUP gate closes)
+    private static final int    TRANSFER_FAST_BALLS   = 1;     // SHOOTING: TRANSFER_LAST_POWER once this many balls or fewer are left (2 on 2026-12-27 gave the flywheel 350-440 RPM low at the last ball in auto, so back to 1, not yet run; 0.4 power with 1 was tried 16:33 and was worse: slower volleys, more SPINUP gate closes)
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
