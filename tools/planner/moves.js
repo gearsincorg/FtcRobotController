@@ -74,7 +74,7 @@ const SHOOT_SPOTS = ['tiltCheck', 'gardenClose', 'gardenShot', 'gardenShot2', 'g
 const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
 // The P/L harvests (alliance partner's pollen at the wall): source -> [its approach point, heading of the run in]
 // SP1: the points a goal plan's gotos slow down for (Preload harvest p32, Corner harvest p34), and the speed (in/s)
-const SLOW_POINT_IDS = ['p32', 'p34'], SLOW_IPS = 30;
+const SLOW_POINT_IDS = ['p32', 'p34'], SLOW_IPS = 30, SLOW_IPS_BY_POINT = { p34: 25 };   // p34 Corner harvest 25 (2026-12-27), p32 Preload harvest 30
 const PL_HARVEST = { preload: ['preloadApproach', 180], cornerPL: ['cornerPLApproach', 90] };
 // flowerUp = upOnTheWay: default wait after the goto starts (also cross to the loading shot).  200 since 2026-12-15,
 // Mr Phil (rule FL3, tools/planner/RULES.md: raise the flower 0.2 s after leaving; was 650 from 2026-12-14, 500 before).
@@ -278,7 +278,7 @@ function build(plan, points) {
     // goal plans: rule SP1 (revised 2026-12-15, Mr Phil): every goto at the default 65 in/s, the harvest caps of the
     // playbook moves (and of routes.js) are not used, EXCEPT a goto to Corner harvest or Preload harvest, 30 in/s; a
     // maxSpeed tuned in Stinger still applies
-    Object.assign(b, { headingDeg: spec.h, maxSpeed: GOAL_PLAN ? (SLOW_POINT_IDS.includes(b.pointId) ? SLOW_IPS : 0) : spec.mx || 0, via: (spec.via || []).map(([x, y]) => ({ x, y })), timeoutMs: 0 });
+    Object.assign(b, { headingDeg: spec.h, maxSpeed: GOAL_PLAN ? (SLOW_POINT_IDS.includes(b.pointId) ? (SLOW_IPS_BY_POINT[b.pointId] || SLOW_IPS) : 0) : spec.mx || 0, via: (spec.via || []).map(([x, y]) => ({ x, y })), timeoutMs: 0 });
     if (isSolid) { solid.add(b); b.untilStopped = true; }   // into a wall / flower: also ends once stopped there (GoToCommand)
     if (spec.key && spec.key.from) routed.set(m.id + '|' + part, spec.key);
     return tag(b, m, part);

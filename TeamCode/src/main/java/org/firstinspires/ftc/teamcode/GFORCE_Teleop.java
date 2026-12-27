@@ -164,6 +164,10 @@ public class GFORCE_Teleop extends CommandOpMode {
     // Touchpad + D-pad left after START: when the turret was last zeroed by hand (for the Home line).
     private final ElapsedTime handZeroTimer = new ElapsedTime();
     private boolean handZeroShown = false;
+    private boolean lastInitHomeUp = false;
+    private final ElapsedTime homePoseTimer = new ElapsedTime();
+    private boolean homePoseShown = false;
+    private String homePoseText = "";
     private static final double HAND_ZERO_SHOW_S = 5.0;
 
     /**
@@ -194,10 +198,17 @@ public class GFORCE_Teleop extends CommandOpMode {
         }
         lastInitDpadLeft = dpadLeft;
 
+        // Touchpad + D-pad up sets the pose to HOME_POSE in init too (the scheduler's triggers don't run
+        // before START).  Needed since init restores the last pose instead of always resetting it.
+        boolean homeUp = gamepad1.touchpad && gamepad1.dpad_up;
+        if (homeUp && !lastInitHomeUp) homePoseByButton();
+        lastInitHomeUp = homeUp;
+
         telemetry.addData("Flower", "%s  (L1 toggles)", robot.intake.getFlower());
         telemetry.addData("Servos", robot.intake.servoStatus());
         telemetry.addData("Turret", turretZeroed ? "ZEROED here  (D-pad left again to redo)"
                                                  : "center by hand, D-pad left zeroes (after START: Touchpad + D-pad down re-zeroes from the sensor)");
+        if (homePoseShown && homePoseTimer.seconds() < HAND_ZERO_SHOW_S) telemetry.addData("Home", homePoseText);
         telemetry.addData("Start pose", poseAutoReset
                 ? "none saved (no auto run): reset to the auto start"
                 : String.format(java.util.Locale.US, "from last run: x %.1f  y %.1f  hdg %.0f  (%s)",
@@ -218,6 +229,9 @@ public class GFORCE_Teleop extends CommandOpMode {
         if (score != null) telemetry.addData("Score", score);
         if (handZeroShown && handZeroTimer.seconds() < HAND_ZERO_SHOW_S) {
             telemetry.addData("Home", "turret ZEROED here by hand (Touchpad + D-pad left)");
+        }
+        if (homePoseShown && homePoseTimer.seconds() < HAND_ZERO_SHOW_S) {
+            telemetry.addData("Home", homePoseText);
         }
         // The shooter shows BLOCKED (with why) while R2 is held and it isn't ready; the one case it
         // can't see is being ready with nothing to shoot.
@@ -400,7 +414,7 @@ public class GFORCE_Teleop extends CommandOpMode {
         // jobs (Nectar Out / In, below).  During init D-pad left alone does the same hand zero (see
         // initialize_loop()).
         new Trigger(() -> homeEnable() && gamepad1.dpad_up)
-            .whenActive(new InstantCommand(() -> resetHeading()));
+            .whenActive(new InstantCommand(() -> homePoseByButton()));
         new Trigger(() -> homeEnable() && gamepad1.dpad_down)
             .whenActive(robot.shooter.rezeroTurretCommand());
         new Trigger(() -> homeEnable() && gamepad1.dpad_left)
@@ -549,6 +563,24 @@ public class GFORCE_Teleop extends CommandOpMode {
         turretZeroed = true;
         handZeroTimer.reset();
         handZeroShown = true;
+        gamepad1.rumbleBlips(1);
+    }
+
+    /**
+     * Touchpad + D-pad up pressed: set the pose to HOME_POSE, with one rumble blip and a Home line for
+     * HAND_ZERO_SHOW_S saying what it was and what it reads straight after (2026-12-27, so a press that
+     * does nothing can be told from one that fires).
+     */
+    private void homePoseByButton() {
+        Pose before = robot.drive.pose();
+        resetHeading();
+        Pose after = robot.drive.pose();
+        homePoseText = String.format(java.util.Locale.US,
+                "pose set to HOME (Touchpad + D-pad up): was x %.1f y %.1f hdg %.0f, reads now x %.1f y %.1f hdg %.0f",
+                before.x(), before.y(), Math.toDegrees(before.heading()),
+                after.x(), after.y(), Math.toDegrees(after.heading()));
+        homePoseTimer.reset();
+        homePoseShown = true;
         gamepad1.rumbleBlips(1);
     }
 
