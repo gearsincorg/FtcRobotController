@@ -123,6 +123,17 @@ public class IntakeSubsystem extends SubsystemBase {
     //  false : only the driver's manual eject.
     public static final boolean AUTO_EJECT = true;
 
+    // ---- TRANSFER_BOOST_OPEN_LOOP ------------------------------ Match: true
+    //  true  : the full-speed push (TRANSFER_LAST_POWER: the last
+    //          TRANSFER_FAST_BALLS balls, and CLEARING) runs the transfer on plain
+    //          power (RUN_WITHOUT_ENCODER, full voltage, no speed loop), and every
+    //          other transfer power runs RUN_USING_ENCODER as before.  The mode is
+    //          switched only when it changes, once per volley (2026-12-27, not yet
+    //          run on the robot; with the speed loop 1.0 topped out near 2300 ticks/s
+    //          and took ~0.5 s to get there).
+    //  false : the transfer always runs RUN_USING_ENCODER.
+    public static final boolean TRANSFER_BOOST_OPEN_LOOP = true;
+
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
@@ -145,7 +156,8 @@ public class IntakeSubsystem extends SubsystemBase {
     // flywheel drop 220 RPM.  On plain power 0.8 emptied in 0.93 s but dropped 301; 0.5 was slow to empty.
     // Not yet checked on a low battery.
     private static final double TRANSFER_POWER        = 0.5;   // up             (SHOOTING; INTAKING while not packed)
-    private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with one ball left, and TRANSFER_LAST_HOLD_MS after it's gone)
+    private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with TRANSFER_FAST_BALLS or fewer left, and TRANSFER_LAST_HOLD_MS after it's gone)
+    private static final int    TRANSFER_FAST_BALLS   = 2;     // SHOOTING: TRANSFER_LAST_POWER once this many balls or fewer are left (was 1 until 2026-12-27; 0.4 power with 1 was tried 16:33 and was worse: slower volleys, more SPINUP gate closes)
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
@@ -187,6 +199,12 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     public  static final double COUNT_DEBOUNCE_MS  =  100;   // sensor pattern must hold this long
+    // 2026-12-27, NOT yet run on the robot: while SHOOTING the column moves fast and the pattern keeps
+    // changing, so the 100 ms debounce never settled: the count read 4 until it read 0 (teleop logs
+    // 155935 and 160417), and the "one ball left" full-speed push (TRANSFER_LAST_POWER) never fired.  A
+    // short debounce while SHOOTING lets the count step down.  0 = raw sensors.  The raw pattern is
+    // logged (`slots_raw`) to check it.
+    public  static final double SHOOT_COUNT_DEBOUNCE_MS = 20;
     // Packing limit and inferred FULL (2026-12-10, Mr Phil): once the debounced pattern has not changed
     // for this long, the transfer stops packing (even if not packed), and slot1 + slot4 both seeing a
     // ball counts as FULL (balls stack down from the gate, so a ball at slot1 means four are there even
@@ -246,6 +264,7 @@ public class IntakeSubsystem extends SubsystemBase {
     // Outputs (also what the simulation reacts to)
     private double  intakePower    = 0;
     private double  transferPower  = 0;
+    private boolean transferOpenLoop = false;   // the transfer is in RUN_WITHOUT_ENCODER (TRANSFER_BOOST_OPEN_LOOP)
     private double  gatePosition   = GATE_CLOSED;
 
     // Servo positions in use: saved on the hub, else the defaults above (loaded in init)
@@ -459,6 +478,13 @@ public class IntakeSubsystem extends SubsystemBase {
     public double getIntakeAmps()     { return intakeAmps; }
     /** True while an auto eject (stalled intake) is running. */
     public boolean isAutoEjecting()   { return autoEjecting; }
+
+    /** The latest raw (undebounced) sensor pattern as digits, slot1 first, e.g. "1110" (for the log). */
+    public String rawPattern() {
+        StringBuilder sb = new StringBuilder();
+        for (boolean b : pendingSlots) sb.append(b ? '1' : '0');
+        return sb.toString();
+    }
     /** Auto ejects since this opmode started. */
     public int getAutoEjectCount()    { return autoEjectCount; }
 
@@ -510,7 +536,7 @@ public class IntakeSubsystem extends SubsystemBase {
         if (changed) {
             pendingSlots = raw;
             countTimer.reset();
-        } else if (countTimer.milliseconds() > COUNT_DEBOUNCE_MS) {
+        } else if (countTimer.milliseconds() > (mode == Mode.SHOOTING ? SHOOT_COUNT_DEBOUNCE_MS : COUNT_DEBOUNCE_MS)) {
             if (!java.util.Arrays.equals(slots, raw)) packTimer.reset();
             slots = raw;
             ballCount = countBalls(slots);
@@ -640,7 +666,7 @@ public class IntakeSubsystem extends SubsystemBase {
                 // moment after the count reads empty to push it all the way out.  (emptyTimer
                 // is reset whenever there's a ball, so a column that was already empty long
                 // ago runs at the normal speed.)
-                boolean lastBall = ballCount == 1
+                boolean lastBall = (ballCount >= 1 && ballCount <= TRANSFER_FAST_BALLS)
                         || (isEmpty() && emptyTimer.milliseconds() < TRANSFER_LAST_HOLD_MS);
                 set(shootIntakeOff ? 0 : INTAKE_POWER,
                         lastBall ? TRANSFER_LAST_POWER : TRANSFER_POWER, gateOpen);
@@ -703,7 +729,14 @@ public class IntakeSubsystem extends SubsystemBase {
         this.gatePosition = gatePosition;
         long outStart = System.nanoTime();
         if (intake != null)   intake.setPower(intakePower);
-        if (transfer != null) transfer.setPower(transferPower);
+        if (transfer != null) {
+            boolean open = TRANSFER_BOOST_OPEN_LOOP && transferPower >= TRANSFER_LAST_POWER;
+            if (open != transferOpenLoop) {   // a mode change is a hub command: only when it changes
+                transfer.setMode(open ? DcMotor.RunMode.RUN_WITHOUT_ENCODER : DcMotor.RunMode.RUN_USING_ENCODER);
+                transferOpenLoop = open;
+            }
+            transfer.setPower(transferPower);
+        }
         if (gate != null) gate.setPosition(gatePosition);
         org.firstinspires.ftc.teamcode.util.LoopProfiler.add(
                 org.firstinspires.ftc.teamcode.util.LoopProfiler.Phase.IN_OUT, outStart);

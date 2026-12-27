@@ -261,7 +261,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     /** Flywheel speed with the motor at its free speed (no load); nothing can be asked above this. */
     public static final double FLYWHEEL_MAX_RPM = MOTOR_FREE_RPM * FLYWHEEL_GEAR_RATIO;
-    private static final double RPM_TOLERANCE          = 200;   // isAtSpeed(): within this of the target (was 400)
+    private static final double RPM_TOLERANCE          = 200;   // isAtSpeed(): within this of the target (was 400; 400 tried 2026-12-27 17:24: no SPINUP in a volley, but the last balls were shot 240-385 RPM low and accuracy dropped, and balls still hung)
     private static final double FLYWHEEL_IDLE_POWER    = 0.0;
 
     // Speed control: our own loop, run once per robot loop in periodic(), with the motor in
