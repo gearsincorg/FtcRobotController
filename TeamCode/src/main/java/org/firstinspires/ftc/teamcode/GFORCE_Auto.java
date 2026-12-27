@@ -34,6 +34,12 @@ public class GFORCE_Auto extends CommandOpMode {
     // No frame after CAMERA_WARN_MS of init (normally about 0.7 s): the camera has stuck, and only a power
     // cycle clears it for sure.  The init screen says so, and both gamepad LEDs flash red, green, blue.
     private static final long CAMERA_WARN_MS = 3000;
+    private static final long CAMERA_BLINK_MS = 250;   // the CAMERA NOT WORKING box: on / off each this long (2 blinks a second)
+    // Telemetry is sent to the Driver Station this often during init, fast enough that the blink above
+    // is steady (the SDK default, 250 ms, is the blink step, so steps were skipped); back to the
+    // default at START so the run's loop doesn't pay for it.
+    private static final int INIT_TELEMETRY_MS = 50;
+    private static final int RUN_TELEMETRY_MS  = 250;
     private static final int GAMEPAD_LED_MS = 1000;   // each color ends by itself, so the flashing stops with init
     private static final double[][] GAMEPAD_NO_FRAME = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     private ElapsedTime initTimer = null;   // started by the first init loop
@@ -56,6 +62,7 @@ public class GFORCE_Auto extends CommandOpMode {
 
         // Initialize Subsystems
         robot.initialize(AUTO_MAX_SPEED);
+        telemetry.setMsTransmissionInterval(INIT_TELEMETRY_MS);
         robot.eventLog = new AutoEventLog(this);   // match-safe: one line per goto, written at end()
         rgb = new RgbIndicators(hardwareMap);
 
@@ -115,10 +122,13 @@ public class GFORCE_Auto extends CommandOpMode {
         if (initTimer == null) initTimer = new ElapsedTime();
         if (!robot.vision.isWaitingForFrame() || initTimer.milliseconds() < CAMERA_WARN_MS) return;
 
-        telemetry.addLine("*********************************");
-        telemetry.addLine("***  CAMERA NOT WORKING  ***");
-        telemetry.addLine("***  POWER CYCLE THE ROBOT  ***");
-        telemetry.addLine("*********************************");
+        // Blinks twice a second (250 ms on, 250 ms off); off, the same number of blank lines keeps
+        // the rest of the screen from jumping up and down.
+        boolean on = (System.currentTimeMillis() / CAMERA_BLINK_MS) % 2 == 0;
+        telemetry.addLine(on ? "*********************************" : " ");
+        telemetry.addLine(on ? "***  CAMERA NOT WORKING  ***"      : " ");
+        telemetry.addLine(on ? "***  POWER CYCLE THE ROBOT  ***"   : " ");
+        telemetry.addLine(on ? "*********************************" : " ");
 
         int step = (int) ((System.currentTimeMillis() / RGB_FLASH_STEP_MS) % GAMEPAD_NO_FRAME.length);
         if (step != gamepadLedStep) {
@@ -136,6 +146,7 @@ public class GFORCE_Auto extends CommandOpMode {
         if (!autoStarted) {
             autoStarted = true;
             cycleAvgMs = 0;
+            telemetry.setMsTransmissionInterval(RUN_TELEMETRY_MS);
             // The flywheel spins up from START whatever happens next: a start delay, no plan, or a plan
             // that fails to build.  (With no plan there is no start pose, so the turret's aim means nothing.)
             robot.shooter.track();
