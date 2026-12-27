@@ -24,7 +24,7 @@ public class AutoConfig {
 
     private static final String FILE_NAME = "GFORCE_auto.properties";
     public static final int MIN_CAMERA = 1, MAX_CAMERA = 50;   // camera exposure (ms) and gain range
-    private static final int ITEMS = 6;     // alliance, delay, path, use turret, camera exposure, camera gain
+    private static final int ITEMS = 7;     // alliance, delay, path, park, use turret, camera exposure, camera gain
 
     // Settings
     public boolean       red      = true;
@@ -40,8 +40,12 @@ public class AutoConfig {
     public String        planName = null;
     public AutoPlan      plan = null;
     public String        planError = null;
+    // Park side for a plan that comes as a -L / -R pair (e.g. Loading-T2-3-L and Loading-T2-3-R): the Path
+    // menu shows the pair once and this picks which of the two runs.  Ignored for a plan with no twin.
+    public boolean       parkLeft = true;
 
     private List<String> planNames = new ArrayList<>();
+    private List<PathEntry> entries = new ArrayList<>();
     private final OpMode opMode;
     private Context context;
     private int  item;
@@ -62,9 +66,69 @@ public class AutoConfig {
     /** True when the menu has a plan selected (it runs at START). */
     public boolean usingPlan() { return planName != null; }
 
+    /** One Path menu entry: a plan on its own, or a -L / -R pair shown once (park picks the side). */
+    private static class PathEntry {
+        String label, left, right, single;
+        boolean isPair() { return left != null && right != null; }
+        boolean has(String name) { return name != null && (name.equals(left) || name.equals(right) || name.equals(single)); }
+        String pick(boolean parkLeft) { return isPair() ? (parkLeft ? left : right) : single; }
+    }
+
+    /** The plan names grouped: a name ending -L or -R (or _L / _R) whose twin is also on the hub is one entry. */
+    private static List<PathEntry> group(List<String> names) {
+        List<PathEntry> out = new ArrayList<>();
+        java.util.Map<String, PathEntry> pairs = new java.util.HashMap<>();
+        for (String n : names) {
+            String base = lrBase(n);
+            if (base != null) {
+                String twin = base + n.charAt(base.length()) + (Character.toUpperCase(n.charAt(n.length() - 1)) == 'L' ? "R" : "L");
+                String key = base.toLowerCase();
+                if (containsIgnoreCase(names, twin)) {
+                    PathEntry e = pairs.get(key);
+                    if (e == null) {
+                        e = new PathEntry();
+                        e.label = base;
+                        pairs.put(key, e);
+                        out.add(e);
+                    }
+                    if (Character.toUpperCase(n.charAt(n.length() - 1)) == 'L') e.left = n; else e.right = n;
+                    continue;
+                }
+            }
+            PathEntry e = new PathEntry();
+            e.label = n;
+            e.single = n;
+            out.add(e);
+        }
+        return out;
+    }
+
+    /** "Loading-T2-3" for "Loading-T2-3-L" / "Loading-T2-3_R"; null if the name has no L/R ending. */
+    private static String lrBase(String name) {
+        int n = name.length();
+        if (n < 3) return null;
+        char sep = name.charAt(n - 2), side = Character.toUpperCase(name.charAt(n - 1));
+        if ((sep != '-' && sep != '_') || (side != 'L' && side != 'R')) return null;
+        return name.substring(0, n - 2);
+    }
+
+    private static boolean containsIgnoreCase(List<String> names, String s) {
+        for (String n : names) if (n.equalsIgnoreCase(s)) return true;
+        return false;
+    }
+
+    private int entryIndex() {
+        for (int i = 0; i < entries.size(); i++) if (entries.get(i).has(planName)) return i;
+        return -1;
+    }
+
     /** Re-read the plan folder (a plan may have been pushed since) and load the selected plan. */
     private void refreshPlans() {
         planNames = AutoPlan.listNames();
+        entries = group(planNames);
+        // The selected plan's own name says the side when it is one of a pair.
+        int i = entryIndex();
+        if (i >= 0 && entries.get(i).isPair()) parkLeft = planName.equals(entries.get(i).left);
         plan = null;
         planError = null;
         if (planName == null) return;
@@ -79,13 +143,25 @@ public class AutoConfig {
         }
     }
 
-    /** The Path menu entries: NO PLAN, then every plan on the hub. */
+    /** The Path menu entries: NO PLAN, then every plan on the hub, a -L / -R pair once. */
     private void changePath(int dir) {
         refreshPlans();
-        int current = planName == null ? 0 : 1 + Math.max(0, planNames.indexOf(planName));
-        int next = wrap(current + dir, 1 + planNames.size());
-        planName = next == 0 ? null : planNames.get(next - 1);
+        boolean keepLeft = parkLeft;
+        int current = planName == null ? 0 : 1 + Math.max(0, entryIndex());
+        int next = wrap(current + dir, 1 + entries.size());
+        planName = next == 0 ? null : entries.get(next - 1).pick(keepLeft);
+        parkLeft = keepLeft;    // the park choice carries over to the next pair
         refreshPlans();
+    }
+
+    /** Park left / right: switches between the two plans of a pair; does nothing for a plan with no twin. */
+    private void changePark() {
+        parkLeft = !parkLeft;   // (entries are current: refreshPlans() would put the old side back from planName)
+        int i = entryIndex();
+        if (i >= 0 && entries.get(i).isPair()) {
+            planName = entries.get(i).pick(parkLeft);
+            refreshPlans();
+        }
     }
 
     /** Call every init loop: handles the D-pad and shows the menu (caller does telemetry.update()). */
@@ -107,26 +183,30 @@ public class AutoConfig {
             case 0: red = !red; break;
             case 1: delaySec = clamp(delaySec + dir, 0, MAX_DELAY_SEC); break;
             case 2: changePath(dir); break;
-            case 3: useTurret = !useTurret; break;
-            case 4: cameraExposure = clamp(cameraExposure + dir, MIN_CAMERA, MAX_CAMERA); break;
-            case 5: cameraGain = clamp(cameraGain + dir, MIN_CAMERA, MAX_CAMERA); break;
+            case 3: changePark(); break;
+            case 4: useTurret = !useTurret; break;
+            case 5: cameraExposure = clamp(cameraExposure + dir, MIN_CAMERA, MAX_CAMERA); break;
+            case 6: cameraGain = clamp(cameraGain + dir, MIN_CAMERA, MAX_CAMERA); break;
         }
     }
 
     private void show() {
-        opMode.telemetry.addLine("AUTO SETUP  (D-pad: up/down = item, left/right = change)");
         line(0, "Alliance",    red ? "RED" : "BLUE");
         line(1, "Start delay", delaySec + " s");
-        line(2, "Path",        planName != null ? "PLAN " + planName : "NO PLAN");
-        line(3, "Use turret",  useTurret ? "TRUE" : "FALSE");
-        line(4, "Camera exposure", cameraExposure + " ms");
-        line(5, "Camera gain",     Integer.toString(cameraGain));
+        int ei = planName == null ? -1 : entryIndex();
+        boolean pair = ei >= 0 && entries.get(ei).isPair();
+        line(2, "Path",        planName == null ? "NO PLAN"
+                               : (pair ? entries.get(ei).label + " (L/R)" : planName));
+        line(3, "Park",        (parkLeft ? "LEFT" : "RIGHT")
+                               + (pair ? "  (" + planName + ")" : "  (not used: this plan has no L/R)"));
+        line(4, "Use turret",  useTurret ? "TRUE" : "FALSE");
+        line(5, "Camera exposure", cameraExposure + " ms");
+        line(6, "Camera gain",     Integer.toString(cameraGain));
         if (planName != null) {
+            // (The blocks / start pose / points line was dropped 2026-12-26 to keep the init screen short.)
             if (plan == null) {
                 opMode.telemetry.addLine("   PLAN ERROR: " + planError);
             } else {
-                opMode.telemetry.addLine(String.format("   %d blocks, start (%.0f, %.0f, %.0f deg), %s", plan.blockCount,
-                        plan.startPose.x(), plan.startPose.y(), Math.toDegrees(plan.startPose.heading()), plan.pointsInfo));
                 for (String w : plan.warnings) opMode.telemetry.addLine("   WARNING: " + w);
             }
         } else {
@@ -145,6 +225,7 @@ public class AutoConfig {
             p.setProperty("red", Boolean.toString(red));
             p.setProperty("delaySec", Integer.toString(delaySec));
             if (planName != null) p.setProperty("plan", planName);
+            p.setProperty("parkLeft", Boolean.toString(parkLeft));
             p.setProperty("useTurret", Boolean.toString(useTurret));
             p.setProperty("cameraExposure", Integer.toString(cameraExposure));
             p.setProperty("cameraGain", Integer.toString(cameraGain));
@@ -167,6 +248,7 @@ public class AutoConfig {
             cameraExposure = clamp(parseInt(p.getProperty("cameraExposure"), cameraExposure), MIN_CAMERA, MAX_CAMERA);
             cameraGain     = clamp(parseInt(p.getProperty("cameraGain"), cameraGain), MIN_CAMERA, MAX_CAMERA);
             planName = p.getProperty("plan");
+            parkLeft = Boolean.parseBoolean(p.getProperty("parkLeft", "true"));
         } catch (Exception e) {
             // No file yet (or unreadable): keep the defaults.
         }

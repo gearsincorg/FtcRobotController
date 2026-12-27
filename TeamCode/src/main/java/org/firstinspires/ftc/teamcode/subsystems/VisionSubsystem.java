@@ -667,9 +667,8 @@ public class VisionSubsystem extends SubsystemBase {
         AprilTagClusterDetection c = findCluster();
         return (c == null) ? "not seen (" + targetName + ")"
                 : (hiveTiltDeg(c.ftcPose) < MIN_REAL_TILT_DEG ? "MIRRORED (ignored) " : "")
-                + String.format("%s  tilt %5.1f  ang %5.1f  (pitch %5.1f yaw %5.1f) rng %4.1f",
-                        c.metadata.name, hiveTiltDeg(c.ftcPose), hiveAngleDeg(c.ftcPose),
-                        c.ftcPose.pitch, c.ftcPose.yaw, c.ftcPose.range);
+                + String.format("%s  tilt %5.1f  ang %5.1f  rng %4.1f",   // (pitch / yaw dropped 2026-12-26)
+                        c.metadata.name, hiveTiltDeg(c.ftcPose), hiveAngleDeg(c.ftcPose), c.ftcPose.range);
     }
 
     private void updateTarget() {
