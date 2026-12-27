@@ -164,14 +164,22 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double TRANSFER_HOLD_POWER   = 0.2;   // hold           (EJECTING), keeps the column in place
     private static final double TRANSFER_EJECT_POWER  =-1.0;   // down           (PASS)
     // Clearing after the last ball (2026-12-07, because the last ball sometimes stayed in the transfer, unseen,
-    // without reaching the shooter): once the count reads empty after shooting, the transfer pushes on for
-    // TRANSFER_LAST_HOLD_MS, then runs BACKWARDS with the gate still open, so a ball left behind comes back to
-    // where the sensors see it, then forward again at TRANSFER_LAST_POWER for TRANSFER_REPUSH_MS to send it
-    // out, then the gate closes.  It finishes even if shoot has been released.  TRANSFER_BACKOFF_MS 0 = no
-    // backing up, TRANSFER_REPUSH_MS 0 = no second push.
-    private static final double TRANSFER_BACKOFF_POWER =-0.4;  // down           (CLEARING)
-    private static final double TRANSFER_BACKOFF_MS    = 200;
-    private static final double TRANSFER_REPUSH_MS     = 300;  // after backing up, forward at TRANSFER_LAST_POWER
+    // above the last sensor, without reaching the shooter).  Reworked 2026-12-27 (Mr Phil, NOT yet run on the
+    // robot): once the count reads empty after shooting, the gate stays open and
+    //   PUSH    the transfer carries on forward at TRANSFER_LAST_POWER for CLEAR_PUSH_MS;
+    //   BACK    then runs backwards at CLEAR_BACK_POWER (open loop) for CLEAR_BACK_MS, or until any sensor sees
+    //           a ball (the RAW sensors, so there is no debounce delay): a ball left above the last sensor is
+    //           pulled back into view;
+    //   no ball seen: the cycle ends (transfer stops, gate closes).  A ball seen while shoot is held:
+    //   REPUSH  forward at TRANSFER_LAST_POWER until no sensor sees a ball, and CLEAR_PUSH_MS after,
+    //           at most CLEAR_REPUSH_MAX_MS, then the cycle ends.  A ball seen with shoot released just ends it
+    //           (the ball stays in the transfer, collecting).
+    // It finishes even if shoot has been released, except for that last case.  Pass and eject cancel it.
+    private static final double CLEAR_PUSH_MS          = 150;
+    private static final double CLEAR_BACK_POWER       =-0.8;  // down, open loop (CLEARING back-up)
+    private static final double CLEAR_BACK_MS          = 250;
+    private static final double CLEAR_REPUSH_MAX_MS    = 1000;
+    private static final int    CLEAR_PUSH = 0, CLEAR_BACK = 1, CLEAR_REPUSH = 2;
     private static final double CLEAR_SETTLE_MS        = 150;  // auto volley: after backing up, time to see a ball
     // Shoot released with balls still seen this long afterwards: no clearing for them, so a ball shifting
     // between sensors while collecting can't open the gate and get shot.
@@ -251,11 +259,14 @@ public class IntakeSubsystem extends SubsystemBase {
     private boolean  autoEjecting    = false;
     private int      autoEjectCount  = 0;      // auto ejects this opmode
     private boolean  shootIntakeOff  = false;  // SHOOTING runs the transfer only: no intake (auto transfer-only volley)
+    private boolean  manualPressPending = false;   // a driver's trigger pull not yet looked at (see startShootManual())
     private boolean  fedThisPress    = false;  // SHOOTING has been reached since shoot was pressed
     private long     minShootMs      = 0;      // this auto volley's minimum: no clearing before it
     // Clearing after the last ball
     private boolean  clearArmed      = false;  // a ball has been fed and the column hasn't been cleared since
     private boolean  clearing        = false;
+    private int      clearPhase      = CLEAR_PUSH;   // PUSH, BACK or REPUSH while clearing
+    private final ElapsedTime repushSeenTimer = new ElapsedTime();   // time since a sensor last saw a ball in REPUSH
     private boolean  cleared         = false;  // cleared while shoot is held: gate stays closed until a ball shows
 
     // State
@@ -413,9 +424,16 @@ public class IntakeSubsystem extends SubsystemBase {
 
     public void startShoot() { shootHeld = true; }
 
+    /** A driver's trigger pull (teleop): as startShoot(), and with an empty count it starts a manual clear (CLEAR_BACK). */
+    public void startShootManual() {
+        shootHeld = true;
+        manualPressPending = true;
+    }
+
     public void stopShoot() {
         if (shootHeld) releaseTimer.reset();
         shootHeld = false;
+        manualPressPending = false;
         shootIntakeOff = false;
         fedThisPress = false;
         minShootMs = 0;
@@ -619,14 +637,14 @@ public class IntakeSubsystem extends SubsystemBase {
             volleyTimer.reset();
         }
 
-        // Clearing after the last ball (see TRANSFER_BACKOFF_MS).  Pass and eject cancel it.
+        // Clearing after the last ball (see CLEAR_PUSH_MS).  Pass and eject cancel it.
         if (newMode == Mode.PASS || newMode == Mode.EJECTING) {
             clearArmed = false;
             clearing = false;
         } else {
             if (!isEmpty()) cleared = false;
             if (!shootHeld && !isEmpty() && releaseTimer.milliseconds() > CLEAR_DISARM_MS) clearArmed = false;
-            if (clearing && !isEmpty() && clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS) {
+            if (clearing && clearPhase == CLEAR_PUSH && !isEmpty() && clearTimer.milliseconds() < CLEAR_PUSH_MS) {
                 clearing = false;   // a ball showed while still pushing up: carry on feeding it
                 clearArmed = true;
             }
@@ -634,14 +652,22 @@ public class IntakeSubsystem extends SubsystemBase {
                     && (!shootHeld || volleyTimer.milliseconds() >= minShootMs)) {
                 clearing = true;
                 clearArmed = false;
+                clearPhase = CLEAR_PUSH;
                 clearTimer.reset();
             }
-            if (clearing && clearTimer.milliseconds()
-                    >= TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS + TRANSFER_REPUSH_MS) {
-                clearing = false;
-                cleared = shootHeld;
-                clearedTimer.reset();
+            // Manual clear (teleop, 2026-12-27, Mr Phil, NOT yet run on the robot): a trigger pull with an empty count
+            // skips the push and starts at the back-up: a ball floating above the last sensor is pulled back into
+            // view and, if a sensor sees it, re-pushed out (CLEAR_REPUSH).  Nothing seen: the cycle ends.
+            if (manualPressPending) {
+                manualPressPending = false;
+                if (shootHeld && !clearing && isEmpty() && shooterReady.getAsBoolean()) {
+                    clearing = true;
+                    clearArmed = false;
+                    clearPhase = CLEAR_BACK;
+                    clearTimer.reset();
+                }
             }
+            if (clearing) advanceClearing(shootHeld);
             if (clearing) {
                 newMode = Mode.CLEARING;
             } else if (shootHeld && cleared && isEmpty()) {
@@ -650,6 +676,41 @@ public class IntakeSubsystem extends SubsystemBase {
             if (newMode == Mode.SHOOTING && !isEmpty()) clearArmed = true;
         }
         mode = newMode;
+    }
+
+    /** True when any slot sensor sees a ball right now (raw, no debounce). */
+    private boolean rawBallSeen() {
+        for (boolean b : pendingSlots) if (b) return true;
+        return false;
+    }
+
+    private void endClearing(boolean shootHeld) {
+        clearing = false;
+        clearPhase = CLEAR_PUSH;
+        cleared = shootHeld;
+        clearedTimer.reset();
+    }
+
+    /** Clearing phases (see CLEAR_PUSH_MS): PUSH, then BACK, then (a ball seen, shoot held) REPUSH. */
+    private void advanceClearing(boolean shootHeld) {
+        switch (clearPhase) {
+            case CLEAR_PUSH:
+                if (clearTimer.milliseconds() >= CLEAR_PUSH_MS) { clearPhase = CLEAR_BACK; clearTimer.reset(); }
+                break;
+            case CLEAR_BACK:
+                if (rawBallSeen()) {
+                    if (shootHeld) { clearPhase = CLEAR_REPUSH; clearTimer.reset(); repushSeenTimer.reset(); }
+                    else endClearing(shootHeld);
+                } else if (clearTimer.milliseconds() >= CLEAR_BACK_MS) {
+                    endClearing(shootHeld);
+                }
+                break;
+            default:   // CLEAR_REPUSH
+                if (rawBallSeen()) repushSeenTimer.reset();
+                if (clearTimer.milliseconds() >= CLEAR_REPUSH_MAX_MS
+                        || repushSeenTimer.milliseconds() >= CLEAR_PUSH_MS) endClearing(shootHeld);
+                break;
+        }
     }
 
     private void applyOutputs() {
@@ -677,11 +738,9 @@ public class IntakeSubsystem extends SubsystemBase {
                 if (gateOpenTimer.milliseconds() < GATE_OPEN_LEAD_MS) {
                     clearTimer.reset();
                     set(0, 0, gateOpen);
-                } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS) {
-                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, gateOpen);
-                } else if (clearTimer.milliseconds() < TRANSFER_LAST_HOLD_MS + TRANSFER_BACKOFF_MS) {
-                    set(0, TRANSFER_BACKOFF_POWER, gateOpen);
-                } else {
+                } else if (clearPhase == CLEAR_BACK) {
+                    set(0, CLEAR_BACK_POWER, gateOpen, true);
+                } else {   // PUSH and REPUSH: forward at full speed
                     set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, gateOpen);
                 }
                 break;
@@ -719,6 +778,11 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     private void set(double intakePower, double transferPower, double gatePosition) {
+        set(intakePower, transferPower, gatePosition, transferPower >= TRANSFER_LAST_POWER);
+    }
+
+    /** openLoop: run the transfer on plain power (TRANSFER_BOOST_OPEN_LOOP permitting) instead of its speed loop. */
+    private void set(double intakePower, double transferPower, double gatePosition, boolean openLoop) {
         // Auto eject: only the intake is reversed; the gate and transfer stay as the mode set them.
         if (autoEjecting) intakePower = INTAKE_REJECT_POWER;
         // Auto eject: the intake is starting to pull in (from stopped or out, e.g. after an eject), so
@@ -730,7 +794,7 @@ public class IntakeSubsystem extends SubsystemBase {
         long outStart = System.nanoTime();
         if (intake != null)   intake.setPower(intakePower);
         if (transfer != null) {
-            boolean open = TRANSFER_BOOST_OPEN_LOOP && transferPower >= TRANSFER_LAST_POWER;
+            boolean open = TRANSFER_BOOST_OPEN_LOOP && openLoop;
             if (open != transferOpenLoop) {   // a mode change is a hub command: only when it changes
                 transfer.setMode(open ? DcMotor.RunMode.RUN_WITHOUT_ENCODER : DcMotor.RunMode.RUN_USING_ENCODER);
                 transferOpenLoop = open;
@@ -800,7 +864,7 @@ public class IntakeSubsystem extends SubsystemBase {
 
     /** Fire while scheduled (e.g. while a button is held). */
     public Command shootWhileHeldCommand() {
-        return new StartEndCommand(this::startShoot, this::stopShoot);
+        return new StartEndCommand(this::startShootManual, this::stopShoot);
     }
 
     /** Intake out while scheduled; the transfer holds its balls. */
