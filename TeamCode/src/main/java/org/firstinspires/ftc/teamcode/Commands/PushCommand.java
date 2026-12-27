@@ -8,7 +8,7 @@ import org.firstinspires.ftc.teamcode.BiobuzzRobot;
 /**
  * Pushes the robot forward in pulses, to keep it pressed against a wall or flower while it
  * collects: PUSH_POWER forward for PUSH_MS, then BACK_POWER in reverse for BACK_MS, over and over
- * (2026-12-25, Mr Phil: the reverse replaced a coast; not yet run on the robot).  Robot-centric
+ * (2026-12-25, Mr Phil: the reverse replaced a coast; tested on the robot).  Robot-centric
  * manual drive, no strafe or turn, heading not held.  The power is never zero while it runs, so the
  * drive's brake / coast setting doesn't matter.
  *

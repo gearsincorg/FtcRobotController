@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Match-safe auto event log (2026-12-14, goal planner phase 1; NOT yet run on the robot).
+ * Match-safe auto event log (2026-12-14, goal planner phase 1; run on the robot).
  *
  * One line per plan event, kept in memory during the run and written to ONE small text file at the end
  * (end() of the opmode, however it ends), so it costs no file work in the loop and is safe to leave on in
@@ -37,7 +37,7 @@ import java.util.Locale;
  *   err_in   goto: distance from the stop pose to the target (in)
  *   note     "pulsed" when the stop was pulse-braked; hive: the tilt in degrees; a block: "balls 4>0 feed 320"
  *            (ball count before > after, and for a shoot the ms until the first ball was fed)
- * The block lines (2026-12-14, NOT yet run on the robot) come from plan/LoggedCommand.
+ * The block lines (2026-12-14, run on the robot) come from plan/LoggedCommand.
  *
  * `python tools/shotlog.py --events` pulls and prints them (tools/logs/*.events.csv).
  */

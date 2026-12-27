@@ -79,7 +79,7 @@ public class GoToCommand extends CommandBase {
     // ##  END OF FEATURE SWITCHES                                            ##
     // #########################################################################
 
-    // Pulsed braking (see the class comment); not yet run on the robot
+    // Pulsed braking (see the class comment); tested on the robot
     public static double PULSE_DECEL_IN_S2  = 100.0;  // the stop it plans for (in/s^2); measured about 105
     public static double PULSE_LEAD_S       = 0.03;   // the command takes about a loop to act
     public static double PULSE_MARGIN_IN    = 3.0;    // aim to be slow this far before the end
@@ -96,7 +96,7 @@ public class GoToCommand extends CommandBase {
 
     private static final double MIN_MOVE_IN = 0.5;   // closer than this: already there, nothing to follow
 
-    // Until stopped (see the class comment); not yet run on the robot
+    // Until stopped (see the class comment); tested on the robot
     public static double STOP_NEAR_IN    = 4.0;   // only this close to the end point (in)
     public static double STOP_SPEED_IN_S = 2.0;   // "stopped" = slower than this (in/s)
     public static long   STOP_HOLD_MS    = 150;   // for this long

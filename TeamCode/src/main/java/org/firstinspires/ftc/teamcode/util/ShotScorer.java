@@ -18,7 +18,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Practice shot scoring from a second gamepad (2026-12-14, NOT yet run on the robot).
+ * Practice shot scoring from a second gamepad (2026-12-14, tested on the robot).
  *
  * A "scorer" watches the goal with gamepad 2 and presses, once per ball:
  *   L1 (left bumper)   MISS

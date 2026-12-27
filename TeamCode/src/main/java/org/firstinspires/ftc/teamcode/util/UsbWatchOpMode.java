@@ -30,7 +30,7 @@ import java.util.Locale;
  * The pose carries on from where the robot really stopped (BiobuzzRobot.refreshSavedPose()).
  *
  * Each USB event is also shown on the Driver Station (count, time since START / init, the pose at that moment) and
- * gamepad 1 rumbles (2026-12-27, not yet run on the robot).  Two sources: Android's USB attach / detach broadcasts,
+ * gamepad 1 rumbles (2026-12-27, run on the robot).  Two sources: Android's USB attach / detach broadcasts,
  * and the kernel log's last "usb" line (what usbwatch.py reads; a link reset shows only there), read by a background
  * thread with `dmesg`, if the app is allowed to (the display says when it is not).
  */

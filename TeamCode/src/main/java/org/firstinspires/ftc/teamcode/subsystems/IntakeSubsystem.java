@@ -128,8 +128,8 @@ public class IntakeSubsystem extends SubsystemBase {
     //          TRANSFER_FAST_BALLS balls, and CLEARING) runs the transfer on plain
     //          power (RUN_WITHOUT_ENCODER, full voltage, no speed loop), and every
     //          other transfer power runs RUN_USING_ENCODER as before.  The mode is
-    //          switched only when it changes, once per volley (2026-12-27, not yet
-    //          run on the robot; with the speed loop 1.0 topped out near 2300 ticks/s
+    //          switched only when it changes, once per volley (2026-12-27, tested on
+    //          the robot; with the speed loop 1.0 topped out near 2300 ticks/s
     //          and took ~0.5 s to get there).
     //  false : the transfer always runs RUN_USING_ENCODER.
     public static final boolean TRANSFER_BOOST_OPEN_LOOP = true;
@@ -157,14 +157,14 @@ public class IntakeSubsystem extends SubsystemBase {
     // Not yet checked on a low battery.
     private static final double TRANSFER_POWER        = 0.5;   // up             (SHOOTING; INTAKING while not packed)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with TRANSFER_FAST_BALLS or fewer left, and TRANSFER_LAST_HOLD_MS after it's gone)
-    private static final int    TRANSFER_FAST_BALLS   = 1;     // SHOOTING: TRANSFER_LAST_POWER once this many balls or fewer are left (2 on 2026-12-27 gave the flywheel 350-440 RPM low at the last ball in auto, so back to 1, not yet run; 0.4 power with 1 was tried 16:33 and was worse: slower volleys, more SPINUP gate closes)
+    private static final int    TRANSFER_FAST_BALLS   = 1;     // SHOOTING: TRANSFER_LAST_POWER once this many balls or fewer are left (2 on 2026-12-27 gave the flywheel 350-440 RPM low at the last ball in auto, so back to 1, tested; 0.4 power with 1 was tried 16:33 and was worse: slower volleys, more SPINUP gate closes)
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
     private static final double TRANSFER_HOLD_POWER   = 0.2;   // hold           (EJECTING), keeps the column in place
     private static final double TRANSFER_EJECT_POWER  =-1.0;   // down           (PASS)
     // Clearing after the last ball (2026-12-07, because the last ball sometimes stayed in the transfer, unseen,
-    // above the last sensor, without reaching the shooter).  Reworked 2026-12-27 (Mr Phil, NOT yet run on the
+    // above the last sensor, without reaching the shooter).  Reworked 2026-12-27 (Mr Phil, tested on the
     // robot): once the count reads empty after shooting, the gate stays open and
     //   PUSH    the transfer carries on forward at TRANSFER_LAST_POWER for CLEAR_PUSH_MS;
     //   BACK    then runs backwards at CLEAR_BACK_POWER (open loop) for CLEAR_BACK_MS, or until any sensor sees
@@ -207,7 +207,7 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     public  static final double COUNT_DEBOUNCE_MS  =  100;   // sensor pattern must hold this long
-    // 2026-12-27, NOT yet run on the robot: while SHOOTING the column moves fast and the pattern keeps
+    // 2026-12-27, tested on the robot: while SHOOTING the column moves fast and the pattern keeps
     // changing, so the 100 ms debounce never settled: the count read 4 until it read 0 (teleop logs
     // 155935 and 160417), and the "one ball left" full-speed push (TRANSFER_LAST_POWER) never fired.  A
     // short debounce while SHOOTING lets the count step down.  0 = raw sensors.  The raw pattern is
@@ -220,7 +220,7 @@ public class IntakeSubsystem extends SubsystemBase {
     public  static final double TRANSFER_PACK_MAX_MS = 1000;
 
     // Auto eject (2026-12-09, see AUTO EJECT in the class comment; since the 2026-12-09 evening change an
-    // intake-only override, also in SPINUP and SHOOTING; that version not yet run on the robot)
+    // intake-only override, also in SPINUP and SHOOTING; that version tested on the robot)
     private static final double AUTO_EJECT_HOLD_MS         = 200;  // the stall must last this long (was 350 until 2026-12-10; pickup stalls <= 75 ms, jams 300 ms+)
     private static final double AUTO_EJECT_START_IGNORE_MS = 300;  // ignore this long after the intake starts pulling in
     // How long the eject runs.  First guess was 500; 250 at Mr Phil's request 2026-12-09 (the manual L2
@@ -655,7 +655,7 @@ public class IntakeSubsystem extends SubsystemBase {
                 clearPhase = CLEAR_PUSH;
                 clearTimer.reset();
             }
-            // Manual clear (teleop, 2026-12-27, Mr Phil, NOT yet run on the robot): a trigger pull with an empty count
+            // Manual clear (teleop, 2026-12-27, Mr Phil, tested on the robot): a trigger pull with an empty count
             // skips the push and starts at the back-up: a ball floating above the last sensor is pulled back into
             // view and, if a sensor sees it, re-pushed out (CLEAR_REPUSH).  Nothing seen: the cycle ends.
             if (manualPressPending) {

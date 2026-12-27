@@ -2663,8 +2663,8 @@ function renderGoals() {
     if (ok && h.source === 'topFlower') row.appendChild(gEl('div', { className: 'go', textContent: 'For the loading side it shoots at Top flower Shot at once; the shot settings apply when it is carried to the garden side.' }));
     if (ok && GOALPLAN.SHOOT_HERE[h.source]) row.appendChild(gEl('div', { className: 'go' }, gCheck(h.shootHere, h.source === 'topFlower' ? 'shoot while collecting' : 'shoot here',
       v => goalsEdit(() => { h.shootHere = v; }), h.source === 'topFlower'
-        ? 'At the Top flower, shoot as the pollen comes in, with a prune to bring the last balls in; for the loading side only (rule TP2). Not yet tried on the field'
-        : `Shoot from ${GOALPLAN.SOURCE_LABEL[h.source]} itself when the ${h.source === 'cornerPL' ? 'loading' : 'garden'} side is the target, no drive to a shot spot; a check after it is made there too (rule SW1). Not yet tried on the field`)));
+        ? 'At the Top flower, shoot as the pollen comes in, with a prune to bring the last balls in; for the loading side only (rule TP2). Tried on the field'
+        : `Shoot from ${GOALPLAN.SOURCE_LABEL[h.source]} itself when the ${h.source === 'cornerPL' ? 'loading' : 'garden'} side is the target, no drive to a shot spot; a check after it is made there too (rule SW1). Tried on the field`)));
     body.appendChild(row);
   });
   const missing = GOALPLAN.SOURCES.filter(s => GOALPLAN.allowed(st.at || 'garden', s) && !g.harvest.some(h => h.source === s));

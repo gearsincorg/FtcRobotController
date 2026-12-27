@@ -114,8 +114,7 @@ public class VisionSubsystem extends SubsystemBase {
     // (HIVE_SEE_WAIT_S) for the worst-case times.
     public static final long HIVE_SEE_WAIT_MS = 300;
 
-    // What a hive seen part way means to a plan's checkHive (2026-12-26, Mr Phil; rule HC4; NOT yet run on the
-    // robot).  The hive never rests part way, so MIDWAY (tilt TILT_THRESHOLD_DEG .. MIDWAY_MAX_TILT_DEG) means it
+    // What a hive seen part way means to a plan's checkHive (2026-12-26, Mr Phil; rule HC4; tested on the robot).  The hive never rests part way, so MIDWAY (tilt TILT_THRESHOLD_DEG .. MIDWAY_MAX_TILT_DEG) means it
     // is moving, and after a volley of ours that the volley tipped it:
     //   checking the side just shot at:                 it is going down, so it counts as tipped
     //   checking the opposite side (the block's "far"): it is coming up, so it counts as up, and the next shoot

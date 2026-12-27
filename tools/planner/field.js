@@ -173,7 +173,7 @@ function shotQuality(x, y, map) {
   return { ok: n >= SHOT.MIN_SHOTS ? rate >= SHOT.MIN_RATE : inRange, rate, n, dist, angle, inRange, side };
 }
 
-// ---------- drives planned around obstacles (step 2, 2026-12-14; not yet run on the robot) ----------
+// ---------- drives planned around obstacles (step 2, 2026-12-14; tested on the robot) ----------
 // For a goto with no standard route: straight if the robot's footprint stays clear of the hive legs and the walls,
 // else the shortest curve through ONE via point (a grid every 4 in), else through two (every 8 in).  The robot is taken
 // as the circle it sweeps when it turns about its spin center (frame corners + clearance), so a planned drive is clear

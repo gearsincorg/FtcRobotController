@@ -226,7 +226,7 @@ public class BiobuzzRobot {
     /**
      * Bring the saved pose up to date with the OctoQuad, which has gone on tracking since the last opmode stopped
      * (run-on, or the robot rolled by hand; not lifted).  Call it before anything builds an OctoQuadLocalizer.  One
-     * quick read, no waiting; if it can't be used the saved pose stays as it was.  (2026-12-26, NOT yet run on the robot)
+     * quick read, no waiting; if it can't be used the saved pose stays as it was.  (2026-12-26, run on the robot)
      */
     public static void refreshSavedPose(HardwareMap hardwareMap) {
         savedPoseStatus = "";
@@ -421,7 +421,7 @@ public class BiobuzzRobot {
      * settled; it only turns if the turret is at a soft limit.  Pedro keeps holding that pose
      * afterwards, until the next path.  Use with a timeout (aimAndShootCommand does).
      *
-     * The hold is only used when the chassis must turn (2026-12-14, NOT yet run on the robot):
+     * The hold is only used when the chassis must turn (2026-12-14, tested on the robot):
      * |getAimError()| at least AIM_RETARGET_RAD, i.e. the turret is disabled or at a soft limit.
      * Otherwise this never touches the follower, so a goto, jiggle or prune running beside a shoot
      * keeps driving (shoot on the move, shoot while collecting); it was pinning the robot where the

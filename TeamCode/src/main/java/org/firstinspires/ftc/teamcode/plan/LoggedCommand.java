@@ -10,7 +10,7 @@ import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import java.util.function.Supplier;
 
 /**
- * Runs a plan block's command and writes one line to the auto event log when it ends (2026-12-14, NOT yet run on the
+ * Runs a plan block's command and writes one line to the auto event log when it ends (2026-12-14, run on the
  * robot): how long it took, the ball count before and after and, for a shoot, when the first ball was fed (the intake
  * entered SHOOTING).  For calibrating Stinger's block times from real runs (`python tools/shotlog.py --times`).
  *

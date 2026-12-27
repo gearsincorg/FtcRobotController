@@ -37,7 +37,7 @@
 
 const PB = (typeof module !== 'undefined' && module.exports) ? require('./moves.js') : root.PLAYBOOK;
 const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.js') : root.FIELDKIT;
-// Worked-out shot spots (rule SH2, goals.spots = 'computed', 2026-12-14; not yet run on the robot or tried on the field):
+// Worked-out shot spots (rule SH2, goals.spots = 'computed', 2026-12-14; run on the robot):
 // every place in range on the side's half (field.js shotQuality: the scored shot map, else 24-84 in and within 60 deg of
 // the goal's front) is a candidate, on a SPOT_GRID_IN grid, plus the fixed spots and where the robot already is; the one
 // with the least driving from here and on to the next place wins (a missed shot costs MISS_S, from the spot's hit rate;
@@ -75,7 +75,7 @@ const START_LOC = { garden: 'gardenStart', garden2: 'gardenStart2', loading: 'lo
 // pollen at the wall: neither P/L harvest can be used
 const LOADING_STARTS = ['loading', 'corner'];
 const PL_SOURCES = ['preload', 'cornerPL'];
-// Shoot where you collect (rules SW1, TP2; 2026-12-14, not yet tried on the field): harvests that end within shooting
+// Shoot where you collect (rules SW1, TP2; 2026-12-14, tried on the field): harvests that end within shooting
 // range of the goal at their end can shoot there (the turret aims, so the heading doesn't matter); the side they shoot.
 // Not Left flower or Alliance P/L: the angle to the goal is too steep there (Mr Phil, 2026-12-14)
 // (topFlower was in it until 2026-12-15: shooting while collecting there is gone, the first shot at the flower comes first)

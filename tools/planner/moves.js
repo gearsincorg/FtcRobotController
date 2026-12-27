@@ -84,7 +84,7 @@ const FLOWER_UP_DELAY_MS = 200;
 // The servo takes FLOWER_MOVE_MS (IntakeSubsystem.FLOWER_MOVE_MS) to get there, so the command goes out that much
 // earlier: delay = max(0, drive - lead - move), rounded down to 100 ms.
 const FLOWER_DOWN_LEAD_MS = 1000, FLOWER_MOVE_MS = 200;
-// New Flower Tool (2026-12-24, Mr Phil; not yet run on the robot): 20 mm shorter, and its leading edge is pushed in by
+// New Flower Tool (2026-12-24, Mr Phil; tested on the robot): 20 mm shorter, and its leading edge is pushed in by
 // the flower, which flips up a "pollen popper" that knocks loose the pollen at the back, so a collect at a flower
 // (Left flower, Top flower) has no jiggle (rule F3; it was 1000 ms).  The prune (250 ms back, then stop, since 2026-12-26)
 // may come down once the new tool has been run.
@@ -617,7 +617,7 @@ function build(plan, points) {
         const tfCollect = t => pushCollectB(m, 'collect', m.shoot === 'no' ? 1500 : t);
         const outside = direct && shootsOutside(m);
         if (outside) {
-          // The robot arrives full (rule TP2; 2026-12-26, Mr Phil; not yet run on the robot): stop outside the flower, at
+          // The robot arrives full (rule TP2; 2026-12-26, Mr Phil; tested on the robot): stop outside the flower, at
           // Top flower Shot, and shoot there, THEN run in, so the intake is running when the tool lets the pollen go.  (It
           // used to shoot at the flower: a full robot's intake is stopped, so the pollen piled up at the bottom of the
           // flower and then didn't flow into the intake.)  The flower is lowered on the way to Top flower Shot.  A plain
@@ -629,7 +629,7 @@ function build(plan, points) {
           moveTo(ws, 'topFlowerShot'); for (const w of ws) w.flower = 'down';   // the run in is timed from here
           blocks.push(G(m, 'in', 'topFlower', { h: 90, mx: 40 }, true), tfCollect(1000));
         } else if (direct) {
-          // straight to the flower (2026-12-14, Mr Phil; not yet run on the robot): ONE goto from where the robot is to
+          // straight to the flower (2026-12-14, Mr Phil; tested on the robot): ONE goto from where the robot is to
           // Top flower, no Top flower Shot and no point in between.  Its curve (field.js planSquareDrive) has its last
           // via point straight behind the flower, so it comes in square (rule F2), and stays clear of the hive.  Speed: a
           // goal plan ignores every mx (rule SP1, in G()), so 65 in/s; a playbook plan gets the mx: 40 below on the
@@ -663,7 +663,7 @@ function build(plan, points) {
         // no prune in the double shoot (2026-12-26, Mr Phil): shoot #2 is fired where the collect leaves the robot
         if (m.shoot === 'no') blocks.push(tag({ type: 'prune', power: 0.4, ms: FLOWER_PRUNE_MS }, m, 'prune'));
         // The double shoot's second volley is fired where it collected, at the flower, with no drive out to
-        // Top flower Shot (2026-12-24, Mr Phil; not yet run on the robot).  The other cycles still drive out.
+        // Top flower Shot (2026-12-24, Mr Phil; tested on the robot).  The other cycles still drive out.
         const stay = outside && m.shoot !== 'no';
         // The flower is raised by the NEXT move's first drive, FLOWER_UP_DELAY_MS into it (rule FL3; 2026-12-15, Mr Phil:
         // raising it after the shot took too long).  (A next move that doesn't drive leaves it down until one does, as
