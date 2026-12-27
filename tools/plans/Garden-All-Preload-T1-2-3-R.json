@@ -1073,7 +1073,7 @@
       {
         "source": "leftFlower",
         "on": true,
-        "optional": true,
+        "optional": false,
         "shot": {
           "delayMs": 0,
           "condition": "now",

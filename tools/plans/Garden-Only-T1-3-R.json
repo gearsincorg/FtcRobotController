@@ -204,7 +204,7 @@
         },
         {
           "type": "waitHiveUp",
-          "timeoutMs": 20000,
+          "timeoutMs": 18000,
           "move": "g12",
           "part": "wait"
         },
@@ -277,7 +277,7 @@
       "ifTipped": [
         {
           "type": "waitHiveUp",
-          "timeoutMs": 20000,
+          "timeoutMs": 18000,
           "move": "g5",
           "part": "wait"
         },
@@ -489,9 +489,7 @@
         "side": "loading",
         "on": true,
         "by": "partner",
-        "volleys": 2,
-        "check": true,
-        "waitMs": 20000
+        "waitMs": 18000
       },
       {
         "side": "garden",
@@ -525,7 +523,8 @@
     ],
     "park": {
       "at": "right"
-    }
+    },
+    "spots": "fixed"
   },
   "moves": [
     {
@@ -563,7 +562,7 @@
           "id": "g12",
           "move": "waitUpAt",
           "at": "tiltCheck",
-          "waitMs": 20000,
+          "waitMs": 18000,
           "shot": [
             {
               "id": "g14",
@@ -585,13 +584,23 @@
           "id": "g5",
           "move": "waitUpAt",
           "at": "tiltCheck",
-          "waitMs": 20000,
+          "waitMs": 18000,
           "shot": [
             {
               "id": "g7",
               "move": "harvest",
               "source": "leftFlower",
-              "approach": "direct"
+              "approach": "direct",
+              "tune": {
+                "in": {
+                  "via": [
+                    {
+                      "x": 24.5,
+                      "y": 49
+                    }
+                  ]
+                }
+              }
             },
             {
               "id": "g8",

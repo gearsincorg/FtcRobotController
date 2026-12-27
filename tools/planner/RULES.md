@@ -23,10 +23,10 @@ These are defined in `tools/playbook/PLAYBOOK.md` ("Rules") and checked by `tool
 goal plans exactly as to playbook plans, because a goal plan is built from playbook moves:
 
 F1 flower down before the approach (down at least 1 s before the path ends, 2026-12-15), F2 square approach, F3 no jiggle at a flower (2026-12-24), F4 back out and stop,
-K1 one park point, K2 loading-zone halves, T1 until stopped into something solid, T2 generous timeout,
+K1 one park point, K2 loading-zone halves (crossing on purpose from PR to Park left, 2026-12-27), T1 until stopped into something solid, T2 generous timeout,
 H2 each pollen location once a run, H3 no P/L from a loading-end start, W1 waits with no timeout (note), B1 shoot every ball, S1 no shoot beside a goto,
-S2 minimum shoot time only after Top flower, N1 naming code, R1 no turret flip, V1 a goto with vias has one start,
-O1 clear of the hive legs, T3 fits in 30 s.
+S2 minimum shoot time only after Top flower, R1 no turret flip (accepted on Top flower / Top flower Shot -> Garden corner, and not checked under the hive), V1 a goto with vias has one start,
+O1 clear of the hive legs, O2 the robot's frame stays on the red half (a via may lie past the centre line; 2026-12-27), T3 fits in 30 s.
 
 ## Goal planner rules
 

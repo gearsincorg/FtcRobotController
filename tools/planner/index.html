@@ -663,6 +663,7 @@ function robotSize() {
 }
 // Does a goto's path hit k?  Walks the path about every inch with the heading turning linearly from h0 to h1
 // degrees (the shortest way round), as the generated paths' linear heading does.
+const BLUE_HALF = { x1: FIELD_W, y1: -1000, x2: FIELD_W + 1000, y2: FIELD + 1000 };   // rule O2: past the centre line
 function hitsRobot(pts, h0, h1, k) {
   const r = robotSize(); let dh = ((h1 - h0) % 360 + 540) % 360 - 180;
   for (let i = 1; i < pts.length; i++) {
@@ -783,6 +784,7 @@ function simulate() {
           const gp = pathPts(g, { x: bx, y: by, via: b.via });
           out.segs.push({ b, pts: gp, alt: 2, ghost: true });
           for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(gp, g.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `goto (after the other branch) hits the ${k.label}` : `goto (after the other branch) crosses keep-out "${k.label || 'zone'}"`, b });
+          if (hitsRobot(gp, g.h, num(b.headingDeg, 0), BLUE_HALF)) out.warn.push({ text: 'goto (after the other branch): the robot crosses the centre line onto the blue half (rule O2)', b });
         }
         out.segs.push({ b, pts, alt });
         const time = legTime.get(b) ?? FIELDKIT.gotoTime(b, plen(pts));   // field.js: the same estimate The Hive uses
@@ -794,6 +796,9 @@ function simulate() {
         // only the destination must be on the red half; a via only bends the curve and may lie past the centre line (2026-12-10)
         if (bx < 0 || bx > FIELD_W || by < 0 || by > FIELD) out.warn.push({ text: `${nm}: its destination is off the red half of the field`, b });
         for (const k of [...plan.keepOut, ...OBSTACLES]) if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), k)) out.warn.push({ text: k.fixed ? `${nm} hits the ${k.label}` : `${nm} crosses keep-out "${k.label || 'zone'}"`, b });
+        // rule O2 (2026-12-27, Mr Phil): the robot's frame, with its clearance, stays on the red half all along the path
+        // (the vias may lie past the centre line; check.py O2 does the same)
+        if (hitsRobot(pts, pos.h, num(b.headingDeg, 0), BLUE_HALF)) out.warn.push({ text: `${nm}: the robot crosses the centre line onto the blue half (rule O2)`, b });
         return { pos: { x: bx, y: by, h: num(b.headingDeg, 0) }, time, worst: b.timeoutMs > 0 ? Math.max(time, b.timeoutMs / 1000) : time, ghosts: [] };
       }
       case 'shoot': return { pos, time: Math.max(0, FIELDKIT.SPINUP_S - at) + Math.max(SHOOT_S, (b.minShootTimeMs || 0) / 1000) };   // no shot before the flywheel is up to speed

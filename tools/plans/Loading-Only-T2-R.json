@@ -71,7 +71,7 @@
         {
           "type": "collect",
           "timeoutMs": 1000,
-          "jiggleMs": 1000,
+          "jiggleMs": 0,
           "push": true,
           "move": "g5",
           "part": "collect"
@@ -250,7 +250,7 @@
               "timeoutMs": 2500
             },
             "collect": {
-              "jiggleMs": 1000
+              "jiggleMs": 0
             },
             "out": {
               "timeoutMs": 2500

@@ -384,8 +384,12 @@
               "maxSpeed": 0,
               "via": [
                 {
-                  "x": 29,
-                  "y": 116.5
+                  "x": 27,
+                  "y": 69
+                },
+                {
+                  "x": 31,
+                  "y": 120.5
                 }
               ],
               "timeoutMs": 4300,
@@ -395,7 +399,8 @@
             }
           ],
           "move": "g20",
-          "part": "check"
+          "part": "check",
+          "simDown": true
         }
       ],
       "ifTipped": [
@@ -710,8 +715,8 @@
                   "y": 63
                 },
                 {
-                  "x": 30,
-                  "y": 112
+                  "x": 35.5,
+                  "y": 115.5
                 }
               ],
               "timeoutMs": 4400,
@@ -876,8 +881,8 @@
                   "y": 63
                 },
                 {
-                  "x": 30,
-                  "y": 112
+                  "x": 35.5,
+                  "y": 115.5
                 }
               ],
               "timeoutMs": 4400,
@@ -887,7 +892,8 @@
             }
           ],
           "move": "g7",
-          "part": "check"
+          "part": "check",
+          "simDown": true
         }
       ],
       "move": "g4",
@@ -1048,7 +1054,12 @@
               "move": "park",
               "at": "left"
             }
-          ]
+          ],
+          "tune": {
+            "check": {
+              "simDown": true
+            }
+          }
         }
       ],
       "tipped": [
@@ -1120,7 +1131,12 @@
               "move": "park",
               "at": "left"
             }
-          ]
+          ],
+          "tune": {
+            "check": {
+              "simDown": true
+            }
+          }
         }
       ]
     }

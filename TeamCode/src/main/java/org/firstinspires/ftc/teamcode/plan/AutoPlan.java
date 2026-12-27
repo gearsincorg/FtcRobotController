@@ -239,8 +239,11 @@ public class AutoPlan {
         JSONArray via = b.optJSONArray("via");
         if (via != null) {
             if (via.length() > 2) throw new Exception(where + ": at most 2 via points");
+            // A via only bends the curve, so it may lie past the centre line (some paths need it; Mr Phil,
+            // 2026-12-27): its numbers are read (a bad one fails the load) but not checked against the field.
+            // Stinger and check.py check the robot's footprint along the path instead.
             for (int v = 0; v < via.length(); v++) {
-                checkPoint(at + " via", via.getJSONObject(v).getDouble("x"), via.getJSONObject(v).getDouble("y"));
+                via.getJSONObject(v).getDouble("x"); via.getJSONObject(v).getDouble("y");
             }
         }
     }

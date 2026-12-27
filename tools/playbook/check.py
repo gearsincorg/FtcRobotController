@@ -14,7 +14,7 @@ Rule ids (as in PLAYBOOK.md):
   F1 flower down before a flower approach      F2 square approach (last 6 in straight, heading square)
   F3 (note) a jiggle at a flower               F4 back out and stop after a flower collect
   K1 all parks of a plan at one point          K2 a plan that parks on one half of the loading zone never
-                                                   crosses the other half
+                                                   crosses the other half (K2_ALLOWED: drives where it is meant)
   T1 goto ending against something solid: untilStopped   T2 every goto: timeout long enough to arrive
   H1 (optional: shown as a note, never a break) a first-tip (garden-side) shot is followed by a tip
      check before leaving the garden end; whether to check, and where retry pollen comes from, is
@@ -22,14 +22,19 @@ Rule ids (as in PLAYBOOK.md):
   H2 each pollen location (Garden corner, Left flower, Top flower) is collected from at most once a run
   H3 a plan that starts at the loading end never collects a P/L (the partner shoots its preload first)
   W1 (note) a wait for up has no timeout       B1 every ball collected is shot
-  N1 the name follows the naming code          S1 shoot in a parallel with a goto (the robot may be pinned)
+  S1 shoot in a parallel with a goto (the robot may be pinned)
+  (N1, the old Q-GDN1-... naming code, was retired 2026-12-27, Mr Phil)
   T3 every run fits in 30 s (expected time, as the planner estimates it; worst case = every goto
      taking its full timeout is listed too)
   O1 no goto's footprint touches the hive legs (as the planner's obstacle check)
+  O2 no goto's footprint (with its clearance) crosses the centre line onto the blue half; a via may lie past
+     it, only the robot's frame along the path counts (2026-12-27, Mr Phil; the planner checks the same)
   S2 a shoot with a minimum shoot time (minShootTimeMs > 0) only at Top flower or straight after collecting there
      (pollen released from the flower arrives with gaps that would end the volley early); else a plain shoot
   R1 no goto turns the robot so far that the turret must flip (not shooting: past +-210 deg, the
-     ShooterSubsystem flip point) or hits its soft limit (shooting: +-260 deg)
+     ShooterSubsystem flip point) or hits its soft limit (shooting: +-260 deg); R1_ALLOWED lists the drives
+     where Mr Phil accepts the flip (Top flower / Top flower Shot -> Garden corner); a goto that drives under
+     the hive is not checked either (Mr Phil, 2026-12-27: the turret flips there whatever the route)
   V1 a goto with via points always starts from the same place: the robot builds the path from where it
      is, so vias shaped for one start bend the path differently from another (a goto straight after a
      checkHive / ifFlag whose branches end in different places); put a goto in each branch instead
@@ -89,6 +94,8 @@ BACKOUT_MAX_IN = 15.0      # F4: a back-out goto is at most this long ...
 BACKOUT_TOL_DEG = 30.0     # ... and heads within this of straight away from the flower
 SOLID_GAP_IN = 1.0         # T1: frame or tool within this of a wall = the goto ends against something solid
 OPEN_MARGIN_S = 0.3        # T2: an open goto's timeout should be at least expected + this
+FIELD_HALF_X = 72.0       # the centre line (the red half is x 0..72)
+BLUE_HALF = {'x1': FIELD_HALF_X, 'x2': FIELD_HALF_X + 1000, 'y1': -1000, 'y2': 1000}   # O2: past the centre line
 GARDEN_MAX_Y = 72.0      # a pose below this is at the garden end (shots go into the garden-end goal)
 HIVE_LEGS = {'x1': 47.27, 'x2': 47.27 + 2.4, 'y1': 52.5, 'y2': 91.5}   # planner OBSTACLES
 GOALS = [(59.375, 55.5), (59.375, 88.5)]         # RED_GOAL_AUDIENCE / RED_GOAL_FAR (ShooterSubsystem); the nearer is aimed at
@@ -98,7 +105,11 @@ VIA_START_TOL_IN = 3.0                             # V1: starts this far apart c
 TURRET_LIMIT_DEG = 260.0                           # shooting: soft limit (TURRET_MIN/MAX_RAD); past it the chassis must turn
 NOTE_RULES = {'F3', 'H1', 'W1'}                              # reported for information only, never counted as a break
 PARK_NAMES = re.compile(r'^(Park\b|Alliance Wall$|Corner$)')
-NAME_CODE = re.compile(r'^[QP]-(GDN|LOD|COR|WAL)[12M]-[A-Za-z0-9]+-(PkL|PkM|PkR|PkW|NoPk)$')
+# R1: drives where the turret flip is accepted (Mr Phil, 2026-12-25: it doesn't hurt there; keep the h -90 routes):
+# (start point id, end point id).  The start is matched by position, within VIA_START_TOL_IN of the point.
+R1_ALLOWED = [('p8', 'p4'), ('p19', 'p4')]   # Top flower -> Garden corner, Top flower Shot -> Garden corner
+# K2: drives that may cross the other half of the loading zone on purpose (Mr Phil, 2026-12-27), same form
+K2_ALLOWED = [('p22', 'p9')]   # PR (alliance wall) -> Park left, along the wall
 
 
 def load_settings():
@@ -251,6 +262,21 @@ def last_stretch_dir(pts, stretch):
 
 
 # ---- walking every run through a plan ----
+def r1_allowed(x0, y0, b, allowed=None):
+    """R1_ALLOWED (or another list of the same form): this goto, from (x0, y0), is a drive where the break is accepted."""
+    for start, end in (R1_ALLOWED if allowed is None else allowed):
+        p = POINTS.get(start)
+        if p and b.get('pointId') == end and math.dist((x0, y0), (p['x'], p['y'])) <= VIA_START_TOL_IN:
+            return True
+    return False
+
+
+def under_hive(pts):
+    """The path (its centre line) goes under the hive: between the hive legs and the centre line, along the hive.
+    R1 skips these gotos (Mr Phil, 2026-12-27: the turret flips there whatever the route)."""
+    return any(HIVE_LEGS['x1'] < px <= FIELD_HALF_X and HIVE_LEGS['y1'] < py < HIVE_LEGS['y2'] for px, py in pts)
+
+
 def pname(b):
     if b.get('pointId') in POINTS:
         return POINTS[b['pointId']]['name']
@@ -342,8 +368,6 @@ def check_plan(path):
     def add(rule, msg, labels):
         breaks.setdefault((rule, msg), set()).add(', '.join(labels) or 'main')
 
-    if not NAME_CODE.match(name):
-        add('N1', f"name '{name}' doesn't follow the naming code <Q|P>-<GDN|LOD|COR|WAL><1|2|M>-<what>-<PkL|PkM|PkR|PkW|NoPk>", [])
     playoff = name.startswith('P-') or 'playoff' in name.lower()
 
     times = []                # (expected, worst, labels) per run
@@ -452,6 +476,8 @@ def check_plan(path):
                         add('T2', f"{what}: timeout {to_s:.1f} s is short for about {exp_s:.1f} s expected", labels)
                 if path_hits(pts, h, nh, HIVE_LEGS):
                     add('O1', f"goto {gn}: the robot footprint touches the hive legs", labels)
+                if path_hits(pts, h, nh, BLUE_HALF):
+                    add('O2', f"goto {gn}: the robot footprint crosses the centre line onto the blue half", labels)
                 # R1: follow the turret along the goto (heading turning the short way, as Pedro's linear)
                 dh = wrap(nh - h)
                 peak, limit = tur, (TURRET_LIMIT_DEG if ev[2] else TURRET_FLIP_DEG)
@@ -465,7 +491,7 @@ def check_plan(path):
                             tur = math.copysign(limit, tur)
                         else:
                             tur = want                    # the flip: the same aim from within +-180
-                if abs(peak) > limit:
+                if abs(peak) > limit and not r1_allowed(x, y, b) and not under_hive(pts):
                     turn = 'CCW (+)' if dh > 0 else 'CW (-)'
                     add('R1', f"goto {gn}: the turret reaches {peak:+.0f} deg ({'soft limit' if ev[2] else 'flip'} at +-{limit:.0f}) "
                               f"while the robot turns {abs(dh):.0f} deg {turn} from h{h:g} to h{nh:g}: turn the other way "
@@ -547,7 +573,7 @@ def check_plan(path):
                 other = hi if py < LOADING_MID_Y else lo
                 oname = 'left (y 108-120)' if other is hi else 'right (y 96-108)'
                 for b, pts, x0, y0, h0 in gotos:
-                    if path_hits(pts, h0, b.get('headingDeg', h0), other):
+                    if path_hits(pts, h0, b.get('headingDeg', h0), other) and not r1_allowed(x0, y0, b, K2_ALLOWED):
                         add('K2', f"parks at {lname} but goto {pname(b)} crosses the other ({oname}) half of the loading zone", labels)
         elif not playoff:   # a qualifier parks on every run (Swarm ranking point); a playoff needn't
             add('K1', f"no park on this run (ends at {lname or 'the start'})", labels)

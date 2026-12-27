@@ -49,16 +49,16 @@
           "pointId": "p13",
           "x": 11.5,
           "y": 96,
-          "headingDeg": 90,
+          "headingDeg": -90,
           "maxSpeed": 0,
           "via": [
             {
-              "x": 65,
-              "y": 82
+              "x": 66,
+              "y": 80
             },
             {
-              "x": 73,
-              "y": 133.5
+              "x": 73.5,
+              "y": 141
             }
           ],
           "timeoutMs": 5000,
@@ -75,16 +75,16 @@
           "pointId": "p13",
           "x": 11.5,
           "y": 96,
-          "headingDeg": 90,
+          "headingDeg": -90,
           "maxSpeed": 0,
           "via": [
             {
-              "x": 65,
-              "y": 82
+              "x": 66,
+              "y": 80
             },
             {
-              "x": 73,
-              "y": 133.5
+              "x": 73.5,
+              "y": 141
             }
           ],
           "timeoutMs": 5000,
@@ -146,7 +146,12 @@
         {
           "id": "g3",
           "move": "park",
-          "at": "right"
+          "at": "right",
+          "tune": {
+            "goto": {
+              "headingDeg": -90
+            }
+          }
         }
       ]
     }

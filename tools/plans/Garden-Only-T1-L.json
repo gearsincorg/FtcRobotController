@@ -116,8 +116,8 @@
               "y": 63
             },
             {
-              "x": 30,
-              "y": 112
+              "x": 35.5,
+              "y": 115.5
             }
           ],
           "timeoutMs": 4400,
@@ -134,7 +134,7 @@
           "pointId": "p9",
           "x": 11.5,
           "y": 120,
-          "headingDeg": 90,
+          "headingDeg": -90,
           "maxSpeed": 0,
           "via": [
             {
@@ -142,11 +142,11 @@
               "y": 42
             },
             {
-              "x": 29.5,
-              "y": 112.5
+              "x": 34,
+              "y": 119.5
             }
           ],
-          "timeoutMs": 4500,
+          "timeoutMs": 4600,
           "move": "g4",
           "part": "goto",
           "untilStopped": true
@@ -224,7 +224,12 @@
         {
           "id": "g7",
           "move": "park",
-          "at": "left"
+          "at": "left",
+          "tune": {
+            "goto": {
+              "headingDeg": 90
+            }
+          }
         }
       ],
       "tipped": [
