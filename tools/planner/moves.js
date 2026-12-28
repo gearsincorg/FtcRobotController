@@ -702,10 +702,39 @@ function build(plan, points) {
   const parks = new Set(endW.map(w => w.parked || ''));
   if (parks.size > 1) err(null, `runs end at different park points (${[...parks].map(p => p ? LOC_LABEL[p] : 'no park').join(', ')}): use one park point in every branch (rule K1)`);
 
+  parkHeadings(blocks);
   if (GOAL_PLAN) untilStoppedAll(blocks);
   finish(blocks, { x: startPose.x, y: startPose.y });
   return { startPose, blocks, errors, warnings, after, before, listEnd, routed };
 
+  // ---- rule PK2 (2026-12-28, Mr Phil): a drive to Park left / Park right keeps the heading the robot arrives with
+  // (the heading of the goto before it on every way the branches can go; the start pose's if none), so it doesn't turn
+  // into the park; a park route's own `h` is not used.  Worked out on the finished blocks, so tuned headings earlier in
+  // the plan count.  A heading tuned on the park move itself still wins.  Arrivals that differ keep the route's heading
+  // (warned).
+  function parkHeadings(bs) {
+    const norm = h => { h = ((h + 180) % 360 + 360) % 360 - 180; return h === -180 ? 180 : h; };
+    const isPark = b => { const k = routed.get(b.move + '|' + b.part); return k && k.table === 'park'; };
+    const tunedH = b => { const m = findMove(moves, b.move), t = m && m.tune && m.tune[b.part]; return !!t && typeof t.headingDeg === 'number'; };
+    const walk = (l, hs) => {   // hs: the headings the robot can arrive with -> the headings after the list
+      for (const b of l) {
+        if (b.type === 'goto') {
+          if (isPark(b) && !tunedH(b)) {
+            const arr = [...new Set([...hs].map(norm))];
+            if (arr.length === 1) b.headingDeg = arr[0];
+            else warn(findMove(moves, b.move), `arrives with different headings (${arr.join(', ')}): the park route's heading is used (rule PK2)`);
+          }
+          hs = new Set([b.headingDeg]);
+        } else if (b.type === 'checkHive' || b.type === 'ifFlag') {
+          const out = new Set();
+          for (const k of LISTS_OF_BLOCK[b.type]) for (const h of walk(b[k] || [], hs)) out.add(h);
+          hs = out;
+        } else if (LISTS_OF_BLOCK[b.type]) hs = walk(b.blocks || [], hs);   // parallel / sequence / path: in order
+      }
+      return hs;
+    };
+    walk(bs, new Set([Number(startPose.headingDeg) || 0]));
+  }
   // ---- goal rule EN1 (2026-12-14, Mr Phil): every goto ends once stopped near its end (untilStopped; in a path, the
   // last leg only), so a move in the open ends quickly despite a small error; the timeout only acts when blocked
   function untilStoppedAll(bs) {

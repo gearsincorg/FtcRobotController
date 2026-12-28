@@ -390,7 +390,7 @@
                 },
                 {
                   "x": 35.5,
-                  "y": 115.5
+                  "y": 119.5
                 }
               ],
               "timeoutMs": 4400,
@@ -438,7 +438,7 @@
               "pointId": "p9",
               "x": 11.5,
               "y": 120,
-              "headingDeg": 180,
+              "headingDeg": 90,
               "maxSpeed": 0,
               "via": [],
               "timeoutMs": 3300,
@@ -792,7 +792,7 @@
               "pointId": "p9",
               "x": 11.5,
               "y": 120,
-              "headingDeg": 90,
+              "headingDeg": -90,
               "maxSpeed": 0,
               "via": [
                 {
@@ -801,7 +801,7 @@
                 },
                 {
                   "x": 35.5,
-                  "y": 115.5
+                  "y": 119.5
                 }
               ],
               "timeoutMs": 4400,
@@ -967,7 +967,7 @@
               "pointId": "p9",
               "x": 11.5,
               "y": 120,
-              "headingDeg": 90,
+              "headingDeg": -90,
               "maxSpeed": 0,
               "via": [
                 {
@@ -976,7 +976,7 @@
                 },
                 {
                   "x": 35.5,
-                  "y": 115.5
+                  "y": 119.5
                 }
               ],
               "timeoutMs": 4400,

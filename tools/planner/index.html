@@ -2099,7 +2099,7 @@ function routeButton(b) {
   const k = routeKeyOf(b); if (!k) return null;
   const tables = PLAYBOOK.routes(), cur = k.found ? (k.table === 'park' ? tables.park : tables.routes)[k.to][k.from] : null;
   const spec = routeSpecOf(b, k.table);
-  const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? 0 }, k.table));
+  const same = cur && JSON.stringify(spec) === JSON.stringify(routeSpecOf({ headingDeg: k.table === 'park' ? b.headingDeg : cur.h, via: (cur.via || []).map(([x, y]) => ({ x, y })), maxSpeed: cur.mx ?? 0 }, k.table));
   if (same) return null;   // already the standard route
   const name = `${PLAYBOOK.label(k.from)} → ${PLAYBOOK.label(k.to)}${k.table === 'park' ? ' (park)' : ''}`;
   const box = document.createElement('span');
@@ -2210,7 +2210,8 @@ function routeReport(p) {   // -> [{key, idx, k, kind, h, via, std}] for plan p 
             const tunedPath = 'via' in tune || 'headingDeg' in tune, handPath = gen[key + '#' + idx] !== undefined && gen[key + '#' + idx] !== rptPath(b.headingDeg, via);
             kind = tunedPath || handPath ? 'adjusted' : k.from === 'topFlower' && t[k.to] && t[k.to].topFlowerShot ? 'borrowed' : 'none';
           }
-          else if (rptPath(b.headingDeg, via) !== rptPath(std.h, std.via)) kind = 'via' in tune || 'headingDeg' in tune ? 'tuned' : 'stale';
+          // a park route's heading is not used (rule PK2: the park keeps the arrival heading), so parks compare by vias
+          else if (rptPath(b.headingDeg, via) !== rptPath(k.table === 'park' ? b.headingDeg : std.h, std.via)) kind = 'via' in tune || 'headingDeg' in tune ? 'tuned' : 'stale';
           if (kind) out.push({ key, idx, k, kind, h: num(b.headingDeg, 0), via, std });
         }
       }

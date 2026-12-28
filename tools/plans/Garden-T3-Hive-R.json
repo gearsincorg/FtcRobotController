@@ -146,12 +146,7 @@
         {
           "id": "g3",
           "move": "park",
-          "at": "right",
-          "tune": {
-            "goto": {
-              "headingDeg": -90
-            }
-          }
+          "at": "right"
         }
       ]
     }

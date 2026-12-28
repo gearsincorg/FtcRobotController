@@ -702,7 +702,7 @@
               "pointId": "p13",
               "x": 11.5,
               "y": 96,
-              "headingDeg": 90,
+              "headingDeg": -90,
               "maxSpeed": 0,
               "via": [
                 {
@@ -868,7 +868,7 @@
               "pointId": "p13",
               "x": 11.5,
               "y": 96,
-              "headingDeg": 90,
+              "headingDeg": -90,
               "maxSpeed": 0,
               "via": [
                 {

@@ -154,7 +154,6 @@
           "at": "left",
           "tune": {
             "goto": {
-              "headingDeg": -90,
               "timeoutMs": 5100
             }
           }
