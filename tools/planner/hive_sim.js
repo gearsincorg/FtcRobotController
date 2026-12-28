@@ -19,8 +19,8 @@
 // Balls: each robot starts with CAPACITY (4).  A shoot empties it (Good or Miss); a shoot with none does nothing to the
 // hive.  A collect block at a harvest spot (SPOTS, within SPOT_RADIUS) fills the robot, unless that spot has already
 // been harvested by either robot.  A full robot takes nothing and leaves the spot.  Balls picked up while just driving
-// are not modelled.  The two P/L spots (2026-12-10, Alliance preload and Corner preload: 4 balls in a row against a
-// wall, the moves.js harvest sources preload / cornerPL) work the same way: their harvest ends with collect 1000/0,
+// are not modelled.  The P/L spots (2026-12-10, Alliance preload and Corner preload; Loading preload at PLL, 2026-12-28: 4 balls in a row against a
+// wall, the moves.js harvest sources preload / cornerPL / loadingPL) work the same way: their harvest ends with collect 1000/0,
 // and that collect takes the balls (until later on 2026-12-10 there was no collect block and arriving there harvested).
 // Timing is the planner's rough estimate (field.js gotoTime, SHOOT_S, the blocks' own times), the same as Stinger's.
 (function (root) {
@@ -33,7 +33,8 @@ const LISTS = { checkHive: ['ifUp', 'ifTipped'], ifFlag: ['ifSet', 'ifNotSet'], 
 const CAPACITY = 4, SPOT_RADIUS = 10;
 // the places with balls, by their named point (x, y: used if the point is not in points.js).
 const SPOTS = [{ id: 'p4', name: 'Garden corner', x: 6.5, y: 9.5 }, { id: 'p6', name: 'Left flower', x: 14.7, y: 48 }, { id: 'p8', name: 'Top flower', x: 48, y: 129.8 },
-  { id: 'p32', name: 'Alliance preload', x: 9.5, y: 70.5 }, { id: 'p34', name: 'Corner preload', x: 25.5, y: 134.5 }];
+  { id: 'p32', name: 'Alliance preload', x: 9.5, y: 70.5 }, { id: 'p34', name: 'Corner preload', x: 25.5, y: 134.5 },
+  { id: 'p36', name: 'Loading preload', x: 9, y: 138 }];
 const spotsFrom = points => SPOTS.map(s => { const q = (points || []).find(p => p.id === s.id); return q ? { ...s, x: q.x, y: q.y } : { ...s }; });
 const atGarden = pose => pose.y < HIVE_MID_Y;
 const sideName = garden => garden ? 'garden' : 'loading';

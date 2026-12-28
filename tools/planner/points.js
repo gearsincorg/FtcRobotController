@@ -1,5 +1,5 @@
 window.PLAN_POINTS = {
-  "nextId": 36,
+  "nextId": 38,
   "points": [
     {
       "id": "p33",
@@ -41,7 +41,7 @@ window.PLAN_POINTS = {
       "id": "p4",
       "name": "Garden corner",
       "x": 6.5,
-      "y": 6.5
+      "y": 7.5
     },
     {
       "id": "p18",
@@ -86,6 +86,12 @@ window.PLAN_POINTS = {
       "y": 48
     },
     {
+      "id": "p37",
+      "name": "Loading approach",
+      "x": 15.5,
+      "y": 135
+    },
+    {
       "id": "p11",
       "name": "Loading shot 1",
       "x": 58,
@@ -104,16 +110,22 @@ window.PLAN_POINTS = {
       "y": 96
     },
     {
+      "id": "p22",
+      "name": "PLA",
+      "x": 10,
+      "y": 78.5
+    },
+    {
       "id": "p23",
-      "name": "PL",
+      "name": "PLC",
       "x": 18,
       "y": 134
     },
     {
-      "id": "p22",
-      "name": "PR",
-      "x": 10,
-      "y": 78.5
+      "id": "p36",
+      "name": "PLL",
+      "x": 9,
+      "y": 137.5
     },
     {
       "id": "p31",

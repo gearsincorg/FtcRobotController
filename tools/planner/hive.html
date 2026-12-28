@@ -510,6 +510,7 @@ function spotBallPos(name) {   // [{x, y}] in field inches
     return out;
   }
   if (name === 'Alliance preload') { for (let i = 0; i < HS.CAPACITY; i++) out.push({ x: r * (1 + 2 * i), y: 70.5 }); return out; }
+  if (name === 'Loading preload') { for (let i = 0; i < HS.CAPACITY; i++) out.push({ x: r * (1 + 2 * i), y: 138 }); return out; }   // assumed: a row on y = 138 from the alliance wall (x = 0), as Alliance preload
   if (name === 'Corner preload') { for (let i = 0; i < HS.CAPACITY; i++) out.push({ x: 25.5, y: FK.FIELD - r * (1 + 2 * i) }); return out; }
   const f = flower(name === 'Left flower' ? 'left' : name === 'Top flower' ? 'top' : '');
   if (!f) return out;

@@ -193,7 +193,9 @@ function walk(plan) {
 const PL_BALL_R = 1.1, PL_BALLS = 4;
 const PRELOADS = [
   { source: 'preload', pointId: 'p32', x: 9.5, y: 70.5, balls: () => Array.from({ length: PL_BALLS }, (_, i) => ({ x: PL_BALL_R * (1 + 2 * i), y: 70.5 })) },
-  { source: 'cornerPL', pointId: 'p34', x: 25.5, y: 134.5, balls: () => Array.from({ length: PL_BALLS }, (_, i) => ({ x: 25.5, y: FIELD - PL_BALL_R * (1 + 2 * i) })) }];
+  { source: 'cornerPL', pointId: 'p34', x: 25.5, y: 134.5, balls: () => Array.from({ length: PL_BALLS }, (_, i) => ({ x: 25.5, y: FIELD - PL_BALL_R * (1 + 2 * i) })) },
+  // Loading preload (2026-12-28, assumed as Alliance preload: a row on y = 138 from the alliance wall out)
+  { source: 'loadingPL', pointId: 'p36', x: 9, y: 138, balls: () => Array.from({ length: PL_BALLS }, (_, i) => ({ x: PL_BALL_R * (1 + 2 * i), y: 138 })) }];
 function preloadsUsed(plan) {   // the PRELOADS entries this plan harvests (plan after applyPoints)
   const used = new Set();
   (function w(n) {

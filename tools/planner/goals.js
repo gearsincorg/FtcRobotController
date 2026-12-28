@@ -44,7 +44,7 @@ const FK = (typeof module !== 'undefined' && module.exports) ? require('./field.
 // a fixed spot, which has tuned standard routes, gets NAMED_BONUS_S).  Drives with no standard route are planned
 // around the hive (field.js planDrive).
 const SPOT_GRID_IN = 6, MISS_S = 3, NAMED_BONUS_S = 0.3, OFF_HARVEST_IN = 12;
-const HARVEST_PLACES = ['gardenCorner', 'leftFlower', 'topFlower', 'cornerPL', 'preload'];
+const HARVEST_PLACES = ['gardenCorner', 'leftFlower', 'topFlower', 'cornerPL', 'preload', 'loadingPL'];
 const ONE_TIP_WAIT_MS = 2000;   // CF1: a one-tip plan checks where it shot, after this wait (the hive settles; the old Garden-1Tip-PR)
 const CHECK_WAIT_MS = 750;   // HC1: a check right after our own volley waits for the last ball in flight
 const REORDER_MIN_S = 0.5;   // HS1: the listed order is kept unless another sequence saves more driving than this
@@ -52,9 +52,9 @@ const UNROUTED_S = 5;        // HS1: cost added to a drive with no standard rout
 
 // ---------------------------------------------------------------- the goal catalogue (for the Goals tab)
 const STARTS = ['garden', 'garden2', 'loading', 'corner', 'allianceWall'];
-const SOURCES = ['gardenCorner', 'leftFlower', 'topFlower', 'preload', 'cornerPL'];
+const SOURCES = ['gardenCorner', 'leftFlower', 'topFlower', 'preload', 'cornerPL', 'loadingPL'];
 const SOURCE_LABEL = { gardenCorner: 'Garden corner', leftFlower: 'Left flower', topFlower: 'Top flower',
-  preload: 'Alliance P/L', cornerPL: 'Corner P/L' };
+  preload: 'Alliance P/L', cornerPL: 'Corner P/L', loadingPL: 'Loading P/L' };
 const SIDE_LABEL = { garden: 'Garden side', loading: 'Loading side' };
 const START_LABEL = { garden: 'G1 (garden)', garden2: 'G2 (garden 2)', loading: 'L1 (loading)', corner: 'PL (corner)',
   allianceWall: 'PR (alliance wall)' };
@@ -66,7 +66,7 @@ const VOLLEYS = { garden: 1, loading: 2 };   // volleys of ours that tip a side 
 const SPOTS = { garden: ['tiltCheck', 'gardenClose', 'gardenShot', 'gardenShot2', 'gardenShot3'],
                 loading: ['topFlowerShot', 'loadingShot1', 'flowerLane'] };
 // The place each harvest leaves the robot (moves.js locations)
-const HARVEST_END = { gardenCorner: 'gardenCorner', leftFlower: 'leftFlower', preload: 'preload', cornerPL: 'cornerPL',
+const HARVEST_END = { gardenCorner: 'gardenCorner', leftFlower: 'leftFlower', preload: 'preload', cornerPL: 'cornerPL', loadingPL: 'loadingPL',
   topFlower: 'topFlowerShot' };
 const START_LOC = { garden: 'gardenStart', garden2: 'gardenStart2', loading: 'loadingStart', corner: 'corner',
   allianceWall: 'allianceWall' };
@@ -74,12 +74,13 @@ const START_LOC = { garden: 'gardenStart', garden2: 'gardenStart2', loading: 'lo
 // H3: on a loading-end start the partner starts at the garden end and shoots its preload first, so it leaves no preload
 // pollen at the wall: neither P/L harvest can be used
 const LOADING_STARTS = ['loading', 'corner'];
-const PL_SOURCES = ['preload', 'cornerPL'];
+const PL_SOURCES = ['preload', 'cornerPL', 'loadingPL'];
 // Shoot where you collect (rules SW1, TP2; 2026-12-14, tried on the field): harvests that end within shooting
 // range of the goal at their end can shoot there (the turret aims, so the heading doesn't matter); the side they shoot.
 // Not Left flower or Alliance P/L: the angle to the goal is too steep there (Mr Phil, 2026-12-14)
 // (topFlower was in it until 2026-12-15: shooting while collecting there is gone, the first shot at the flower comes first)
-const SHOOT_HERE = { cornerPL: 'loading' };
+// loadingPL (2026-12-28, Mr Phil): Loading P/L can shoot the loading side hive from PLL too
+const SHOOT_HERE = { cornerPL: 'loading', loadingPL: 'loading' };
 const allowed = (at, source) => !(LOADING_STARTS.includes(at) && PL_SOURCES.includes(source));
 
 const shotDefault = () => ({ delayMs: 0, condition: 'now', waitMs: 0 });
@@ -222,10 +223,11 @@ function expand(goals, points) {
   }
   const sequences = l => l.length < 2 ? [l] : l.flatMap((h, i) => sequences(l.filter((_, j) => j !== i)).map(rest => [h, ...rest]));
   // where a check is made from, after a pickup: at the garden end by Tilt check, at the loading end from Top flower Shot
-  const checkEnd = st => SPOTS.loading.includes(st.at) || st.at === 'cornerPL' || st.at === 'topFlower' || (PB.xyOf(st.at) && PB.xyOf(st.at).y >= FK.HIVE_MID_Y) ? 'loading' : 'garden';
+  const checkEnd = st => SPOTS.loading.includes(st.at) || st.at === 'cornerPL' || st.at === 'loadingPL' || st.at === 'topFlower' || (PB.xyOf(st.at) && PB.xyOf(st.at).y >= FK.HIVE_MID_Y) ? 'loading' : 'garden';
   // after a Left flower harvest the check is made right there (rule HC2, 2026-12-14, Mr Phil: a clear view, and the
   // harvest gives the hive time to settle); then the robot drives to the shot spot
-  const checkSpot = st => st.here && st.here.at === st.at ? 'here' : st.at === 'leftFlower' ? 'here' : checkEnd(st) === 'garden' ? 'tiltCheck' : st.at === 'topFlowerShot' || st.at === 'topFlower' ? 'here' : 'topFlowerShot';
+  // a check after a Loading P/L harvest is made right there at PLL too (2026-12-28, Mr Phil), not at Top flower Shot
+  const checkSpot = st => st.here && st.here.at === st.at ? 'here' : st.at === 'leftFlower' || st.at === 'loadingPL' ? 'here' : checkEnd(st) === 'garden' ? 'tiltCheck' : st.at === 'topFlowerShot' || st.at === 'topFlower' ? 'here' : 'topFlowerShot';
   // seconds of driving to collect seq in this order: the first `shots` harvests are shot at side, a further one is
   // taken to the check spot.  Built as real moves and timed by their gotos (timeout = estimate + margin)
   function driveCost(st, seq, side, shots) {

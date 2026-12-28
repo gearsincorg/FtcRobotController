@@ -57,11 +57,11 @@
           "point": "Garden corner",
           "pointId": "p4",
           "x": 6.5,
-          "y": 6.5,
+          "y": 7.5,
           "headingDeg": -90,
           "maxSpeed": 0,
           "via": [],
-          "timeoutMs": 2500,
+          "timeoutMs": 2400,
           "untilStopped": true,
           "move": "g5",
           "part": "goto"

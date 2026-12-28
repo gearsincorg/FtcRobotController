@@ -2,7 +2,7 @@
   "name": "Park-Left-From-Corner",
   "version": 1,
   "startPose": {
-    "point": "PL",
+    "point": "PLC",
     "pointId": "p23",
     "x": 18,
     "y": 134,

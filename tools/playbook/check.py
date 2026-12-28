@@ -534,7 +534,7 @@ def check_plan(path):
                 loc = here['name'] if math.dist((here['x'], here['y']), (x, y)) < 3 else f"({x:g}, {y:g})"
                 harvested[loc] = harvested.get(loc, 0) + 1
                 last_collect = loc
-                if sp['y'] > 96 and any(math.dist((POINTS[i]['x'], POINTS[i]['y']), (x, y)) < 3 for i in ('p32', 'p34') if i in POINTS):
+                if sp['y'] > 96 and any(math.dist((POINTS[i]['x'], POINTS[i]['y']), (x, y)) < 3 for i in ('p32', 'p34', 'p36') if i in POINTS):
                     add('H3', f"collects at {loc} on a loading-end start (the partner shoots its preload at the garden side first)", labels)
                 if harvested[loc] == 2:
                     add('H2', f"collects at {loc} a second time (each location only once a run)", labels)

@@ -24,7 +24,7 @@ const LOC = {
   gardenLane: 'p18', flowerLane: 'p7', topFlowerShot: 'p19', topFlower: 'p8', loadingShot1: 'p11',
   loadingStart: 'p10', corner: 'p23', allianceWall: 'p22', parkLeft: 'p9', parkRight: 'p13', parkMid: 'p21',
   leftStage: 'p26', gardenShot: 'p27', gardenShot2: 'p28', gardenShot3: 'p35', gardenStart2: 'p29', preloadApproach: 'p31', preload: 'p32',
-  cornerPLApproach: 'p33', cornerPL: 'p34',
+  cornerPLApproach: 'p33', cornerPL: 'p34', loadingPLApproach: 'p37', loadingPL: 'p36',
 };
 const LOC_LABEL = {
   gardenStart: 'Garden start', gardenClose: 'Garden close', gardenCorner: 'Garden corner', tiltCheck: 'Tilt check',
@@ -32,7 +32,7 @@ const LOC_LABEL = {
   topFlowerShot: 'Top flower Shot', topFlower: 'Top flower', loadingShot1: 'Loading shot 1', loadingStart: 'Loading start',
   corner: 'Corner', allianceWall: 'Alliance Wall', leftStage: 'Left flower approach', gardenShot: 'Garden shot', gardenShot2: 'Garden shot 2', gardenShot3: 'Garden shot 3', parkLeft: 'Park left', parkRight: 'Park right', parkMid: 'Park Mid',
   gardenStart2: 'Garden start 2', preloadApproach: 'Preload approach', preload: 'Preload harvest',
-  cornerPLApproach: 'Corner approach', cornerPL: 'Corner harvest',
+  cornerPLApproach: 'Corner approach', cornerPL: 'Corner harvest', loadingPLApproach: 'Loading approach', loadingPL: 'PLL',
 };
 // Any named point can be a place too (2026-12-10, the generic "go to" move): a point with a LOC name above is known by
 // that name (so the moves that care about a place, e.g. the top flower cycle at Top flower Shot, still see it), any
@@ -73,9 +73,9 @@ function routesFileText(r) {   // routes.js as the planner writes it: one line p
 const SHOOT_SPOTS = ['tiltCheck', 'gardenClose', 'gardenShot', 'gardenShot2', 'gardenShot3', 'flowerLane', 'topFlowerShot', 'loadingShot1'];
 const PARK_AT = { left: 'parkLeft', right: 'parkRight', mid: 'parkMid', wall: 'allianceWall' };
 // The P/L harvests (alliance partner's pollen at the wall): source -> [its approach point, heading of the run in]
-// SP1: the points a goal plan's gotos slow down for (Preload harvest p32, Corner harvest p34), and the speed (in/s)
-const SLOW_POINT_IDS = ['p32', 'p34'], SLOW_IPS = 30, SLOW_IPS_BY_POINT = { p34: 25 };   // p34 Corner harvest 25 (2026-12-27), p32 Preload harvest 30
-const PL_HARVEST = { preload: ['preloadApproach', 180], cornerPL: ['cornerPLApproach', 90] };
+// SP1: the points a goal plan's gotos slow down for (Preload harvest p32, Corner harvest p34, PLL p36), and the speed (in/s)
+const SLOW_POINT_IDS = ['p32', 'p34', 'p36'], SLOW_IPS = 30, SLOW_IPS_BY_POINT = { p34: 25 };   // p34 Corner harvest 25 (2026-12-27), p32 Preload harvest 30, p36 PLL 30 (as Preload harvest, 2026-12-28)
+const PL_HARVEST = { preload: ['preloadApproach', 180], cornerPL: ['cornerPLApproach', 90], loadingPL: ['loadingPLApproach', 180] };
 // flowerUp = upOnTheWay: default wait after the goto starts (also cross to the loading shot).  200 since 2026-12-15,
 // Mr Phil (rule FL3, tools/planner/RULES.md: raise the flower 0.2 s after leaving; was 650 from 2026-12-14, 500 before).
 const FLOWER_UP_DELAY_MS = 200;
@@ -135,7 +135,9 @@ const KINDS = {
   // approach then in to Preload harvest (9.5, 70.5, on the ball line) at h180, max 20, until stopped, then collect 1000/0; no flower move.
   // source = cornerPL (2026-12-10, "Harvest Corner P/L"): the same at the loading-end corner, Corner approach
   // then in to Corner harvest (25.5, 134.5, on the ball line) at h90, max 20, until stopped.
-  harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower', 'preload', 'cornerPL'], 'gardenCorner'], ['approach', ['stop', 'direct'], 'stop']] },
+  // source = loadingPL (2026-12-28, Mr Phil, "Harvest Loading P/L"): the same in the loading-zone corner, Loading
+  // approach (p37) then in to PLL (p36) at h180, until stopped; a goal plan caps the run in at 30 in/s, as Preload harvest.
+  harvest:        { label: 'harvest', params: [['source', ['gardenCorner', 'leftFlower', 'preload', 'cornerPL', 'loadingPL'], 'gardenCorner'], ['approach', ['stop', 'direct'], 'stop']] },
   tipCheck:       { label: 'hive check', params: [['at', ['here', 'tiltCheck', 'leftStage', 'flowerLane', 'parkRight'], 'here'], ['waitMs', 'ms', 0], ['remember', 'text', ''], ['flowerUp', ['auto', 'no', 'upOnTheWay'], 'auto'], ['flowerUpDelayMs', 'ms', FLOWER_UP_DELAY_MS]], lists: ['up', 'tipped'] },
   retry:          { label: 'retry', params: [['source', ['gardenCorner', 'leftFlower'], 'gardenCorner']] },
   // cross to the garden end: ends at Garden lane, or (end = leftStage, 2026-12-09) at the Left flower approach facing
@@ -152,7 +154,7 @@ const KINDS = {
 };
 const LIST_LABEL = { up: 'if up', tipped: 'if down', set: 'if set', notSet: 'if not set', shot: 'if shot', timedOut: 'if timed out' };
 const OPT_LABEL = Object.assign({}, LOC_LABEL, {
-  garden: 'garden', garden2: 'Garden start 2', preload: 'Alliance P/L', cornerPL: 'Corner P/L', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
+  garden: 'garden', garden2: 'Garden start 2', preload: 'Alliance P/L', cornerPL: 'Corner P/L', loadingPL: 'Loading P/L', loading: 'loading', corner: 'corner', allianceWall: 'alliance wall', here: 'here',
   afterShot: 'after the shot', loadingShot: 'loading shot (Flower lane)', left: 'Park left', right: 'Park right',
   mid: 'Park Mid', wall: 'Alliance Wall', yes: 'flower up', no: '', onTheWay: 'down on the way', atSpot: 'down at the spot', upOnTheWay: 'up on the way', auto: 'auto (up on the way after a flower harvest)',
 });

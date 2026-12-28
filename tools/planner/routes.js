@@ -49,6 +49,7 @@ window.PLAN_ROUTES = {
     "leftFlower": {
       "cornerPL": {"h":180,"via":[[24.5,123],[31,44.5]]},
       "gardenShot3": {"h":180,"via":[[24,39.5],[24,48.5]]},
+      "loadingPL": {"h":180,"via":[[30.5,127.5],[38,45.5]]},
       "tiltCheck": {"h":180,"via":[[24.5,49]]},
       "topFlower": {"h":180,"via":[[30,100],[38,48]]},
       "topFlowerShot": {"h":180,"via":[[28,92],[28.7,48]]}
@@ -59,6 +60,9 @@ window.PLAN_ROUTES = {
       "leftFlower": {"h":-180},
       "tiltCheck": {"h":180,"mx":40},
       "topFlowerShot": {"h":180,"via":[[28.5,108]],"mx":40}
+    },
+    "loadingPLApproach": {
+      "topFlower": {"h":180,"via":[[42,124.5],[20,133]]}
     },
     "loadingShot1": {
       "loadingStart": {"h":90}
@@ -81,6 +85,7 @@ window.PLAN_ROUTES = {
       "gardenStart": {"h":-90},
       "leftFlower": {"h":-90,"via":[[24.5,49]]},
       "leftStage": {"h":90},
+      "loadingPL": {"h":90,"via":[[33,132]]},
       "loadingShot1": {"h":90,"via":[[22.5,114],[29,61.5]]},
       "parkRight": {"h":-90,"via":[[24,76.5]]},
       "preload": {"h":90,"via":[[24,59]]},
@@ -97,6 +102,7 @@ window.PLAN_ROUTES = {
       "gardenStart": {"h":90,"via":[[27.5,121.5]]},
       "leftFlower": {"h":90,"via":[[39,47],[20,104]]},
       "leftStage": {"h":90,"via":[[38,111.5]]},
+      "loadingPL": {"h":90,"via":[[20.5,127]]},
       "loadingStart": {"h":90,"via":[[56.5,121]]},
       "parkRight": {"h":180,"via":[[42,95.5],[32.5,120]]},
       "preload": {"h":90},
@@ -120,6 +126,7 @@ window.PLAN_ROUTES = {
       "gardenShot2": {"h":-180,"via":[[30,46.5],[48,125.5]]},
       "gardenShot3": {"h":90,"via":[[27,69],[33,120]]},
       "gardenStart2": {"h":-70,"via":[[63,55.5],[79.5,135.5]]},
+      "loadingPL": {"h":180,"via":[[11,133.5]]},
       "tiltCheck": {"h":100,"via":[[24,63],[35.5,119.5]]},
       "topFlower": {"h":180},
       "topFlowerShot": {"h":180}
@@ -132,6 +139,7 @@ window.PLAN_ROUTES = {
       "gardenShot": {"h":-90,"via":[[66,80],[73.5,141]]},
       "gardenShot3": {"h":90},
       "leftStage": {"h":90,"via":[[9,53],[19.5,94]]},
+      "loadingPL": {"h":180,"via":[[39,129],[25.5,94]]},
       "preload": {"h":90,"via":[[20,81.5]]},
       "tiltCheck": {"h":90,"via":[[23.5,38],[20,89]]},
       "topFlower": {"h":180,"via":[[46,121.5],[32.5,99.5]]},

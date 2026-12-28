@@ -158,6 +158,14 @@ keeps coming back is a sign that a move is missing.
   - **Leg 1** goes to **Corner approach** (26.5, 123) at h90 on `routes.cornerPLApproach[from]`
     (from Top flower Shot: via 37.5,116.5 and 24.5,112.5). Skipped when the robot is already there.
   - **Leg 2** goes to **Corner harvest** (25.5, 134.5; the balls are on x = 25.5), h90, max20, until stopped.
+- **`loadingPL`** (Stinger: **harvest Loading P/L**, 2026-12-28, Mr Phil; not yet run on the robot): the same two-leg
+  path and `collect 1000/0` in the loading-zone corner.
+  - **Leg 1** goes to **Loading approach** (p37, 14.5, 134.5) at h180 on `routes.loadingPLApproach[from]` (none saved
+    yet: planned or straight, warned). Skipped when the robot is already there.
+  - **Leg 2** goes to **PLL** (p36, 9, 138), h180, until stopped; a goal plan caps it at 30 in/s (rule SP1, as
+    Preload harvest). The Hive and the Path Sheet assume the balls are a row on y = 138 from the alliance wall out.
+  - Goal plans: "shoot here" shoots the loading side hive from PLL (rule SW1), and a hive check after the pickup
+    is made at PLL.
 - **`topFlower`**: always part of `topFlowerCycle` (below).
 
 Built-in flower rules (F1–F4):
@@ -311,7 +319,7 @@ Q = qualifier, P = playoff. Rule ids match `check.py`.
 | T2 | **Generous timeout.** Every goto (or a `path`, judged as a whole) has timeout ≥ expected + 0.3 s. It should only stop early after a collision. Generated timeouts are expected + 1.5 s. | both |
 | H1 | **Optional: tip check after a first-tip shot.** Checking after a garden-side shot, and where the retry pollen comes from, are the recipe's choices (`afterGardenShot`). `check.py` lists each unchecked garden-side shot as a **note**, never a break, so the choice stays visible. | note only |
 | H2 | **Each pollen location once a run.** No run collects from the same location (Garden corner, Left flower, Top flower) twice, so each location is retried at most once. | both |
-| H3 | **No preload harvest from a loading-end start.** A plan that starts at the loading end (L1 or the PL corner) never uses Alliance P/L or Corner P/L: the partner starts at the garden end and must shoot its preload into the garden hive first, so there is nothing to collect. | both |
+| H3 | **No preload harvest from a loading-end start.** A plan that starts at the loading end (L1 or the PL corner) never uses Alliance P/L, Corner P/L or Loading P/L: the partner starts at the garden end and must shoot its preload into the garden hive first, so there is nothing to collect. | both |
 | W1 | **(Note only.)** A `waitHiveUp` with no timeout waits as long as it takes; check.py points it out. | both |
 | B1 | **Shoot every ball collected.** **P:** ending with pollen on board is a bug. **Q:** allowed only when there is no time left to shoot (parking matters more). | P strict, Q soft |
 | S2 | **Minimum shoot time only after Top flower.** A `shoot` with `minShootTimeMs` (1500) is used only straight after collecting at Top flower (`topFlowerCycle`): pollen released from the flower reaches the intake with gaps, and a gap would otherwise end the volley early. Everywhere else, a plain `shoot`. | both |
