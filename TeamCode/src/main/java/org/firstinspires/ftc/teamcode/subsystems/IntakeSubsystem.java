@@ -39,8 +39,9 @@ import java.util.function.BooleanSupplier;
  * priority first:
  *
  *   SHOOTING   shoot held and the shooter is up to speed.  Gate open, then (GATE_OPEN_LEAD_MS
- *              after it opens) intake in, transfer feeds (TRANSFER_POWER; TRANSFER_LAST_POWER with one ball left and for
- *              TRANSFER_LAST_HOLD_MS after the count reads empty).  The only mode with the gate open.
+ *              after it opens) intake in, transfer feeds: full power until the first ball is out (see
+ *              TRANSFER_START_PUSH), then TRANSFER_MID_POWER, then TRANSFER_LAST_POWER with TRANSFER_FAST_BALLS or
+ *              fewer left and for TRANSFER_LAST_HOLD_MS after the count reads empty.  The only mode with the gate open.
  *   SPINUP     shoot held but the shooter isn't up to speed (yet, or again after a shot slowed it):
  *              gate closed; while not full, intake and transfer as INTAKING (keeps collecting),
  *              else (or in a transfer-only volley) both stopped.  While shoot is held (SHOOTING or SPINUP), pass and eject are ignored.
@@ -134,6 +135,15 @@ public class IntakeSubsystem extends SubsystemBase {
     //  false : the transfer always runs RUN_USING_ENCODER.
     public static final boolean TRANSFER_BOOST_OPEN_LOOP = true;
 
+    // ---- TRANSFER_START_PUSH ----------------------------------- Match: true
+    //  true  : each volley starts with the transfer at TRANSFER_LAST_POWER, until
+    //          it has moved START_PUSH_TICKS (the first ball is out), to cut the
+    //          ~0.45 s from gate open to the first shot (2026-12-28, Mr Phil;
+    //          NOT yet run on the robot).  Once per shoot press: it does not
+    //          repeat when the gate reopens after a flywheel dip.
+    //  false : the volley starts at TRANSFER_MID_POWER.
+    public static final boolean TRANSFER_START_PUSH = true;
+
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
@@ -155,9 +165,19 @@ public class IntakeSubsystem extends SubsystemBase {
     // TRANSFER_POWER 0.4 chosen 2026-12-07 from teleop logs: 11 volleys all emptied, median 1.07 s, median
     // flywheel drop 220 RPM.  On plain power 0.8 emptied in 0.93 s but dropped 301; 0.5 was slow to empty.
     // Not yet checked on a low battery.
-    private static final double TRANSFER_POWER        = 0.5;   // up             (SHOOTING; INTAKING while not packed)
+    private static final double TRANSFER_POWER        = 0.5;   // up             (INTAKING while not packed)
+    private static final double TRANSFER_MID_POWER    = 0.4;   // up             (SHOOTING, between the start push and the last balls; was TRANSFER_POWER until 2026-12-28)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with TRANSFER_FAST_BALLS or fewer left, and TRANSFER_LAST_HOLD_MS after it's gone)
-    private static final int    TRANSFER_FAST_BALLS   = 1;     // SHOOTING: TRANSFER_LAST_POWER once this many balls or fewer are left (2 on 2026-12-27 gave the flywheel 350-440 RPM low at the last ball in auto, so back to 1, tested; 0.4 power with 1 was tried 16:33 and was worse: slower volleys, more SPINUP gate closes)
+    // TRANSFER_FAST_BALLS: SHOOTING runs TRANSFER_LAST_POWER once this many balls or fewer are left.  2 again since
+    // 2026-12-28 (Mr Phil): with 1 the last ball more often floated between the transfer and the flywheel (it has
+    // no ball behind it, so it must jump the gap on its own speed).  The cost: on 2026-12-27, with 0.5 before it, 2
+    // gave the flywheel 350-440 RPM low at the last ball in auto.
+    private static final int    TRANSFER_FAST_BALLS   = 2;
+    // Start push (TRANSFER_START_PUSH): ends once the transfer has moved START_PUSH_TICKS, or START_PUSH_MAX_MS after it
+    // started.  Encoder travel, not the ball count, because the count flickers 4-3-4 as the column starts to move.
+    // ~130 ticks (about 3.7 in of ball travel) had passed when the count first dropped (8 volleys, 2026-12-27 17:24).
+    private static final double START_PUSH_TICKS      = 130;
+    private static final double START_PUSH_MAX_MS     = 300;
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
@@ -262,6 +282,10 @@ public class IntakeSubsystem extends SubsystemBase {
     private boolean  manualPressPending = false;   // a driver's trigger pull not yet looked at (see startShootManual())
     private boolean  fedThisPress    = false;  // SHOOTING has been reached since shoot was pressed
     private long     minShootMs      = 0;      // this auto volley's minimum: no clearing before it
+    // Start push (TRANSFER_START_PUSH), once per shoot press
+    private boolean  startPushBegun  = false;
+    private boolean  startPushDone   = false;
+    private double   startPushFrom   = 0;      // transferTicks when it began
     // Clearing after the last ball
     private boolean  clearArmed      = false;  // a ball has been fed and the column hasn't been cleared since
     private boolean  clearing        = false;
@@ -286,6 +310,7 @@ public class IntakeSubsystem extends SubsystemBase {
     // Measured (read each loop in readSensors, for the shooter log and telemetry; jam detection, 2026-12-09)
     private double  intakeTps      = 0;    // intake motor encoder ticks/s (+ = pulling in, same sign as intakePower)
     private double  transferTps    = 0;    // transfer motor encoder ticks/s (+ = up toward the gate)
+    private double  transferTicks  = 0;    // transfer motor encoder position (+ = up), for the start push
     private double  intakeAmps     = -1;   // intake motor current; -1 = not read (READ_INTAKE_CURRENT false)
 
     private final ElapsedTime countTimer = new ElapsedTime();   // time the raw pattern has been stable
@@ -293,6 +318,7 @@ public class IntakeSubsystem extends SubsystemBase {
     private final ElapsedTime volleyTimer = new ElapsedTime();  // time since this press first reached SHOOTING
     private final ElapsedTime emptyTimer = new ElapsedTime();   // time the count has read empty
     private final ElapsedTime gateOpenTimer = new ElapsedTime(); // time since the gate was last commanded open
+    private final ElapsedTime startPushTimer = new ElapsedTime(); // time since the start push began
     private final ElapsedTime clearTimer = new ElapsedTime();    // time into CLEARING
     private final ElapsedTime clearedTimer = new ElapsedTime();  // time since CLEARING ended
     private final ElapsedTime releaseTimer = new ElapsedTime();  // time since shoot was released
@@ -436,6 +462,8 @@ public class IntakeSubsystem extends SubsystemBase {
         manualPressPending = false;
         shootIntakeOff = false;
         fedThisPress = false;
+        startPushBegun = false;
+        startPushDone = false;
         minShootMs = 0;
         cleared = false;
     }
@@ -522,10 +550,11 @@ public class IntakeSubsystem extends SubsystemBase {
     // == Sensors ==============================================================
 
     private void readSensors() {
-        // Motor speeds come from the hub bulk read (cheap); current is an extra hub command.
+        // Motor speeds and position come from the hub bulk read (cheap); current is an extra hub command.
         if (intake != null) {
             intakeTps   = intake.getVelocity();
             transferTps = transfer.getVelocity();
+            transferTicks = transfer.getCurrentPosition();
             intakeAmps  = READ_INTAKE_CURRENT ? intake.getCurrent(CurrentUnit.AMPS) : -1;
         }
 
@@ -723,14 +752,14 @@ public class IntakeSubsystem extends SubsystemBase {
                     set(0, 0, gateOpen);
                     break;
                 }
-                // Last ball: full speed so it doesn't hang at the gate, and keep it up for a
+                // Last balls: full speed so the last one doesn't hang at the gate, and keep it up for a
                 // moment after the count reads empty to push it all the way out.  (emptyTimer
                 // is reset whenever there's a ball, so a column that was already empty long
                 // ago runs at the normal speed.)
                 boolean lastBall = (ballCount >= 1 && ballCount <= TRANSFER_FAST_BALLS)
                         || (isEmpty() && emptyTimer.milliseconds() < TRANSFER_LAST_HOLD_MS);
                 set(shootIntakeOff ? 0 : INTAKE_POWER,
-                        lastBall ? TRANSFER_LAST_POWER : TRANSFER_POWER, gateOpen);
+                        startPushing() || lastBall ? TRANSFER_LAST_POWER : TRANSFER_MID_POWER, gateOpen);
                 break;
             case CLEARING:
                 // If a dip had closed the gate, let it open before the push is timed
@@ -764,6 +793,23 @@ public class IntakeSubsystem extends SubsystemBase {
                 intakingOutputs();
                 break;
         }
+    }
+
+    /**
+     * True while the volley's start push (TRANSFER_START_PUSH) should run; call it only when SHOOTING is about to
+     * feed.  The first call of a shoot press starts it.  If a dip closes the gate during the push, it carries on
+     * afterwards only if START_PUSH_MAX_MS hasn't run out.
+     */
+    private boolean startPushing() {
+        if (!TRANSFER_START_PUSH || startPushDone) return false;
+        if (!startPushBegun) {
+            startPushBegun = true;
+            startPushFrom = transferTicks;
+            startPushTimer.reset();
+        }
+        startPushDone = transferTicks - startPushFrom >= START_PUSH_TICKS
+                || startPushTimer.milliseconds() >= START_PUSH_MAX_MS;
+        return !startPushDone;
     }
 
     /** INTAKING (also SPINUP while not full): intake in, gate closed. */
