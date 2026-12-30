@@ -20,6 +20,8 @@ import com.seattlesolvers.solverslib.command.WaitUntilCommand;
 
 import org.firstinspires.ftc.teamcode.util.ServoSettings;
 
+import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.byVersion;
+
 import java.util.function.BooleanSupplier;
 
 /**
@@ -171,34 +173,35 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double INTAKE_HOLD_POWER     = 0.0;   // hold           (FULL)
     private static final double INTAKE_REJECT_POWER   =-0.9;   // out            (EJECTING)
     private static final double INTAKE_EJECT_POWER    =-1.0;   // out, full speed (PASS)
+    // byVersion(V1, V2): one value per shooter (ShooterSubsystem.FLYWHEEL_VERSION).  V2's start as V1's (2026-12-30).
     // Transfer motor.  It runs RUN_USING_ENCODER (see init), so these are fractions of its top SPEED, not power.
     // TRANSFER_POWER 0.4 chosen 2026-12-07 from teleop logs: 11 volleys all emptied, median 1.07 s, median
     // flywheel drop 220 RPM.  On plain power 0.8 emptied in 0.93 s but dropped 301; 0.5 was slow to empty.
     // Not yet checked on a low battery.
-    private static final double TRANSFER_POWER        = 0.5;   // up             (INTAKING while not packed)
-    private static final double TRANSFER_MID_POWER    = 0.4;   // up             (SHOOTING, between the start push and the last balls; was TRANSFER_POWER until 2026-12-28)
+    private static final double TRANSFER_POWER        = byVersion(0.5, 0.5);   // up             (INTAKING while not packed)
+    private static final double TRANSFER_MID_POWER    = byVersion(0.4, 0.4);   // up             (SHOOTING, between the start push and the last balls; was TRANSFER_POWER until 2026-12-28)
     private static final double TRANSFER_LAST_POWER   = 1.0;   // up, full speed (SHOOTING with TRANSFER_FAST_BALLS or fewer left, and TRANSFER_LAST_HOLD_MS after it's gone)
     // TRANSFER_FAST_BALLS: SHOOTING runs TRANSFER_LAST_POWER once this many balls or fewer are left.  2 again since
     // 2026-12-28 (Mr Phil): with 1 the last ball more often floated between the transfer and the flywheel (it has
     // no ball behind it, so it must jump the gap on its own speed).  The cost: on 2026-12-27, with 0.5 before it, 2
     // gave the flywheel 350-440 RPM low at the last ball in auto.
-    private static final int    TRANSFER_FAST_BALLS   = 2;
+    private static final int    TRANSFER_FAST_BALLS   = byVersion(2, 2);
     // Start push (TRANSFER_START_PUSH): ends at the first of: the transfer has moved START_PUSH_TICKS, the flywheel falls
     // more than START_PUSH_DIP_RPM below target (the first ball has hit it), or START_PUSH_MAX_MS after it started.
     // Not the ball count: it flickers 4-3-4 as the column starts to move, and drops too late.
     // 130 ticks until 2026-12-29: in the two filmed volleys two balls had left before it ended.  The first ball hit the
     // flywheel after about 8 ticks in one and 70 in the other, hence both tests.  Run on the robot 2026-12-29.
     // At a steady speed the reading stayed within about 100 RPM of target, so don't go lower.
-    private static final double START_PUSH_TICKS      = 70;
+    private static final double START_PUSH_TICKS      = byVersion(70, 70);
     public  static final double START_PUSH_DIP_RPM    = 100;
-    private static final double START_PUSH_MAX_MS     = 300;
+    private static final double START_PUSH_MAX_MS     = byVersion(300, 300);
     // Last-ball wait (TRANSFER_LAST_WAITS): the push starts once the flywheel has stayed within START_PUSH_DIP_RPM of
     // target for LAST_WAIT_STEADY_MS, or LAST_WAIT_MAX_MS after the wait began.  It goes by the flywheel's encoder, not
     // the ball sensors: a count that reads low too early can't start the push early.  The steady time is there because
     // the count often gets to 2 before the speed drop shows (15 of 32 volleys, 2026-12-29 17:35).  The flywheel took
     // about 0.25 s to recover in that log, and a loaded transfer at 0.4 moved only ~260 ticks/s.
-    private static final double LAST_WAIT_STEADY_MS   = 100;
-    private static final double LAST_WAIT_MAX_MS      = 500;
+    private static final double LAST_WAIT_STEADY_MS   = byVersion(100, 100);
+    private static final double LAST_WAIT_MAX_MS      = byVersion(500, 500);
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
@@ -216,9 +219,9 @@ public class IntakeSubsystem extends SubsystemBase {
     //           at most CLEAR_REPUSH_MAX_MS, then the cycle ends.  A ball seen with shoot released just ends it
     //           (the ball stays in the transfer, collecting).
     // It finishes even if shoot has been released, except for that last case.  Pass and eject cancel it.
-    private static final double CLEAR_PUSH_MS          = 150;
-    private static final double CLEAR_BACK_POWER       =-0.8;  // down, open loop (CLEARING back-up)
-    private static final double CLEAR_BACK_MS          = 250;
+    private static final double CLEAR_PUSH_MS          = byVersion(150, 150);
+    private static final double CLEAR_BACK_POWER       = byVersion(-0.8, -0.8);  // down, open loop (CLEARING back-up)
+    private static final double CLEAR_BACK_MS          = byVersion(250, 250);
     private static final double CLEAR_REPUSH_MAX_MS    = 1000;
     private static final int    CLEAR_PUSH = 0, CLEAR_BACK = 1, CLEAR_REPUSH = 2;
     private static final double CLEAR_SETTLE_MS        = 150;  // auto volley: after backing up, time to see a ball

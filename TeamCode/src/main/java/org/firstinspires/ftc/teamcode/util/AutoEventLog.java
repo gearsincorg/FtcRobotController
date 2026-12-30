@@ -83,10 +83,10 @@ public class AutoEventLog {
     }
 
     /** The flywheel was at speed for the first time since START (ms after the plan started). */
-    public void spinup(double rpm) {
+    public void spinup(double wheelMps) {
         if (startMs < 0) return;
-        add(String.format(Locale.US, "%.2f,spinup,flywheel,at speed,%d,,,,,,,,%.0f rpm",
-                t(), System.currentTimeMillis() - startMs, rpm));
+        add(String.format(Locale.US, "%.2f,spinup,flywheel,at speed,%d,,,,,,,,%.2f m/s",
+                t(), System.currentTimeMillis() - startMs, wheelMps));
     }
 
     public boolean started() { return startMs >= 0; }

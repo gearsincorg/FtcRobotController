@@ -13,7 +13,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 /**
- * The gate and flower servo positions and the hood's 0 and 25 deg points, adjusted with the "Servo Tune"
+ * The gate and flower servo positions and the hood's 90 and 65 deg (from horizontal) points, adjusted with the "Servo Tune"
  * opmode and saved on the hub in /sdcard/FIRST/servo_settings.properties.  IntakeSubsystem.init() and
  * ShooterSubsystem.init() load them, so teleop, auto and every other opmode that uses those subsystems gets
  * the saved values.  Each robot's hub has its own file.
@@ -22,6 +22,8 @@ import java.util.Properties;
  * ShooterSubsystem.  The first opmode that finds no file writes one with the defaults.  Each value is saved
  * with the code default of the time (NAME.default): a value equal to it was never tuned, so it follows the
  * constant if that changes later.  A TUNED VALUE WINS: changing its constant does nothing on that robot.
+ * The hood points are saved per shooter (ShooterSubsystem.FLYWHEEL_VERSION): V2's as HOOD_A_V2 / HOOD_B_V2, so
+ * both shooters' points stay in the file and each version loads and saves only its own.
  * A value missing from the file uses its default.  A file with any bad value is ignored as a whole, and left
  * alone (Servo Tune's save replaces it).
  */
@@ -47,6 +49,11 @@ public class ServoSettings {
             this.servoName = servoName;
             this.label = label;
             this.defaultValue = defaultValue;
+        }
+
+        /** Its name in the file. */
+        String key() {
+            return servoName.equals("hood") && ShooterSubsystem.isV2() ? name() + "_V2" : name();
         }
     }
 
@@ -87,8 +94,8 @@ public class ServoSettings {
             p.load(in);
             double[] read = new double[values.length];
             for (Item item : Item.values()) {
-                double v          = parse(p, item.name(), item.defaultValue);
-                double oldDefault = parse(p, item.name() + DEFAULT_SUFFIX, Double.NaN);
+                double v          = parse(p, item.key(), item.defaultValue);
+                double oldDefault = parse(p, item.key() + DEFAULT_SUFFIX, Double.NaN);
                 if (same(v, oldDefault)) v = item.defaultValue;   // never tuned: follow the constant
                 read[item.ordinal()] = v;
             }
@@ -130,9 +137,16 @@ public class ServoSettings {
     public void save() throws IOException {
         File file = file();
         Properties p = new Properties();
+        if (file.exists()) {        // keep the other shooter's hood points
+            try (InputStream in = new FileInputStream(file)) {
+                p.load(in);
+            } catch (Exception e) {
+                p.clear();          // unreadable: replace it
+            }
+        }
         for (Item item : Item.values()) {
-            p.setProperty(item.name(), String.format(Locale.US, "%.4f", get(item)));
-            p.setProperty(item.name() + DEFAULT_SUFFIX, String.format(Locale.US, "%.4f", item.defaultValue));
+            p.setProperty(item.key(), String.format(Locale.US, "%.4f", get(item)));
+            p.setProperty(item.key() + DEFAULT_SUFFIX, String.format(Locale.US, "%.4f", item.defaultValue));
         }
         File temp = new File(file.getPath() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(temp)) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""3D plot of ShooterSubsystem.SHOT_TABLE: distance x flywheel RPM x hood angle.
+"""3D plot of ShooterSubsystem.SHOT_TABLE: distance x wheel speed (m/s) x hood angle (deg from horizontal).
 
 Draws the table as a line (measured range solid, extrapolated rows marked) and the saved shots from
 tools/shooter_cal.csv as points (best shots, and compensation shots in another color), colored by
@@ -13,18 +13,20 @@ import argparse
 import csv
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shotcal import COLUMNS, shot_units                              # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOOTER = ROOT / "TeamCode/src/main/java/org/firstinspires/ftc/teamcode/subsystems/ShooterSubsystem.java"
 BEGIN = "// BEGIN GENERATED SHOT_TABLE"
 END = "// END GENERATED SHOT_TABLE"
-COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "dist", "rpm", "hood_deg",
-           "tof_s", "tof_n", "kind", "rpm_meas", "volts"]
 
 
 def read_table():
-    """[(dist, rpm, hood, tof, note)] from the generated block."""
+    """[(dist, speed, hood, tof, note)] from the generated block."""
     text = SHOOTER.read_text(encoding="utf-8")
     block = text.split(BEGIN, 1)[1].split(END, 1)[0]
     rows = []
@@ -48,8 +50,9 @@ def read_shots(path):
             if row["time"] == "time":
                 continue
             try:
+                speed, hood, _ = shot_units(row, path)
                 shots.append({
-                    "dist": float(row["dist"]), "rpm": float(row["rpm"]), "hood": float(row["hood_deg"]),
+                    "dist": float(row["dist"]), "speed": speed, "hood": hood,
                     "tof": float(row["tof_s"]) if (row["tof_s"] or "").strip() else None,
                     "kind": (row["kind"] or "best").strip() or "best",
                     "time": row["time"],
@@ -65,7 +68,7 @@ def trace_table(rows, name, color, dash):
         "x": [r[0] for r in rows], "y": [r[1] for r in rows], "z": [r[2] for r in rows],
         "line": {"color": color, "width": 6, "dash": dash},
         "marker": {"size": 3, "color": color},
-        "text": [f"{r[0]:.1f} in<br>{r[1]:.0f} rpm<br>hood {r[2]:.1f} deg<br>tof {r[3]:.3f} s"
+        "text": [f"{r[0]:.1f} in<br>{r[1]:.2f} m/s<br>hood {r[2]:.1f} deg<br>tof {r[3]:.3f} s"
                  + (f"<br>{r[4]}" if r[4] else "") for r in rows],
         "hoverinfo": "text",
     }
@@ -84,22 +87,22 @@ def build(table, shots, out):
             continue
         traces.append({
             "type": "scatter3d", "mode": "markers", "name": name,
-            "x": [s["dist"] for s in ss], "y": [s["rpm"] for s in ss], "z": [s["hood"] for s in ss],
+            "x": [s["dist"] for s in ss], "y": [s["speed"] for s in ss], "z": [s["hood"] for s in ss],
             "marker": {"size": 7, "symbol": symbol,
                        "color": "#e11d48" if kind == "best" else "#f59e0b",
                        "line": {"color": "#111", "width": 1}},
-            "text": [f"{kind} {s['time']}<br>{s['dist']:.1f} in<br>{s['rpm']:.0f} rpm<br>hood {s['hood']:.1f} deg"
+            "text": [f"{kind} {s['time']}<br>{s['dist']:.1f} in<br>{s['speed']:.2f} m/s<br>hood {s['hood']:.1f} deg"
                      f"<br>tof {s['tof']:.3f} s" if s["tof"] is not None else
-                     f"{kind} {s['time']}<br>{s['dist']:.1f} in<br>{s['rpm']:.0f} rpm<br>hood {s['hood']:.1f} deg"
+                     f"{kind} {s['time']}<br>{s['dist']:.1f} in<br>{s['speed']:.2f} m/s<br>hood {s['hood']:.1f} deg"
                      for s in ss],
             "hoverinfo": "text",
         })
     layout = {
-        "title": {"text": "Shooter table: distance x RPM x hood"},
+        "title": {"text": "Shooter table: distance x wheel speed x hood"},
         "scene": {
             "xaxis": {"title": {"text": "distance to goal (in)"}},
-            "yaxis": {"title": {"text": "flywheel RPM"}},
-            "zaxis": {"title": {"text": "hood (deg from vertical)"}},
+            "yaxis": {"title": {"text": "wheel speed (m/s)"}},
+            "zaxis": {"title": {"text": "hood (deg from horizontal)"}},
             "camera": {"eye": {"x": 1.9, "y": -1.9, "z": 1.1}},
         },
         "margin": {"l": 0, "r": 0, "t": 48, "b": 0},

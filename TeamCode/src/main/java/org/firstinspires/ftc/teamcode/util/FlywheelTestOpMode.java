@@ -22,6 +22,7 @@ import java.util.Locale;
 import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.FLYWHEEL_GEAR_RATIO;
 import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.MOTOR_TICKS_PER_REV;
 import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.flywheelToMotorRpm;
+import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.rpmToSpeed;
 import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.rpmToTicksPerSec;
 import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.ticksPerSecToRpm;
 
@@ -29,7 +30,8 @@ import static org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem.ticksPe
  * Flywheel test: checks that the "shooter" motor holds the RPM it is asked for.
  * The motor is set up the same way as ShooterSubsystem (REVERSE, FLOAT, same ticks/rev).
  * Every RPM shown is FLYWHEEL RPM (motor RPM x FLYWHEEL_GEAR_RATIO); the sweep also shows the
- * motor RPM, to check against the motor's free speed.
+ * motor RPM, to check against the motor's free speed.  RPM because this tests the motor; the wheel speed in
+ * m/s that the rest of the code shows is added where it helps.
  * Keep hands and balls clear of the flywheel.
  *
  *   Cross       open-loop sweep: setPower 0.2..1.0, read the speed.  Full power gives the free
@@ -103,8 +105,9 @@ public class FlywheelTestOpMode extends LinearOpMode {
                 flywheel.setPower(0);
             }
 
-            telemetry.addData("Manual", "%s  target %5.0f  actual %5.0f rpm  %.2f V",
+            telemetry.addData("Manual", "%s  target %5.0f  actual %5.0f rpm (%.2f m/s)  %.2f V",
                     holding ? "HOLD" : "off", targetRpm, ticksPerSecToRpm(flywheel.getVelocity()),
+                    rpmToSpeed(ticksPerSecToRpm(flywheel.getVelocity())),
                     battery.getVoltage());
             telemetry.addData("PIDF", pidfText());
             showLog("Cross sweep  Circle steps  Square apply suggested  Triangle hold");
@@ -133,8 +136,8 @@ public class FlywheelTestOpMode extends LinearOpMode {
 
         if (maxTps > 0) {
             double f = 32767 / maxTps;
-            line(String.format(Locale.US, "Free speed: flywheel %.0f rpm (motor %.0f rpm)",
-                    ticksPerSecToRpm(maxTps), flywheelToMotorRpm(ticksPerSecToRpm(maxTps))));
+            line(String.format(Locale.US, "Free speed: flywheel %.0f rpm = %.2f m/s (motor %.0f rpm)",
+                    ticksPerSecToRpm(maxTps), rpmToSpeed(ticksPerSecToRpm(maxTps)), flywheelToMotorRpm(ticksPerSecToRpm(maxTps))));
             line(String.format(Locale.US, "Suggested PIDF  P %.2f  I %.3f  D 0  F %.2f",
                     0.1 * f, 0.01 * f, f));
         }

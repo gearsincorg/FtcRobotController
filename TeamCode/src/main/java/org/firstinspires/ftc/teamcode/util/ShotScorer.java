@@ -33,7 +33,9 @@ import java.util.Locale;
  *   /sdcard/FIRST/shot_scores/<OpMode>_<yyyyMMdd-HHmmss>.csv   (a file only once something is pressed)
  *
  * Columns: id,t_s,result,matched,ball_t_s,x,y,heading_deg,vx,vy,omega,speed,goal,goal_x,goal_y,dist,target_rpm,
- *          actual_rpm,hood_deg,turret_err_deg,volts,balls_before,opmode
+ *          actual_rpm,hood_horiz_deg,turret_err_deg,volts,balls_before,opmode,wheel_mm
+ *   rpm     flywheel RPM; wheel speed (m/s) = pi x wheel_mm x RPM / 60000
+ *   hood_horiz_deg  degrees from horizontal (files from before 2026-12-30: hood_deg, degrees from vertical)
  *   result  hit / miss / undo (undo: the row with id = matched is void; `matched` then holds that id)
  *   goal    garden / loading: the goal at the robot's end (y below / above 72)
  * Every row is appended and flushed as it is pressed (only when the scorer presses, so it costs nothing in a match).
@@ -47,7 +49,7 @@ public class ShotScorer {
     private static final long SCORE_WINDOW_MS = 15000;   // a press scores a ball that left at most this long ago
     private static final int  MAX_PENDING = 12;
     private static final String HEADER = "id,t_s,result,matched,ball_t_s,x,y,heading_deg,vx,vy,omega,speed,goal,goal_x,goal_y,"
-            + "dist,target_rpm,actual_rpm,hood_deg,turret_err_deg,volts,balls_before,opmode";
+            + "dist,target_rpm,actual_rpm,hood_horiz_deg,turret_err_deg,volts,balls_before,opmode,wheel_mm";
 
     /** What the robot was doing when one ball left. */
     private static final class Ball {
@@ -119,10 +121,11 @@ public class ShotScorer {
         int id = nextId++;
         double speed = Math.hypot(b.vx, b.vy);
         write(String.format(Locale.US,
-                "%d,%.2f,%s,%d,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.2f,%.1f,%s,%.1f,%.1f,%.1f,%.0f,%.0f,%.1f,%.1f,%.2f,%d,%s",
+                "%d,%.2f,%s,%d,%.2f,%.1f,%.1f,%.1f,%.1f,%.1f,%.2f,%.1f,%s,%.1f,%.1f,%.1f,%.0f,%.0f,%.1f,%.1f,%.2f,%d,%s,%.0f",
                 id, (now - startMs) / 1000.0, hit ? "hit" : "miss", matched ? 1 : 0, (b.ms - startMs) / 1000.0,
                 b.x, b.y, b.h, b.vx, b.vy, b.omega, speed, b.y < 72 ? "garden" : "loading", b.gx, b.gy, b.dist,
-                b.target, b.actual, b.hood, b.turretErr, b.volts, b.before, opMode.getClass().getSimpleName()));
+                b.target, b.actual, b.hood, b.turretErr, b.volts, b.before, opMode.getClass().getSimpleName(),
+                ShooterSubsystem.FLYWHEEL_DIAMETER_MM));
         lastId = id;
         lastHit = hit;
         if (hit) hits++; else misses++;
@@ -133,7 +136,7 @@ public class ShotScorer {
     private void undo(long now, Gamepad g) {
         used = true;
         if (lastId == 0) { lastResult = "nothing to undo"; return; }
-        write(String.format(Locale.US, "%d,%.2f,undo,%d,,,,,,,,,,,,,,,,,,,%s", nextId++, (now - startMs) / 1000.0, lastId,
+        write(String.format(Locale.US, "%d,%.2f,undo,%d,,,,,,,,,,,,,,,,,,,%s,", nextId++, (now - startMs) / 1000.0, lastId,
                 opMode.getClass().getSimpleName()));
         lastResult = "undid #" + lastId;
         if (lastHit) hits--; else misses--;

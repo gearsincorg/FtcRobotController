@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Plot the shooter calibration: flywheel RPM at each saved robot location, with the field on top.
+"""Plot the shooter calibration: flywheel wheel speed (m/s) at each saved robot location, with the field on top.
 
 Reads tools/shooter_cal.csv (pull it first with `python tools/shotcal.py --dry-run`) and writes
 tools/shooter_cal_plot.html, a self-contained page (open it in any browser).  Each dot is where the
 robot was when the point was saved, in Pedro coordinates (inches, origin at a field corner, x right,
-y up), shaded by RPM.  Hover a dot for its distance, angle, RPM, hood and flight time.
+y up), shaded by speed.  Hover a dot for its distance, angle, speed, hood (from horizontal) and flight time.
 
 The field drawn over the dots is a schematic: the 144 in square, 24 in tiles and the goals from
 ShooterSubsystem.java.  To lay a real field picture over it instead, pass --field IMAGE (a top-down
@@ -23,6 +23,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shotcal import COLUMNS, shot_units                              # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 SHOOTER = ROOT / "TeamCode/src/main/java/org/firstinspires/ftc/teamcode/subsystems/ShooterSubsystem.java"
 FIELD = 144.0
@@ -31,8 +34,6 @@ FIELD = 144.0
 RAMP = ["#86b6ef", "#6da7ec", "#5598e7", "#3987e5", "#2a78d6", "#256abf",
         "#1c5cab", "#184f95", "#104281", "#0d366b"]
 
-COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "dist", "rpm", "hood_deg",
-           "tof_s", "tof_n", "kind", "rpm_meas", "volts"]
 
 
 def fail(msg):
@@ -45,13 +46,14 @@ def read_points(path):
     points = []
     with open(path, newline="", encoding="utf-8") as f:
         # Columns by position, whatever the header says (an old file may still have the 12-column
-        # header above newer 15-column rows); missing trailing columns read as None.
+        # header above newer, longer rows); missing trailing columns read as None.
         for n, row in enumerate(csv.DictReader(f, fieldnames=COLUMNS), start=1):
             if row["time"] == "time":
                 continue                    # the header line
             if (row.get("kind") or "").strip() == "comp":
                 continue                    # compensation shots are not table points
             try:
+                speed, hood, _ = shot_units(row, path)
                 p = {
                     "goal": row["goal"].strip(),
                     "set_dist": opt_float(row.get("set_dist")),     # blank: shot from anywhere
@@ -59,8 +61,8 @@ def read_points(path):
                     "x": float(row["x"]),
                     "y": float(row["y"]),
                     "dist": float(row["dist"]),
-                    "rpm": float(row["rpm"]),
-                    "hood": float(row["hood_deg"]),
+                    "speed": speed,
+                    "hood": hood,
                     "tof": row["tof_s"].strip(),
                     "time": row["time"].strip(),
                 }
@@ -105,18 +107,18 @@ def build(points, goals, field_image, field_opacity, csv_name):
     def px(x): return M + x * S
     def py(y): return M + (FIELD - y) * S
 
-    lo = min(p["rpm"] for p in points)
-    hi = max(p["rpm"] for p in points)
+    lo = min(p["speed"] for p in points)
+    hi = max(p["speed"] for p in points)
 
-    def color(rpm):
-        t = 0 if hi == lo else (rpm - lo) / (hi - lo)
+    def color(speed):
+        t = 0 if hi == lo else (speed - lo) / (hi - lo)
         return RAMP[min(len(RAMP) - 1, int(t * len(RAMP)))]
 
     dots = []
     for i, p in enumerate(points):
         dots.append(
             f'<circle class="dot" data-i="{i}" cx="{px(p["x"]):.1f}" cy="{py(p["y"]):.1f}" r="5.5" '
-            f'fill="{color(p["rpm"])}"/>')
+            f'fill="{color(p["speed"])}"/>')
 
     grid = []
     for k in range(0, 7):
@@ -148,7 +150,7 @@ def build(points, goals, field_image, field_opacity, csv_name):
     rows = "".join(
         f"<tr><td>{p['goal']}</td><td>{fmt(p['set_dist'], '.0f')}</td><td>{fmt(p['set_angle'], '+.0f')}</td>"
         f"<td>{p['x']:.1f}</td><td>{p['y']:.1f}</td><td>{p['dist']:.1f}</td>"
-        f"<td>{p['rpm']:.0f}</td><td>{p['hood']:.1f}</td><td>{p['tof'] or '-'}</td></tr>"
+        f"<td>{p['speed']:.2f}</td><td>{p['hood']:.1f}</td><td>{p['tof'] or '-'}</td></tr>"
         for p in points)
 
     vb = W + 2 * M
@@ -207,20 +209,20 @@ def build(points, goals, field_image, field_opacity, csv_name):
   th {{ color: var(--ink-2); font-weight: 600; }}
 </style></head>
 <body><main>
-  <h1>Shooter RPM by location</h1>
+  <h1>Shooter speed by location</h1>
   <p class="sub">{len(points)} saved points from {html.escape(csv_name)}. Each dot is where the robot
-  was when the point was saved (Pedro inches); darker means more RPM. Hover a dot for details.</p>
+  was when the point was saved (Pedro inches); darker means a faster wheel (surface speed). Hover a dot for details.</p>
   <div class="card">
     <div class="legend">
-      <span>{lo:.0f} rpm</span>
+      <span>{lo:.2f} m/s</span>
       <svg viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">
         <defs><linearGradient id="g">{legend_stops}</linearGradient></defs>
         <rect width="200" height="12" fill="url(#g)"/></svg>
-      <span>{hi:.0f} rpm</span>
+      <span>{hi:.2f} m/s</span>
       <span class="goalkey"><i></i>goal</span>
     </div>
     <svg class="map" viewBox="0 0 {vb} {vb}" role="img"
-         aria-label="Field map of saved calibration points shaded by flywheel RPM">
+         aria-label="Field map of saved calibration points shaded by wheel speed">
       <g class="dots">{''.join(dots)}</g>
       {image}
       <g class="fieldgrid">{''.join(grid)}</g>
@@ -233,7 +235,7 @@ def build(points, goals, field_image, field_opacity, csv_name):
   </div>
   <details><summary>Table</summary><div class="tablewrap"><table>
     <thead><tr><th>Goal</th><th>Set dist</th><th>Angle</th><th>x</th><th>y</th><th>Dist</th>
-    <th>RPM</th><th>Hood</th><th>Flight s</th></tr></thead>
+    <th>Speed m/s</th><th>Hood (from horizontal)</th><th>Flight s</th></tr></thead>
     <tbody>{rows}</tbody></table></div></details>
 </main>
 <div id="tip"></div>
@@ -244,7 +246,7 @@ def build(points, goals, field_image, field_opacity, csv_name):
     const p = pts[+el.dataset.i];
     el.addEventListener('mouseenter', () => {{
       el.classList.add('on');
-      tip.innerHTML = `<b>${{p.rpm.toFixed(0)}} rpm</b> &nbsp;<span>hood ${{p.hood.toFixed(1)}}&deg;</span><br>` +
+      tip.innerHTML = `<b>${{p.speed.toFixed(2)}} m/s</b> &nbsp;<span>hood ${{p.hood.toFixed(1)}}&deg;</span><br>` +
         (p.set_dist === null || p.set_angle === null
           ? `<span>${{p.dist.toFixed(1)}} in from ${{p.goal.toLowerCase()}} goal</span><br>`
           : `<span>${{p.set_dist.toFixed(0)}} in @ ${{p.set_angle >= 0 ? '+' : ''}}${{p.set_angle.toFixed(0)}}&deg; from ${{p.goal.toLowerCase()}} goal</span><br>`) +
