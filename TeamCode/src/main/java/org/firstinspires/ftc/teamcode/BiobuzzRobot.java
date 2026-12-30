@@ -129,6 +129,8 @@ public class BiobuzzRobot {
         // Shoot held shows why a shot is blocked.  Boost (full-power speed recovery) runs while shoot
         // is held (after each ball) or the intake is full (ready before the driver fires).
         shooter.setShootingSupplier(intake::isShooting);
+        intake.setFlywheelDipSupplier(() ->
+                shooter.getTargetRPM() - shooter.getActualRPM() > IntakeSubsystem.START_PUSH_DIP_RPM);
         shooter.setBoostSupplier(() -> intake.isShooting() || intake.isFull());
 
         // Start on the alliance chosen in the auto setup menu (Share / Options still override).

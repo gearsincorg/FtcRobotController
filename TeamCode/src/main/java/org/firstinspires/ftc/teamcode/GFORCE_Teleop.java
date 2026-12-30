@@ -115,7 +115,7 @@ public class GFORCE_Teleop extends CommandOpMode {
 
     // class Methods
     private boolean             aimAtGoal = false;
-    private boolean             aimingActive = false;   // the aim branch drove the turn last loop
+    private boolean             aimingActive = false;   // the aim branch dro ve the turn last loop
     private boolean             headingLocked = false;
     private double              headingSetpoint = 0;
     private boolean             poseAutoReset = false;   // init found no start pose set, so reset it

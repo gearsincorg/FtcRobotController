@@ -13,6 +13,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Utility;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
+import com.seattlesolvers.solverslib.command.button.Trigger;
 import com.seattlesolvers.solverslib.command.CommandOpMode;
 import com.seattlesolvers.solverslib.command.InstantCommand;
 import com.seattlesolvers.solverslib.gamepad.GamepadEx;
@@ -20,6 +21,7 @@ import com.seattlesolvers.solverslib.gamepad.GamepadKeys;
 import com.seattlesolvers.solverslib.pedroCommand.FollowPathCommand;
 
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.GFORCE_Teleop;
 import org.firstinspires.ftc.teamcode.BiobuzzRobot;
 import org.firstinspires.ftc.teamcode.subsystems.IntakeSubsystem;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterSubsystem;
@@ -56,12 +58,20 @@ import java.util.Locale;
  * Rows are written to /sdcard/FIRST/shooter_cal.csv on the hub.  On the PC, `python tools/shotcal.py`
  * pulls that file and rewrites SHOT_TABLE in ShooterSubsystem.java.
  *
- * Start with the robot at CAL_START_POSE and the turret centered.
+ * The pose carries on from where the last opmode left the robot, including being rolled by hand since
+ * (as teleop does; the init "Start pose" line shows it).  With no saved pose (the app has just started)
+ * it starts at CAL_START_POSE.  If the robot was lifted, put it at CAL_START_POSE and press Touchpad +
+ * D-pad up.
+ *
+ * The turret aims at the goal from START, as in teleop, so the robot can face any way; only the RPM and
+ * hood are yours to set.  IT MOVES BY ITSELF as soon as START is pressed.  (With ShooterSubsystem's
+ * TURRET_ENABLED false the turret stays at 0 and the chassis turns to aim instead, once R3 turns it on.)
  *
  *   Sticks              : drive (field centric, half speed); cancels a drive-to
- *   R3 (stick press)    : aim at the goal on / off (starts off; twisting the right stick overrides)
+ *   R3 (stick press)    : turret aims at the goal / held at 0, straight backwards (starts aiming)
  *   D-pad up / down     : select distance;  left / right : select angle off the goal's front
- *   Square              : drive to the selected point, then aim at the goal
+ *   Square              : drive to the selected point, keeping the robot's heading; aiming is on when it
+ *                         arrives
  *   Circle              : flywheel on / off
  *   Triangle / Cross    : RPM +/- 50
  *   PS                  : RPM and hood from SHOT_TABLE for the current distance (as teleop would
@@ -72,14 +82,18 @@ import java.util.Locale;
  *   Share               : save the last shot as a best shot
  *   L3 (stick press)    : save the last shot as a compensation shot
  *   Options (twice)     : undo this session's last save
- *   Touchpad            : reset pose to CAL_START_POSE
+ * Hold Touchpad (Home Enable, as in teleop), then:
+ *   D-pad up            : reset pose to CAL_START_POSE (works during init too)
+ *   D-pad down          : re-zero the turret from its home sensor (IT MOVES BY ITSELF; after START only)
+ *   D-pad left          : zero the turret where it is: center it by hand first (during init D-pad left
+ *                         alone does it)
  */
 @Utility(name = "Shooter Calibration", description = "Shooter tuning")
 public class ShooterCalibrationOpMode extends CommandOpMode {
 
     // == Setup ===============================================================
-    // TODO placeholder: a known, easy-to-reproduce starting spot (the old auto start position; auto now starts from G1A_NT_start.turt).
-    private static final Pose CAL_START_POSE = new Pose(9, 57.75, Math.toRadians(180));
+    // The teleop home spot, so Touchpad + D-pad up means the same place in both.
+    private static final Pose CAL_START_POSE = GFORCE_Teleop.HOME_POSE;
 
     // Calibration points: distance from the goal (inches) x angle off the goal's front (degrees,
     // + is CCW seen from above).  0 is straight in front of the goal.
@@ -129,7 +143,9 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     private double  rpm        = 3000;
     private double  hoodDeg    = 12;
     private boolean flywheelOn = true;
-    private boolean aiming     = false;     // chassis points at the goal (R3, or after Square)
+    // The shooter aims at the goal (R3, or after Square): the turret, or with TURRET_ENABLED false the
+    // chassis (then it starts off, so the robot doesn't turn by itself at START).
+    private boolean aiming     = ShooterSubsystem.TURRET_ENABLED;
 
     private FollowPathCommand driveTo;
     private Pose    driveTarget;            // where driveTo is going
@@ -152,6 +168,12 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     private VoltageSensor battery;
     private Shot    lastShot;                   // null until the first shot
     private int     lastBallCount = 0;
+    private boolean poseRestored  = false;      // init put back the last opmode's pose
+    private boolean lastInitHomeUp = false, lastInitDpadLeft = false;
+    private boolean wasHoming = false;          // a turret re-zero was running last loop
+    private String  homeNote = "";              // result of the last Touchpad pose / turret reset
+    private final ElapsedTime homeNoteTimer = new ElapsedTime();
+    private static final double HOME_NOTE_S = 5.0;
     private boolean lastRT, lastLT, lastPS;
     private String  tableNote = "";             // result of the last PS (table) press
 
@@ -170,7 +192,9 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         robot = new BiobuzzRobot(this);
         robot.initialize(25);
         battery = hardwareMap.voltageSensor.iterator().next();
-        robot.setStartPose(CAL_START_POSE);
+        // Odometry: carry on from the last opmode's pose, as teleop does (BiobuzzRobot.savedPose).
+        poseRestored = robot.restoreSavedPose();
+        if (!poseRestored) robot.setStartPose(CAL_START_POSE);
         robot.shooter.setAlliance(robot.config.red);
         applyShooter();
         loadSaved();
@@ -187,7 +211,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         pad.getGamepadButton(GamepadKeys.Button.SQUARE)
             .whenPressed(new InstantCommand(this::driveToPoint));
         pad.getGamepadButton(GamepadKeys.Button.RIGHT_STICK_BUTTON)
-            .whenPressed(new InstantCommand(() -> aiming = !aiming));
+            .whenPressed(new InstantCommand(() -> { aiming = !aiming; applyShooter(); }));
         pad.getGamepadButton(GamepadKeys.Button.CIRCLE)
             .whenPressed(new InstantCommand(() -> { flywheelOn = !flywheelOn; applyShooter(); }));
         pad.getGamepadButton(GamepadKeys.Button.TRIANGLE)
@@ -204,8 +228,66 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
             .whenPressed(new InstantCommand(() -> saveShot(true)));
         pad.getGamepadButton(GamepadKeys.Button.OPTIONS)
             .whenPressed(new InstantCommand(this::undoLastSave));
-        pad.getGamepadButton(GamepadKeys.Button.TOUCHPAD)
-            .whenPressed(new InstantCommand(() -> robot.setStartPose(CAL_START_POSE)));
+
+        // Home Enable: hold Touchpad, then D-pad up / down / left, as in teleop (selectPoint() ignores
+        // the D-pad while Touchpad is held).
+        new Trigger(() -> gamepad1.touchpad && gamepad1.dpad_up)
+            .whenActive(new InstantCommand(this::resetPose));
+        new Trigger(() -> gamepad1.touchpad && gamepad1.dpad_down)
+            .whenActive(robot.shooter.rezeroTurretCommand());
+        new Trigger(() -> gamepad1.touchpad && gamepad1.dpad_left)
+            .whenActive(new InstantCommand(this::zeroTurretByHand));
+    }
+
+    /** Touchpad + D-pad up: the robot is at CAL_START_POSE. */
+    private void resetPose() {
+        if (driveTo != null) {
+            driveTo.cancel();
+            driveTo = null;
+        }
+        holding = false;        // the held pose is in the old coordinates: drive() holds the new one
+        if (!ShooterSubsystem.TURRET_ENABLED) aiming = false;   // the chassis aims: don't swing round by itself
+        robot.setStartPose(CAL_START_POSE);
+        poseRestored = false;
+        setHomeNote("pose reset to the calibration start");
+    }
+
+    /** Touchpad + D-pad left: zero the turret where it is (it must have been centered by hand). */
+    private void zeroTurretByHand() {
+        robot.shooter.homeTurret();
+        setHomeNote("turret ZEROED here by hand");
+    }
+
+    private void setHomeNote(String note) {
+        homeNote = note;
+        homeNoteTimer.reset();
+        gamepad1.rumbleBlips(1);
+    }
+
+    private void showHomeNote() {
+        if (!homeNote.isEmpty() && homeNoteTimer.seconds() < HOME_NOTE_S) telemetry.addData("Home", homeNote);
+    }
+
+    /** Between INIT and START the scheduler isn't running, so the hand resets are watched here. */
+    @Override
+    public void initialize_loop() {
+        boolean homeUp = gamepad1.touchpad && gamepad1.dpad_up;
+        if (homeUp && !lastInitHomeUp) resetPose();
+        lastInitHomeUp = homeUp;
+
+        boolean dpadLeft = gamepad1.dpad_left;
+        if (dpadLeft && !lastInitDpadLeft) zeroTurretByHand();
+        lastInitDpadLeft = dpadLeft;
+
+        Pose pose = robot.drive.pose();
+        telemetry.addData("Start pose", "%s: x %.1f  y %.1f  hdg %.0f%s",
+                poseRestored ? "from last run" : "calibration start",
+                pose.x(), pose.y(), Math.toDegrees(pose.heading()),
+                poseRestored ? "  (" + BiobuzzRobot.savedPoseStatus + ")" : "");
+        telemetry.addLine("Touchpad + D-pad up: reset to the calibration start pose");
+        telemetry.addLine("D-pad left: zero the turret here (center it by hand first)");
+        showHomeNote();
+        telemetry.update();
     }
 
     // Loop (cycle) time, as in teleop: the time between run() calls, and a smoothed average.
@@ -223,6 +305,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         timeCycle();
         robot.updatePose();
         super.run();
+        watchHoming();
         hoodTriggers();
         psButton();
         watchLaunches();
@@ -245,6 +328,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
                 driveTo.cancel();           // the driver takes over
             } else {
                 aiming = true;              // arrived: aim at the goal
+                applyShooter();
                 holdAt(driveTarget);        // and hold the exact point (no drifting past it)
             }
             driveTo = null;
@@ -275,6 +359,8 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         if (!onField(target)) return;
         if (driveTo != null) driveTo.cancel();
         Pose start = robot.drive.pose();
+        // The turret aims, so keep the heading we have; only without it must the robot turn to face the goal.
+        if (ShooterSubsystem.TURRET_ENABLED) target = new Pose(target.x(), target.y(), start.heading());
         Path path = Paths.path(line(start, target).linear(start, target));
         driveTo = new FollowPathCommand(robot.drive, path);
         driveTarget = target;
@@ -328,6 +414,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     }
 
     private void selectPoint(int dDist, int dAngle) {
+        if (gamepad1.touchpad) return;      // the D-pad is the home buttons while Touchpad is held
         distIndex  = Range.clip(distIndex + dDist, 0, DISTANCES.length - 1);
         angleIndex = Range.clip(angleIndex + dAngle, 0, ANGLES.length - 1);
         deleteArmed = false;
@@ -343,7 +430,21 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     }
 
     private void applyShooter() {
-        robot.shooter.setManual(flywheelOn ? rpm : 0, hoodDeg, 0);
+        double setRpm = flywheelOn ? rpm : 0;
+        if (aiming && ShooterSubsystem.TURRET_ENABLED) {
+            robot.shooter.trackManualShot(setRpm, hoodDeg);     // the turret follows the goal
+        } else {
+            // The turret is held at 0; a re-zero that is running keeps its own target.
+            robot.shooter.setManual(setRpm, hoodDeg,
+                    robot.shooter.isHoming() ? robot.shooter.getTurretTargetRad() : 0);
+        }
+    }
+
+    /** When a turret re-zero ends (done or failed), send the turret back to 0 if it isn't aiming. */
+    private void watchHoming() {
+        boolean homing = robot.shooter.isHoming();
+        if (wasHoming && !homing) applyShooter();
+        wasHoming = homing;
     }
 
     private void hoodTriggers() {
@@ -600,14 +701,16 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         telemetry.addData("Pose", "x %5.1f  y %5.1f  hdg %5.1f",
                 pose.x(), pose.y(), Math.toDegrees(pose.heading()));
         telemetry.addData("Log", robot.shooterLogStatus());
+        showHomeNote();
 
         // The set speed is shown even while off (Triangle/Cross still change it; the Flywheel line
         // above then says 0), so a flywheel switched off with Circle doesn't look stuck at zero.
         double measured = robot.shooter.getMeasuredRPM();
-        telemetry.addData("Cal", "set %4.0f rpm  %s  aim %s  %s", rpm,
+        telemetry.addData("Cal", "set %4.0f rpm  %s  %s  %s", rpm,
                 !flywheelOn ? "OFF (Circle to start)"
                         : Math.abs(measured - rpm) < AT_SPEED_RPM ? "AT SPEED" : "spinning up",
-                aiming ? "ON" : "off", tableNote);
+                !ShooterSubsystem.TURRET_ENABLED ? (aiming ? "chassis aims" : "aim off")
+                        : aiming ? "turret aims" : "turret at 0 (R3 to aim)", tableNote);
         telemetry.addData("Point", "%.0f in @ %+.0f deg -> (%.1f, %.1f) %s",
                 DISTANCES[distIndex], ANGLES[angleIndex], target.x(), target.y(),
                 !onField(target) ? "OFF FIELD" : driving ? "DRIVING" : "");

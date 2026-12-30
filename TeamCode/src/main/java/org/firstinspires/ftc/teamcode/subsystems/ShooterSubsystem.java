@@ -463,6 +463,8 @@ public class ShooterSubsystem extends SubsystemBase {
     private long    poseReadNs = 0;
     private double  poseAgeMs = 0, poseUpdateMs = 0;
     private boolean flywheelInhibited   = false; // tuning: TRACKING without the flywheel
+    private boolean manualShot = false;          // TRACKING with these instead of the table (trackManualShot())
+    private double  manualShotRPM = 0, manualShotHoodDeg = HOOD_MIN_DEG;
     private final ElapsedTime turretTimer = new ElapsedTime();
 
     // Static: the hub keeps the encoder count between opmodes, so one homing lasts until the app
@@ -571,8 +573,8 @@ public class ShooterSubsystem extends SubsystemBase {
         computeSolution();
 
         if (mode == Mode.TRACKING) {
-            targetRPM       = flywheelInhibited ? 0 : shot.rpm;
-            targetHoodDeg   = shot.hoodDeg;
+            targetRPM       = flywheelInhibited ? 0 : manualShot ? manualShotRPM : shot.rpm;
+            targetHoodDeg   = manualShot ? manualShotHoodDeg : shot.hoodDeg;
             if (isHoming()) {
                 // updateHoming() below drives the turret
             } else if (TURRET_ENABLED) {
@@ -649,6 +651,18 @@ public class ShooterSubsystem extends SubsystemBase {
     /** Aim at the alliance hive-Cell and spin up, every loop. */
     public void track() {
         mode = Mode.TRACKING;
+        manualShot = false;
+    }
+
+    /**
+     * TRACKING with the RPM and hood given here instead of the shot table's: the aim still follows the
+     * goal (Shooter Calibration).  Call it again to change them; track() goes back to the table.
+     */
+    public void trackManualShot(double rpm, double hoodDeg) {
+        mode = Mode.TRACKING;
+        manualShot        = true;
+        manualShotRPM     = rpm;
+        manualShotHoodDeg = hoodDeg;
     }
 
     /** Stop the flywheel and hold the turret where it is pointing. */
@@ -865,7 +879,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     /**
      * The shot table's flywheel RPM (with SHOT_RPM_SCALE) and hood angle for this loop's distance,
-     * exactly what TRACKING would set; worked out every loop in any mode (Shooter Calibration uses
+     * exactly what track() would set; worked out every loop in any mode (Shooter Calibration uses
      * it as a starting point).  Beyond the table's ends it is the end row (see tableMin/MaxDist).
      */
     public double getTableRPM()     { return shot.rpm; }

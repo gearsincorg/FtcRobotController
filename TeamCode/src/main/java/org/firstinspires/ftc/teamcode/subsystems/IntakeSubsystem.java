@@ -39,9 +39,9 @@ import java.util.function.BooleanSupplier;
  * priority first:
  *
  *   SHOOTING   shoot held and the shooter is up to speed.  Gate open, then (GATE_OPEN_LEAD_MS
- *              after it opens) intake in, transfer feeds: full power until the first ball is out (see
+ *              after it opens) intake in, transfer feeds: full power until the first ball hits the flywheel (see
  *              TRANSFER_START_PUSH), then TRANSFER_MID_POWER, then TRANSFER_LAST_POWER with TRANSFER_FAST_BALLS or
- *              fewer left and for TRANSFER_LAST_HOLD_MS after the count reads empty.  The only mode with the gate open.
+ *              fewer left (once the flywheel has recovered, see TRANSFER_LAST_WAITS) and for TRANSFER_LAST_HOLD_MS after the count reads empty.  The only mode with the gate open.
  *   SPINUP     shoot held but the shooter isn't up to speed (yet, or again after a shot slowed it):
  *              gate closed; while not full, intake and transfer as INTAKING (keeps collecting),
  *              else (or in a transfer-only volley) both stopped.  While shoot is held (SHOOTING or SPINUP), pass and eject are ignored.
@@ -137,12 +137,22 @@ public class IntakeSubsystem extends SubsystemBase {
 
     // ---- TRANSFER_START_PUSH ----------------------------------- Match: true
     //  true  : each volley starts with the transfer at TRANSFER_LAST_POWER, until
-    //          it has moved START_PUSH_TICKS (the first ball is out), to cut the
-    //          ~0.45 s from gate open to the first shot (2026-12-28, Mr Phil;
-    //          NOT yet run on the robot).  Once per shoot press: it does not
-    //          repeat when the gate reopens after a flywheel dip.
+    //          the first ball reaches the flywheel (START_PUSH_TICKS of travel
+    //          or a START_PUSH_DIP_RPM speed drop), to cut the ~0.45 s from
+    //          gate open to the first shot (2026-12-28, Mr Phil).  Once per
+    //          shoot press: it does not repeat when the gate reopens after a
+    //          flywheel dip.
     //  false : the volley starts at TRANSFER_MID_POWER.
     public static final boolean TRANSFER_START_PUSH = true;
+
+    // ---- TRANSFER_LAST_WAITS ----------------------------------- Match: true
+    //  true  : EXPERIMENT (2026-12-29, Mr Phil; NOT yet run on the robot).  With
+    //          TRANSFER_FAST_BALLS or fewer left, the full-speed push waits at
+    //          TRANSFER_MID_POWER until the flywheel has recovered (see
+    //          LAST_WAIT_STEADY_MS), so the last balls aren't rushed into a
+    //          slowed flywheel.  Set it false if the last ball floats more.
+    //  false : the push starts as soon as the count is that low.
+    public static final boolean TRANSFER_LAST_WAITS = true;
 
     // #########################################################################
     // ##  END OF FEATURE SWITCHES
@@ -173,11 +183,22 @@ public class IntakeSubsystem extends SubsystemBase {
     // no ball behind it, so it must jump the gap on its own speed).  The cost: on 2026-12-27, with 0.5 before it, 2
     // gave the flywheel 350-440 RPM low at the last ball in auto.
     private static final int    TRANSFER_FAST_BALLS   = 2;
-    // Start push (TRANSFER_START_PUSH): ends once the transfer has moved START_PUSH_TICKS, or START_PUSH_MAX_MS after it
-    // started.  Encoder travel, not the ball count, because the count flickers 4-3-4 as the column starts to move.
-    // ~130 ticks (about 3.7 in of ball travel) had passed when the count first dropped (8 volleys, 2026-12-27 17:24).
-    private static final double START_PUSH_TICKS      = 130;
+    // Start push (TRANSFER_START_PUSH): ends at the first of: the transfer has moved START_PUSH_TICKS, the flywheel falls
+    // more than START_PUSH_DIP_RPM below target (the first ball has hit it), or START_PUSH_MAX_MS after it started.
+    // Not the ball count: it flickers 4-3-4 as the column starts to move, and drops too late.
+    // 130 ticks until 2026-12-29: in the two filmed volleys two balls had left before it ended.  The first ball hit the
+    // flywheel after about 8 ticks in one and 70 in the other, hence both tests.  Run on the robot 2026-12-29.
+    // At a steady speed the reading stayed within about 100 RPM of target, so don't go lower.
+    private static final double START_PUSH_TICKS      = 70;
+    public  static final double START_PUSH_DIP_RPM    = 100;
     private static final double START_PUSH_MAX_MS     = 300;
+    // Last-ball wait (TRANSFER_LAST_WAITS): the push starts once the flywheel has stayed within START_PUSH_DIP_RPM of
+    // target for LAST_WAIT_STEADY_MS, or LAST_WAIT_MAX_MS after the wait began.  It goes by the flywheel's encoder, not
+    // the ball sensors: a count that reads low too early can't start the push early.  The steady time is there because
+    // the count often gets to 2 before the speed drop shows (15 of 32 volleys, 2026-12-29 17:35).  The flywheel took
+    // about 0.25 s to recover in that log, and a loaded transfer at 0.4 moved only ~260 ticks/s.
+    private static final double LAST_WAIT_STEADY_MS   = 100;
+    private static final double LAST_WAIT_MAX_MS      = 500;
     private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
@@ -286,6 +307,12 @@ public class IntakeSubsystem extends SubsystemBase {
     private boolean  startPushBegun  = false;
     private boolean  startPushDone   = false;
     private double   startPushFrom   = 0;      // transferTicks when it began
+    private boolean  startPushDipArmed = false; // the flywheel has been near its target during this push
+    private BooleanSupplier flywheelDipped = () -> false;   // see setFlywheelDipSupplier()
+    // Last-ball wait (TRANSFER_LAST_WAITS), started again each time the gate reopens
+    private boolean  lastPushReleased = false;
+    private final ElapsedTime lastWaitTimer = new ElapsedTime();   // time since the wait began
+    private final ElapsedTime dipTimer      = new ElapsedTime();   // time since the flywheel was last dipped
     // Clearing after the last ball
     private boolean  clearArmed      = false;  // a ball has been fed and the column hasn't been cleared since
     private boolean  clearing        = false;
@@ -331,6 +358,11 @@ public class IntakeSubsystem extends SubsystemBase {
     public IntakeSubsystem(OpMode myOpMode, BooleanSupplier shooterReady) {
         opMode = myOpMode;
         this.shooterReady = shooterReady;
+    }
+
+    /** dipped: true while the flywheel is more than START_PUSH_DIP_RPM below its target (ends the start push, holds the last-ball push). */
+    public void setFlywheelDipSupplier(BooleanSupplier dipped) {
+        flywheelDipped = dipped;
     }
 
     public void init() {
@@ -743,6 +775,11 @@ public class IntakeSubsystem extends SubsystemBase {
     }
 
     private void applyOutputs() {
+        if (flywheelDipped.getAsBoolean()) dipTimer.reset();
+        if (mode != Mode.SHOOTING) {
+            lastPushReleased = false;
+            lastWaitTimer.reset();
+        }
         switch (mode) {
             case SHOOTING:
                 // Open the gate first; feed only once it has had GATE_OPEN_LEAD_MS to move.
@@ -756,10 +793,13 @@ public class IntakeSubsystem extends SubsystemBase {
                 // moment after the count reads empty to push it all the way out.  (emptyTimer
                 // is reset whenever there's a ball, so a column that was already empty long
                 // ago runs at the normal speed.)
-                boolean lastBall = (ballCount >= 1 && ballCount <= TRANSFER_FAST_BALLS)
+                boolean startPush = startPushing();
+                boolean lastBalls = ballCount >= 1 && ballCount <= TRANSFER_FAST_BALLS;
+                boolean lastPush  = (lastBalls && lastPushReady(startPush))
                         || (isEmpty() && emptyTimer.milliseconds() < TRANSFER_LAST_HOLD_MS);
+                if (!lastBalls) lastWaitTimer.reset();
                 set(shootIntakeOff ? 0 : INTAKE_POWER,
-                        startPushing() || lastBall ? TRANSFER_LAST_POWER : TRANSFER_MID_POWER, gateOpen);
+                        startPush || lastPush ? TRANSFER_LAST_POWER : TRANSFER_MID_POWER, gateOpen);
                 break;
             case CLEARING:
                 // If a dip had closed the gate, let it open before the push is timed
@@ -798,18 +838,40 @@ public class IntakeSubsystem extends SubsystemBase {
     /**
      * True while the volley's start push (TRANSFER_START_PUSH) should run; call it only when SHOOTING is about to
      * feed.  The first call of a shoot press starts it.  If a dip closes the gate during the push, it carries on
-     * afterwards only if START_PUSH_MAX_MS hasn't run out.
+     * afterwards only if START_PUSH_MAX_MS hasn't run out.  A flywheel dip counts only once the speed has been near
+     * its target during the push: SHOOTING can start with it up to 200 RPM low, before any ball has hit it.
      */
     private boolean startPushing() {
         if (!TRANSFER_START_PUSH || startPushDone) return false;
         if (!startPushBegun) {
             startPushBegun = true;
             startPushFrom = transferTicks;
+            startPushDipArmed = false;
             startPushTimer.reset();
         }
+        boolean dipped = flywheelDipped.getAsBoolean();
+        if (!dipped) startPushDipArmed = true;
         startPushDone = transferTicks - startPushFrom >= START_PUSH_TICKS
+                || (dipped && startPushDipArmed)
                 || startPushTimer.milliseconds() >= START_PUSH_MAX_MS;
         return !startPushDone;
+    }
+
+    /**
+     * True once the last balls may be pushed at full speed (TRANSFER_LAST_WAITS); call it only while SHOOTING is
+     * feeding with TRANSFER_FAST_BALLS or fewer left.  The wait begins after the start push.  Once released it stays
+     * released until the gate closes, so the ball's own hit on the flywheel doesn't cut its push short.
+     */
+    private boolean lastPushReady(boolean startPush) {
+        if (!TRANSFER_LAST_WAITS || lastPushReleased) return true;
+        if (startPush) {
+            lastWaitTimer.reset();
+            return false;   // the start push is already at full speed
+        }
+        double waited = lastWaitTimer.milliseconds();
+        lastPushReleased = waited >= LAST_WAIT_MAX_MS
+                || (waited >= LAST_WAIT_STEADY_MS && dipTimer.milliseconds() >= LAST_WAIT_STEADY_MS);
+        return lastPushReleased;
     }
 
     /** INTAKING (also SPINUP while not full): intake in, gate closed. */
