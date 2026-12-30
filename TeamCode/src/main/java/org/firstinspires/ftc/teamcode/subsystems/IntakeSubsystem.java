@@ -44,6 +44,7 @@ import java.util.function.BooleanSupplier;
  *              after it opens) intake in, transfer feeds: full power until the first ball hits the flywheel (see
  *              TRANSFER_START_PUSH), then TRANSFER_MID_POWER, then TRANSFER_LAST_POWER with TRANSFER_FAST_BALLS or
  *              fewer left (once the flywheel has recovered, see TRANSFER_LAST_WAITS) and for TRANSFER_LAST_HOLD_MS after the count reads empty.  The only mode with the gate open.
+ *              V2 shooter: no start push and no speed-up for the last balls, TRANSFER_MID_POWER for the whole volley.
  *   SPINUP     shoot held but the shooter isn't up to speed (yet, or again after a shot slowed it):
  *              gate closed; while not full, intake and transfer as INTAKING (keeps collecting),
  *              else (or in a transfer-only volley) both stopped.  While shoot is held (SHOOTING or SPINUP), pass and eject are ignored.
@@ -137,7 +138,7 @@ public class IntakeSubsystem extends SubsystemBase {
     //  false : the transfer always runs RUN_USING_ENCODER.
     public static final boolean TRANSFER_BOOST_OPEN_LOOP = true;
 
-    // ---- TRANSFER_START_PUSH ----------------------------------- Match: true
+    // ---- TRANSFER_START_PUSH ------------------ Match: V1 true, V2 experiment
     //  true  : each volley starts with the transfer at TRANSFER_LAST_POWER, until
     //          the first ball reaches the flywheel (START_PUSH_TICKS of travel
     //          or a START_PUSH_DIP_RPM speed drop), to cut the ~0.45 s from
@@ -145,7 +146,8 @@ public class IntakeSubsystem extends SubsystemBase {
     //          shoot press: it does not repeat when the gate reopens after a
     //          flywheel dip.
     //  false : the volley starts at TRANSFER_MID_POWER.
-    public static final boolean TRANSFER_START_PUSH = true;
+    //  byVersion(V1, V2): one setting per shooter.
+    public static final boolean TRANSFER_START_PUSH = byVersion(true, false);
 
     // ---- TRANSFER_LAST_WAITS ----------------------------------- Match: true
     //  true  : EXPERIMENT (2026-12-29, Mr Phil; NOT yet run on the robot).  With
@@ -173,7 +175,7 @@ public class IntakeSubsystem extends SubsystemBase {
     private static final double INTAKE_HOLD_POWER     = 0.0;   // hold           (FULL)
     private static final double INTAKE_REJECT_POWER   =-0.9;   // out            (EJECTING)
     private static final double INTAKE_EJECT_POWER    =-1.0;   // out, full speed (PASS)
-    // byVersion(V1, V2): one value per shooter (ShooterSubsystem.FLYWHEEL_VERSION).  V2's start as V1's (2026-12-30).
+    // byVersion(V1, V2): one value per shooter (ShooterSubsystem.FLYWHEEL_VERSION).  V2's started as V1's (2026-12-30).
     // Transfer motor.  It runs RUN_USING_ENCODER (see init), so these are fractions of its top SPEED, not power.
     // TRANSFER_POWER 0.4 chosen 2026-12-07 from teleop logs: 11 volleys all emptied, median 1.07 s, median
     // flywheel drop 220 RPM.  On plain power 0.8 emptied in 0.93 s but dropped 301; 0.5 was slow to empty.
@@ -185,7 +187,11 @@ public class IntakeSubsystem extends SubsystemBase {
     // 2026-12-28 (Mr Phil): with 1 the last ball more often floated between the transfer and the flywheel (it has
     // no ball behind it, so it must jump the gap on its own speed).  The cost: on 2026-12-27, with 0.5 before it, 2
     // gave the flywheel 350-440 RPM low at the last ball in auto.
-    private static final int    TRANSFER_FAST_BALLS   = byVersion(2, 2);
+    // V2: 0 = no speed-up at the end of the volley (2026-12-30, Mr Phil's experiment, run on the robot that day from
+    // 15:39 with the start push still on; TRANSFER_START_PUSH off for V2 later that day, NOT yet run): the transfer stays
+    // at TRANSFER_MID_POWER until the count reads empty, so the last-ball wait never runs either.  CLEARING still follows, at TRANSFER_MID_POWER too (see CLEAR_PUSH_POWER).  To get the speed-up back:
+    // 2 here and 200 in TRANSFER_LAST_HOLD_MS.
+    private static final int    TRANSFER_FAST_BALLS   = byVersion(2, 0);
     // Start push (TRANSFER_START_PUSH): ends at the first of: the transfer has moved START_PUSH_TICKS, the flywheel falls
     // more than START_PUSH_DIP_RPM below target (the first ball has hit it), or START_PUSH_MAX_MS after it started.
     // Not the ball count: it flickers 4-3-4 as the column starts to move, and drops too late.
@@ -202,7 +208,7 @@ public class IntakeSubsystem extends SubsystemBase {
     // about 0.25 s to recover in that log, and a loaded transfer at 0.4 moved only ~260 ticks/s.
     private static final double LAST_WAIT_STEADY_MS   = byVersion(100, 100);
     private static final double LAST_WAIT_MAX_MS      = byVersion(500, 500);
-    private static final double TRANSFER_LAST_HOLD_MS = 200;   // keep TRANSFER_LAST_POWER this long after the count reads empty
+    private static final double TRANSFER_LAST_HOLD_MS = byVersion(200, 0);   // keep TRANSFER_LAST_POWER this long after the count reads empty (V2: no speed-up, see TRANSFER_FAST_BALLS)
     private static final double TRANSFER_EMPTY_POWER  = 0.1;   // up, slow       (INTAKING with no balls)
     private static final double TRANSFER_PACKED_POWER = 0.0;   // packed         (INTAKING while packed, FULL), balls stacked against the closed gate
     private static final double TRANSFER_HOLD_POWER   = 0.2;   // hold           (EJECTING), keeps the column in place
@@ -210,19 +216,24 @@ public class IntakeSubsystem extends SubsystemBase {
     // Clearing after the last ball (2026-12-07, because the last ball sometimes stayed in the transfer, unseen,
     // above the last sensor, without reaching the shooter).  Reworked 2026-12-27 (Mr Phil, tested on the
     // robot): once the count reads empty after shooting, the gate stays open and
-    //   PUSH    the transfer carries on forward at TRANSFER_LAST_POWER for CLEAR_PUSH_MS;
+    //   PUSH    the transfer carries on forward at CLEAR_PUSH_POWER for CLEAR_PUSH_MS;
     //   BACK    then runs backwards at CLEAR_BACK_POWER (open loop) for CLEAR_BACK_MS, or until any sensor sees
     //           a ball (the RAW sensors, so there is no debounce delay): a ball left above the last sensor is
     //           pulled back into view;
     //   no ball seen: the cycle ends (transfer stops, gate closes).  A ball seen while shoot is held:
-    //   REPUSH  forward at TRANSFER_LAST_POWER until no sensor sees a ball, and CLEAR_PUSH_MS after,
+    //   REPUSH  forward at CLEAR_PUSH_POWER until no sensor sees a ball, and CLEAR_PUSH_MS after,
     //           at most CLEAR_REPUSH_MAX_MS, then the cycle ends.  A ball seen with shoot released just ends it
     //           (the ball stays in the transfer, collecting).
     // It finishes even if shoot has been released, except for that last case.  Pass and eject cancel it.
-    private static final double CLEAR_PUSH_MS          = byVersion(150, 150);
+    // V2 (2026-12-30, Mr Phil's experiment, run on the robot that day): no full-power push here either, so the last ball
+    // isn't sped up as it leaves.  The push is longer to move the transfer about as far as V1's (~370-400 ticks in the
+    // 2026-12-29 logs; 400 ms is an estimate from ~1000 ticks/s at 0.4): cut short, BACK would pull a ball that is
+    // still on its way out back down.  BACK is unchanged: it runs away from the flywheel.
+    private static final double CLEAR_PUSH_POWER       = byVersion(TRANSFER_LAST_POWER, TRANSFER_MID_POWER);   // up (CLEARING push and re-push)
+    private static final double CLEAR_PUSH_MS          = byVersion(150, 400);
     private static final double CLEAR_BACK_POWER       = byVersion(-0.8, -0.8);  // down, open loop (CLEARING back-up)
     private static final double CLEAR_BACK_MS          = byVersion(250, 250);
-    private static final double CLEAR_REPUSH_MAX_MS    = 1000;
+    private static final double CLEAR_REPUSH_MAX_MS    = byVersion(1000, 1500);
     private static final int    CLEAR_PUSH = 0, CLEAR_BACK = 1, CLEAR_REPUSH = 2;
     private static final double CLEAR_SETTLE_MS        = 150;  // auto volley: after backing up, time to see a ball
     // Shoot released with balls still seen this long afterwards: no clearing for them, so a ball shifting
@@ -812,8 +823,8 @@ public class IntakeSubsystem extends SubsystemBase {
                     set(0, 0, gateOpen);
                 } else if (clearPhase == CLEAR_BACK) {
                     set(0, CLEAR_BACK_POWER, gateOpen, true);
-                } else {   // PUSH and REPUSH: forward at full speed
-                    set(shootIntakeOff ? 0 : INTAKE_POWER, TRANSFER_LAST_POWER, gateOpen);
+                } else {   // PUSH and REPUSH: forward (V1 full speed, V2 TRANSFER_MID_POWER)
+                    set(shootIntakeOff ? 0 : INTAKE_POWER, CLEAR_PUSH_POWER, gateOpen);
                 }
                 break;
             case SPINUP:
