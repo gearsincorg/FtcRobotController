@@ -8,10 +8,10 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.util.ServoSettings.Item;
 
 /**
- * Servo Tune: adjust the gate (closed / open), flower (up / down) and hood (0 / 25 deg) servo positions on the
+ * Servo Tune: adjust the gate (closed / open), flower (up / down) and hood (90 / 65 deg) servo positions on the
  * robot and save them on the hub (ServoSettings), where teleop and auto read them at their next init.
  *
- * Hood: adjust each point until the hood itself measures that angle (degrees from vertical, forward positive).
+ * Hood: adjust each point until the hood itself measures that angle (degrees from horizontal: 90 = straight up).
  * Every other hood angle is worked out on the straight line between the two, and the hood never goes outside them.
  *
  * Nothing moves during init.  After START the SELECTED position is sent to its servo, so THE SERVO MOVES as

@@ -13,7 +13,7 @@ import java.util.Locale;
 import java.util.Properties;
 
 /**
- * The gate and flower servo positions and the hood's 0 and 25 deg points, adjusted with the "Servo Tune"
+ * The gate and flower servo positions and the hood's 90 and 65 deg (from horizontal) points, adjusted with the "Servo Tune"
  * opmode and saved on the hub in /sdcard/FIRST/servo_settings.properties.  IntakeSubsystem.init() and
  * ShooterSubsystem.init() load them, so teleop, auto and every other opmode that uses those subsystems gets
  * the saved values.  Each robot's hub has its own file.

@@ -61,7 +61,7 @@ def is_shooter_log(path):
         return "shooter_mode" in f.readline()
 RPM_TOLERANCE = 200          # ShooterSubsystem.RPM_TOLERANCE (isAtSpeed)
 NUMERIC = ["t_s", "dt_ms", "target_rpm", "command_rpm", "actual_rpm", "rpm_err", "ramping", "boosting",
-           "at_speed", "ready", "gate_pos", "gate_open", "balls", "shoot_held", "dist_in", "hood_deg",
+           "at_speed", "ready", "gate_pos", "gate_open", "balls", "shoot_held", "dist_in", "hood_horiz_deg",
            "aim_err_deg", "volts", "power", "ff_power", "i_power"]
 # Turret, odometry and timing columns: only in a FULL_LOG file (ShooterLog.Mode, 2026-11-30); a TINY_LOG file or an
 # older log without them gets no turret panel.
@@ -320,6 +320,8 @@ def read_rows(path):
             try:
                 if None in row.values() or None in row:
                     raise ValueError("short row")
+                if "hood_deg" in row:       # before 2026-12-30: degrees from vertical
+                    row["hood_horiz_deg"] = f"{90 - float(row.pop('hood_deg')):.1f}"
                 for k in NUMERIC:
                     row[k] = float(row[k]) if k in row else 0.0   # older logs lack newer columns
                 for k in TURRET + INTAKE:
@@ -370,7 +372,7 @@ def fit_feedforward(rows):
     targets = [r["command_rpm"] for r in rows if r["command_rpm"] > 0 and not r["ramping"]]
     spread = (max(targets) - min(targets)) if targets else 0
     if spread < 800:
-        ks_now = current_ks()
+        ks_now = current_ks(float(rows[0].get("wheel_mm") or 50) == 72)
         print(f"Feedforward ({n} steady rows near {mx:.0f} rpm, needs {my:.2f} V there; targets only "
               f"span {spread:.0f} rpm, too little to fit KS): with FLYWHEEL_KS = {ks_now:.2f} V, "
               f"FLYWHEEL_KV = {(my - ks_now) / mx:.5f} V/rpm")
@@ -385,11 +387,12 @@ def fit_feedforward(rows):
 SHOOTER_JAVA = ROOT / "TeamCode/src/main/java/org/firstinspires/ftc/teamcode/subsystems/ShooterSubsystem.java"
 
 
-def current_ks():
+def current_ks(v2=False):
     """FLYWHEEL_KS as it is in ShooterSubsystem.java now (0.5 if it can't be read)."""
     try:
-        m = re.search(r"FLYWHEEL_KS\s*=\s*([-\d.]+)", SHOOTER_JAVA.read_text(encoding="utf-8"))
-        return float(m.group(1))
+        m = re.search(r"FLYWHEEL_KS\s*=\s*byVersion\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)",
+                      SHOOTER_JAVA.read_text(encoding="utf-8"))
+        return float(m.group(2 if v2 else 1))
     except (OSError, AttributeError, ValueError):
         return 0.5
 
@@ -535,9 +538,9 @@ PAGE = """<!doctype html>
 <h1>Shooter log</h1>
 <p class="sub">__NAME__ &middot; __ROWS__ loops over __DUR__ s. Scroll sideways; hover for the values in each loop.</p>
 <div class="legend">
-  <span><i style="background:var(--target)"></i>target rpm</span>
-  <span><i style="background:var(--command)"></i>commanded rpm</span>
-  <span><i style="background:var(--actual)"></i>actual rpm</span>
+  <span><i style="background:var(--target)"></i>target m/s (wheel)</span>
+  <span><i style="background:var(--command)"></i>commanded m/s</span>
+  <span><i style="background:var(--actual)"></i>actual m/s</span>
   <span><i style="background:var(--balls)"></i>balls (right axis)</span>
   <span><b style="background:var(--gate)"></b>gate open</span>
   <span><b style="background:var(--boost)"></b>boost</span>
@@ -574,6 +577,8 @@ const t0 = R.length ? R[0].t_s : 0, tEnd = R.length ? R[R.length-1].t_s : 1;
 let rpmMax = 1000;
 for (const r of R) rpmMax = Math.max(rpmMax, r.target_rpm, r.command_rpm, r.actual_rpm);
 rpmMax = Math.ceil(rpmMax * 1.08 / 500) * 500;
+// The log is in flywheel RPM (as the speed loop is); the axis shows wheel speed, so V1 and V2 logs compare.
+const MPS = Math.PI * __WHEEL__ / 60000;
 // Volts: only the measured range (0 = not read yet), padded and rounded to 0.5 V.
 const vs = R.map(r => r.volts).filter(v => v > 0);
 let vMin = vs.length ? Math.min(...vs) : 11, vMax = vs.length ? Math.max(...vs) : 13;
@@ -645,11 +650,11 @@ function draw() {
   bands('gate_open', M.t, H1 - M.t, c('--gate'));
   bands('boost_on', M.t - 10, 5, c('--boost'));
   bands('ramp_on', M.t - 18, 5, c('--ramp'));
-  for (let v = 0; v <= rpmMax; v += 500) {
-    svg.appendChild(el('line', {x1: 0, x2: W, y1: Y(v), y2: Y(v), stroke: c('--grid')}));
-    txt(axL, M.l - 6, Y(v) + 4, v, 'end');
+  for (let v = 0; v <= rpmMax * MPS; v++) {
+    svg.appendChild(el('line', {x1: 0, x2: W, y1: Y(v / MPS), y2: Y(v / MPS), stroke: c('--grid')}));
+    txt(axL, M.l - 6, Y(v / MPS) + 4, v, 'end');
   }
-  txt(axL, 4, M.t - 8, 'rpm');
+  txt(axL, 4, M.t - 8, 'm/s');
   for (let b = 0; b <= 4; b++) txt(axR, 6, YB(b) + 4, b, 'start', c('--balls'));
   txt(axR, 2, M.t - 8, 'balls', 'start', c('--balls'));
 
@@ -726,11 +731,12 @@ function draw() {
     tip.textContent =
       `t ${r.t_s.toFixed(3)} s  (loop ${r.dt_ms.toFixed(0)} ms)\\n` +
       `shooter ${r.shooter_mode}   intake ${r.intake_mode}\\n` +
+      `wheel target ${(r.target_rpm * MPS).toFixed(2)}  cmd ${(r.command_rpm * MPS).toFixed(2)}  actual ${(r.actual_rpm * MPS).toFixed(2)} m/s\\n` +
       `rpm target ${r.target_rpm}  cmd ${r.command_rpm}  actual ${r.actual_rpm}  err ${r.rpm_err > 0 ? '+' : ''}${r.rpm_err}\\n` +
       `${r.ramping ? 'RAMP ' : ''}${r.boosting ? 'BOOST ' : ''}at speed ${r.at_speed ? 'yes' : 'no'}  ready ${r.ready ? 'yes' : 'no'}\\n` +
       `gate ${r.gate_open ? 'OPEN' : 'closed'} (${r.gate_pos})  balls ${r.balls}  fire ${r.shoot_held ? 'held' : '-'}\\n` +
       `power ${r.power}  (ff ${r.ff_power}  i ${r.i_power})  battery ${r.volts} V` + '\\n' +
-      `dist ${r.dist_in} in  hood ${r.hood_deg}  aim err ${r.aim_err_deg} deg` +
+      `dist ${r.dist_in} in  hood ${r.hood_horiz_deg} (from horizontal)  aim err ${r.aim_err_deg} deg` +
       (R_TUR ? `\\nturret target ${r.tur_target}  actual ${r.tur_actual}  err ${r.tur_err.toFixed(1)}${r.tur_flip ? '  FLIP' : ''}\\n` +
                `  power ${r.tur_power}  (p ${r.tur_p}  i ${r.tur_i}  d ${r.tur_d}  ks ${r.tur_ks}  ff ${r.tur_ff})\\n` +
                `  target rate: driving ${r.tur_rate_trans}  turning ${r.tur_rate_rot} rad/s\\n` +
@@ -758,7 +764,8 @@ addEventListener('resize', draw);
 def write_html(rows, src, quiet=False):
     keep = ["t_s", "dt_ms", "shooter_mode", "target_rpm", "command_rpm", "actual_rpm", "rpm_err", "ramping",
             "boosting", "at_speed", "ready", "blocked", "intake_mode", "gate_pos", "gate_open", "balls",
-            "shoot_held", "dist_in", "hood_deg", "aim_err_deg", "volts", "power", "ff_power", "i_power"]
+            "shoot_held", "dist_in", "hood_horiz_deg", "aim_err_deg", "volts", "power", "ff_power", "i_power"]
+    wheel = float(rows[0].get("wheel_mm") or 50) if rows else 50     # logs without the column are all V1
     data = []
     for r in rows:
         d = {k: r[k] for k in keep}
@@ -767,7 +774,8 @@ def write_html(rows, src, quiet=False):
         d["ramp_on"] = r["ramping"]
         data.append(d)
     dur = rows[-1]["t_s"] - rows[0]["t_s"] if rows else 0
-    page = (PAGE.replace("__DATA__", json.dumps(data, separators=(",", ":")))
+    page = (PAGE.replace("__WHEEL__", f"{wheel:g}")
+                .replace("__DATA__", json.dumps(data, separators=(",", ":")))
                 .replace("__NAME__", html.escape(src.name))
                 .replace("__ROWS__", str(len(rows)))
                 .replace("__DUR__", f"{dur:.1f}"))

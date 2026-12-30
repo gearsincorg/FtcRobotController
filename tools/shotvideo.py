@@ -6,8 +6,8 @@ below write.  The clips themselves stay where they are (they are big; don't comm
 
   1. python tools/shotvideo.py new NAME --clips FOLDER [--cal-from "2026-12-30 14:00"] [--goal AUDIENCE]
         Makes session.json: every clip in FOLDER in name order.  --cal-from pairs them, in order, with the
-        shots saved in tools/shooter_cal.csv from that time on (best AND comp rows: RPM, hood, volts, pose), and
-        refuses if the counts differ.  Without it, type rpm / hood into session.json by hand.
+        shots saved in tools/shooter_cal.csv from that time on (best AND comp rows: wheel speed, hood, volts, pose), and
+        refuses if the counts differ.  Without it, type speed / hood into session.json by hand.
   2. python tools/shotvideo.py mark NAME [--clip N]
         Click the landmarks in the picture (left click = this one, S = can't see it, U = undo, Esc = stop
         without saving), then it solves where the camera was.  One marking serves every clip while the tripod
@@ -16,7 +16,7 @@ below write.  The clips themselves stay where they are (they are big; don't comm
                                                at these: the dots must be on the ball's flight and nothing else)
   4. python tools/shotvideo.py fit NAME        fits the flights and the shooter -> shots.csv, model.json, fit.png
   5. python tools/shotvideo.py table NAME [--like OLD]
-        Works out RPM, hood and flight time for each distance and compares them with the current SHOT_TABLE.
+        Works out wheel speed, hood and flight time for each distance and compares them with the current SHOT_TABLE.
         --like OLD (the session of the shooter the current table was tuned on): copy that shooter's flights, so
         the field-tested table carries over.  Prints only; nothing in the robot code is changed.
      python tools/shotvideo.py selftest        checks all of the maths on made-up video with known answers
@@ -27,8 +27,11 @@ the tiles).  Off the field use any axes with z up, e.g. a marked stick, and set 
 
 Model: every ball has its own launch (position, speed, angle, direction).  Gravity is fixed; one air drag is
 shared by all balls (it takes up most of what backspin does too; --spin fits a separate lift, but on the 8 balls of
-2026-12-29 that came out backwards, so it is off by default).  Launch speed is then a straight line in flywheel RPM, launch angle one in hood angle.
-Angles are degrees from vertical, as the hood's are.  Units: inches, seconds.
+2026-12-29 that came out backwards, so it is off by default).  Launch speed is then a straight line in wheel speed, launch angle one in hood angle.
+Angles are degrees from HORIZONTAL, as the hood's are since 2026-12-30.  Units: inches, seconds, except the
+flywheel: "wheel_mps" is the speed of the wheel's surface in m/s (not the ball's; launch speed is the ball's, in in/s).
+A session.json from before that has "rpm" and "hood" (degrees from vertical); they are converted when read, for the
+wheel in its "wheel_mm" (50 if missing).  A model.json from before that is refused: run fit again.
 """
 import argparse
 import csv
@@ -64,6 +67,7 @@ FIELD_LANDMARKS = [             # Pedro coordinates; mark the ones the camera se
 ]
 # Loose starting guesses, only felt when the clips can't settle a value: drag from the 2026-12-29 fit.
 KD_GUESS, KD_SD, KL_SD = 1.9e-3, 1.0e-3, 0.5e-3
+UNITS = "wheel m/s, deg from horizontal"              # in model.json, so an older model isn't misread
 
 
 def fail(msg):
@@ -81,7 +85,15 @@ def load(name):
     f = d / "session.json"
     if not f.exists():
         fail(f"{f} not found (make it with: shotvideo.py new {name} --clips FOLDER)")
-    return d, json.loads(f.read_text(encoding="utf-8"))
+    s = json.loads(f.read_text(encoding="utf-8"))
+    for c in s["clips"]:                        # old units -> new
+        for shot in c["shots"]:
+            rpm, hood = shot.pop("rpm", None), shot.pop("hood", None)
+            if rpm is not None:
+                shot.setdefault("wheel_mps", round(shotcal.rpm_to_mps(rpm, s.get("wheel_mm", 50)), 3))
+            if hood is not None:
+                shot.setdefault("hood_horiz", round(90 - hood, 2))
+    return d, s
 
 
 def save(d, s):
@@ -101,7 +113,7 @@ def cmd_new(a):
     d = datarepo.data_dir("shot_video") / a.name
     if (d / "session.json").exists():
         fail(f"{d / 'session.json'} is already there; pick another name")
-    out = [{"file": str(c.resolve()), "shots": [{"rpm": None, "hood": None, "result": ""}]} for c in clips]
+    out = [{"file": str(c.resolve()), "shots": [{"wheel_mps": None, "hood_horiz": None, "result": ""}]} for c in clips]
     if a.cal_from:
         with open(a.cal_csv, newline="", encoding="utf-8") as f:
             rows = [r for r in csv.DictReader(f, fieldnames=shotcal.COLUMNS)
@@ -111,10 +123,11 @@ def cmd_new(a):
                  "saved shot.  Take out the extra clip (or CSV copy row), or leave --cal-from off and type them in.")
         for c, r in zip(out, rows):
             c["robot"], c["goal"] = [float(r["x"]), float(r["y"])], GOALS[r["goal"].strip()]
-            c["shots"] = [{"rpm": float(r["rpm_meas"] or r["rpm"]), "hood": float(r["hood_deg"]),
+            speed, hood, measured = shotcal.shot_units(r, a.cal_csv)
+            c["shots"] = [{"wheel_mps": round(measured or speed, 3), "hood_horiz": hood,
                            "volts": float(r["volts"]) if r["volts"] else None, "saved": r["time"],
                            "result": "scored" if r["kind"] != "comp" else "comp"}]
-            print(f"  {Path(c['file']).name}  <-  {r['time']}  {c['shots'][0]['rpm']:.0f} rpm  hood {r['hood_deg']}")
+            print(f"  {Path(c['file']).name}  <-  {r['time']}  {c['shots'][0]['wheel_mps']:.2f} m/s  hood {hood:.1f}")
     d.mkdir(parents=True, exist_ok=True)
     save(d, {"fps": None, "ball_d": 2.8, "release_z": 20.0, "robot": None, "goal": GOALS[a.goal],
              "camera": {"height": None, "focal_px": None},
@@ -388,9 +401,9 @@ def axes(robot, goal):
 
 
 def launch_velocity(speed, angle, turn, ax):
-    """Speed, degrees from vertical, degrees left of the goal line -> velocity vector."""
+    """Speed, degrees from horizontal, degrees left of the goal line -> velocity vector."""
     a, t = np.radians(angle), np.radians(turn)
-    return speed * (np.sin(a) * (np.cos(t) * ax[0] + np.sin(t) * ax[1]) + np.cos(a) * ax[2])
+    return speed * (np.cos(a) * (np.cos(t) * ax[0] + np.sin(t) * ax[1]) + np.sin(a) * ax[2])
 
 
 def fit_flights(balls, spin=False, free_g=False):
@@ -406,7 +419,7 @@ def fit_flights(balls, spin=False, free_g=False):
         X = c["pos"] + ray * (((r0 - c["pos"]) @ ax[1]) / (ray @ ax[1]))[:, None]
         t = b["t"] - b["t"][0]
         s, z = np.polyfit(t, (X - r0) @ ax[0], 2), np.polyfit(t, X[:, 2], 2)
-        p0 += [s[2], 0.0, z[2], np.hypot(s[1], z[1]), np.degrees(np.arctan2(s[1], z[1])), 0.0]
+        p0 += [s[2], 0.0, z[2], np.hypot(s[1], z[1]), np.degrees(np.arctan2(z[1], s[1])), 0.0]
     p0 = np.array(p0, float)
 
     def unpack(p):
@@ -437,8 +450,8 @@ def fit_flights(balls, spin=False, free_g=False):
     for i in range(N):
         S[row[i]:row[i + 1], 3 + P * i:3 + P * (i + 1)] = 1
         S[sum(n) + 2 * i:sum(n) + 2 * i + 2, 3 + P * i:3 + P * (i + 1)] = 1
-    low = np.r_[0, -4, .02, np.tile([-60., -30, -20, 40, -30, -40], N)]
-    high = np.r_[8, 4, 30, np.tile([150., 30, 150, 700, 89, 40], N)]
+    low = np.r_[0, -4, .02, np.tile([-60., -30, -20, 40, 1, -40], N)]
+    high = np.r_[8, 4, 30, np.tile([150., 30, 150, 700, 120, 40], N)]
     p0 = np.clip(p0, low + 1e-3, high - 1e-3)
     r = least_squares(res, p0, loss="soft_l1", x_scale="jac", jac_sparsity=S, max_nfev=60, bounds=(low, high))
     q, X0, V0 = unpack(r.x)
@@ -449,7 +462,7 @@ def fit_flights(balls, spin=False, free_g=False):
 def at_release(fit, i, z):
     """Ball i when its centre is at height z on the way up (run back or on from where it was first seen).
 
-    Returns speed, angle from vertical, distance along the shot, seconds after it was first seen."""
+    Returns speed, angle from horizontal, distance along the shot, seconds after it was first seen."""
     h = H / 4 * (1 if fit["X0"][i][2] < z else -1)
     tt, xs, vs = fly(fit["X0"][i:i + 1], fit["V0"][i:i + 1], .3, fit["kd"], fit["kl"], h)
     zs = xs[:, 0, 2]
@@ -457,7 +470,7 @@ def at_release(fit, i, z):
     if (zs[k] < z) if h > 0 else (zs[k] > z):
         return None
     v = vs[k, 0]
-    return (float(np.linalg.norm(v)), float(np.degrees(np.arctan2(np.hypot(*v[:2]), v[2]))),
+    return (float(np.linalg.norm(v)), float(np.degrees(np.arctan2(v[2], np.hypot(*v[:2])))),
             float((xs[k, 0] - fit["X0"][i]) @ fit["axes"][i][0] + fit["launch"][i][0]), float(tt[k]))
 
 
@@ -478,15 +491,15 @@ def line_fit(x, y, spread, slope=None):
 
 
 def shooter_model(shots, kd, kl, release_z, ball_d):
-    """Launch speed from RPM and launch angle from hood, out of the fitted shots."""
-    rpm, hood, v, ang = (np.array([s[k] for s in shots], float) for k in ("rpm", "hood", "speed", "angle"))
-    v0, v1, rpm_ok = line_fit(rpm, v, 400)
+    """Launch speed from wheel speed and launch angle from hood, out of the fitted shots."""
+    wheel, hood, v, ang = (np.array([s[k] for s in shots], float) for k in ("wheel_mps", "hood_horiz", "speed", "angle"))
+    v0, v1, wheel_ok = line_fit(wheel, v, 1.0)
     a0, a1, hood_ok = line_fit(hood, ang, 5, 1.0)
-    return {"kd": kd, "kl": kl, "release_z": release_z, "ball_d": ball_d,
+    return {"units": UNITS, "kd": kd, "kl": kl, "release_z": release_z, "ball_d": ball_d,
             "release_x": float(np.median([s["release_x"] for s in shots])),
-            "speed": [v0, v1], "angle": [a0, a1], "rpm_line_measured": rpm_ok, "hood_line_measured": hood_ok,
-            "rpm_range": [float(rpm.min()), float(rpm.max())], "hood_range": [float(hood.min()), float(hood.max())],
-            "speed_sd": float(np.std(v - v0 - v1 * rpm)), "angle_sd": float(np.std(ang - a0 - a1 * hood)),
+            "speed": [v0, v1], "angle": [a0, a1], "wheel_line_measured": wheel_ok, "hood_line_measured": hood_ok,
+            "wheel_range": [float(wheel.min()), float(wheel.max())], "hood_range": [float(hood.min()), float(hood.max())],
+            "speed_sd": float(np.std(v - v0 - v1 * wheel)), "angle_sd": float(np.std(ang - a0 - a1 * hood)),
             "shots": len(shots)}
 
 
@@ -495,7 +508,7 @@ def height_at(m, speed, angle, x_lip):
     speed, a = np.broadcast_arrays(np.atleast_1d(np.asarray(speed, float)), np.radians(angle))
     n = len(a)
     X0 = np.tile([m["release_x"], 0, m["release_z"]], (n, 1))
-    tt, xs, vs = fly(X0, np.c_[speed * np.sin(a), np.zeros(n), speed * np.cos(a)], 1.6, m["kd"], m["kl"], 1 / 120)
+    tt, xs, vs = fly(X0, np.c_[speed * np.cos(a), np.zeros(n), speed * np.sin(a)], 1.6, m["kd"], m["kl"], 1 / 120)
     x = xs[:, :, 0]
     k = np.argmax(x >= x_lip, axis=0)
     i = np.arange(n)
@@ -518,8 +531,8 @@ def speed_for(m, angle, x_lip, z):
     return np.where(never, np.nan, hi)
 
 
-def solve(m, dist, clear, like=None, table=None, hood_lim=(0, 25)):
-    """(rpm, hood, flight time, note) for one distance, None if it can't be done."""
+def solve(m, dist, clear, like=None, table=None, hood_lim=(65, 90)):
+    """(wheel speed m/s, hood, flight time, note) for one distance, None if it can't be done."""
     x_lip = dist - LIP_AHEAD
     lo, hi = sorted(m["angle"][0] + m["angle"][1] * h for h in hood_lim)
     z = LIP_Z + m["ball_d"] / 2 + clear
@@ -542,15 +555,15 @@ def solve(m, dist, clear, like=None, table=None, hood_lim=(0, 25)):
             return None
         k = int(np.nanargmin(cost))
         lo, hi, ang, sp = A[max(k - 1, 0)], A[min(k + 1, 30)], A[k], sp[k]
-    rpm, hood = (sp - m["speed"][0]) / m["speed"][1], (ang - m["angle"][0]) / m["angle"][1]
+    wheel, hood = (sp - m["speed"][0]) / m["speed"][1], (ang - m["angle"][0]) / m["angle"][1]
     note = []
-    if not m["rpm_range"][0] - 100 <= rpm <= m["rpm_range"][1] + 100:
-        note.append("rpm outside the filmed range")
+    if not m["wheel_range"][0] - .25 <= wheel <= m["wheel_range"][1] + .25:
+        note.append("speed outside the filmed range")
     if min(abs(hood - h) for h in hood_lim) < .1:
         note.append("hood at its limit")
     elif not m["hood_range"][0] - 2 <= hood <= m["hood_range"][1] + 2:
         note.append("hood outside the filmed range")
-    return float(rpm), float(hood), float(height_at(m, sp, ang, x_lip)[1][0]), ", ".join(note)
+    return float(wheel), float(hood), float(height_at(m, sp, ang, x_lip)[1][0]), ", ".join(note)
 
 
 # == fit / table commands ======================================================================================
@@ -586,26 +599,26 @@ def cmd_fit(a):
           f"{g:.0f} in/s^2 (should be 386)" + ("" if .85 < g / G < 1.15 else
           f"   <-- WRONG by x{g / G:.2f}: check fps (error is squared) and the landmark positions"))
     z, shots = float(s.get("release_z", 20)), []
-    print(f"\nclip ball    rpm  hood | at {z:.0f} in up: speed  angle  time | miss px")
+    print(f"\nclip ball  wheel m/s  hood | at {z:.0f} in up: speed  angle  time | miss px")
     for i, b in enumerate(balls):
         r = at_release(fit, i, z)
         if r is None:
             print(f"{b['clip']:4d} {b['ball']:4d}   never at {z:.0f} in on the way up: left out")
             continue
         sh = b["shot"]
-        shots.append({"clip": b["clip"], "ball": b["ball"], "rpm": sh.get("rpm"), "hood": sh.get("hood"),
+        shots.append({"clip": b["clip"], "ball": b["ball"], "wheel_mps": sh.get("wheel_mps"), "hood_horiz": sh.get("hood_horiz"),
                       "speed": r[0], "angle": r[1], "release_x": r[2], "t_release": b["t"][0] + r[3],
                       "rms_px": fit["rms"][i], "result": sh.get("result", "")})
-        print(f"{b['clip']:4d} {b['ball']:4d}  {sh.get('rpm') or 0:5.0f} {sh.get('hood') or 0:5.1f} |"
+        print(f"{b['clip']:4d} {b['ball']:4d}  {sh.get('wheel_mps') or 0:9.2f} {sh.get('hood_horiz') or 0:5.1f} |"
               f"             {r[0]:6.1f}  {r[1]:5.1f} {b['t'][0] + r[3]:5.2f} | {fit['rms'][i]:4.1f}"
               + ("   <-- poor fit, look at its track picture" if fit["rms"][i] > 4 else ""))
     with open(d / "shots.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, list(shots[0]))
         w.writeheader()
         w.writerows({k: round(v, 4) if isinstance(v, float) else v for k, v in q.items()} for q in shots)
-    known = [q for q in shots if q["rpm"] and q["hood"] is not None and q["rms_px"] <= 4]
+    known = [q for q in shots if q["wheel_mps"] and q["hood_horiz"] is not None and q["rms_px"] <= 4]
     if len(known) < 3:
-        fail("need at least 3 good shots with rpm and hood in session.json to model the shooter")
+        fail("need at least 3 good shots with wheel_mps and hood_horiz in session.json to model the shooter")
     m = shooter_model(known, fit["kd"], fit["kl"], z, s.get("ball_d", 2.8))
     (d / "model.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
     print_model(m)
@@ -615,9 +628,9 @@ def cmd_fit(a):
 
 def print_model(m):
     print(f"\nShooter model from {m['shots']} shots:")
-    print(f"   launch speed = {m['speed'][0]:.1f} + {m['speed'][1]:.5f} x RPM   (in/s; shots vary +-{m['speed_sd']:.1f})"
-          + ("" if m["rpm_line_measured"] else "   RPMs filmed are within 400: taken as proportional"))
-    print(f"   launch angle = {m['angle'][0]:.1f} + {m['angle'][1]:.2f} x hood  (deg; shots vary +-{m['angle_sd']:.1f})"
+    print(f"   launch speed = {m['speed'][0]:.1f} + {m['speed'][1]:.3f} x wheel m/s   (ball, in/s; shots vary +-{m['speed_sd']:.1f})"
+          + ("" if m["wheel_line_measured"] else "   speeds filmed are within 1 m/s: taken as proportional"))
+    print(f"   launch angle = {m['angle'][0]:.1f} + {m['angle'][1]:.2f} x hood  (deg from horizontal; shots vary +-{m['angle_sd']:.1f})"
           + ("" if m["hood_line_measured"] else "   hoods filmed are within 5 deg: taken as 1 deg per deg"))
 
 
@@ -633,8 +646,8 @@ def plot(path, balls, fit, shots, m):
     ax[0].axhline(LIP_Z, color="#8a1c1c", lw=1)
     ax[0].text(0, LIP_Z + .7, "hive lower lip", color="#8a1c1c")
     ax[0].set(aspect="equal", xlabel="Distance from the turret (in)", ylabel="Height (in)", title="Fitted flights")
-    for k, x, y, c, xl, yl in ((1, "rpm", "speed", m["speed"], "Flywheel RPM", "Launch speed (in/s)"),
-                               (2, "hood", "angle", m["angle"], "Hood (deg)", "Launch angle from vertical (deg)")):
+    for k, x, y, c, xl, yl in ((1, "wheel_mps", "speed", m["speed"], "Wheel speed (m/s)", "Launch speed (in/s)"),
+                               (2, "hood_horiz", "angle", m["angle"], "Hood (deg from horizontal)", "Launch angle from horizontal (deg)")):
         X = np.array([s[x] for s in shots], float)
         ax[k].plot(X, [s[y] for s in shots], "o", color="#257de0")
         ax[k].plot(np.sort(X), c[0] + c[1] * np.sort(X), color="#f47230")
@@ -653,7 +666,10 @@ def cmd_table(a):
     def model(p):
         if not (p / "model.json").exists():
             fail(f"no model.json in {p}: run shotvideo.py fit")
-        return json.loads((p / "model.json").read_text(encoding="utf-8"))
+        m = json.loads((p / "model.json").read_text(encoding="utf-8"))
+        if m.get("units") != UNITS:
+            fail(f"{p / 'model.json'} is in the old units (RPM, degrees from vertical): run shotvideo.py fit {p.name} again")
+        return m
     m, like = model(d), model(folder(a.like)) if a.like else None
     text = shotcal.SHOOTER.read_text(encoding="utf-8")
     table = np.array(shotcal.read_current_table(text))
@@ -664,7 +680,7 @@ def cmd_table(a):
     print("\nAim: " + (f"the same flight as {a.like} with the current SHOT_TABLE" if like else
                        f"{a.clear:.0f} in of air under the ball over the {LIP_Z:.0f} in lip, at the angle needing least speed"))
     print("\n              this model             current SHOT_TABLE      this shooter, fired with the current table")
-    print("  dist     rpm  hood  flight       rpm  hood  flight      air under the ball at the lip")
+    print("  dist     m/s  hood  flight       m/s  hood  flight      air under the ball at the lip")
     need, rows = LIP_Z + m["ball_d"] / 2, []
     for x in np.arange(24, 97, 6.0):
         r = solve(m, x, a.clear, like, table, hood_lim)
@@ -672,14 +688,14 @@ def cmd_table(a):
         z = height_at(m, m["speed"][0] + m["speed"][1] * old[0], m["angle"][0] + m["angle"][1] * old[1], x - LIP_AHEAD)[0][0]
         air = f"{z - need:+5.1f} in" if np.isfinite(z) else "falls short"
         if r is None:
-            print(f"  {x:4.0f}     can't get there within the hood's range{'':8}{old[0]:5.0f} {old[1]:5.1f}   {old[2]:.3f}      {air}")
+            print(f"  {x:4.0f}     can't get there within the hood's range{'':8}{old[0]:5.2f} {old[1]:5.1f}   {old[2]:.3f}      {air}")
             continue
         rows.append([x, r[0], r[1], r[2]])
-        print(f"  {x:4.0f}   {r[0]:5.0f} {r[1]:5.1f}   {r[2]:.3f}     {old[0]:5.0f} {old[1]:5.1f}   {old[2]:.3f}      {air:<14}{r[3]}")
+        print(f"  {x:4.0f}   {r[0]:5.2f} {r[1]:5.1f}   {r[2]:.3f}     {old[0]:5.2f} {old[1]:5.1f}   {old[2]:.3f}      {air:<14}{r[3]}")
     with open(d / "table.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["dist", "rpm", "hood_deg", "tof_s"])
-        w.writerows([[f"{x:.0f}", f"{r:.0f}", f"{h:.1f}", f"{t:.3f}"] for x, r, h, t in rows])
+        w.writerow(["dist", "speed_mps", "hood_horiz_deg", "tof_s"])
+        w.writerows([[f"{x:.0f}", f"{r:.3f}", f"{h:.1f}", f"{t:.3f}"] for x, r, h, t in rows])
     print(f"\nWrote {d / 'table.csv'}.  The robot code is not changed.  Check it with real shots before trusting it.")
 
 
@@ -688,7 +704,7 @@ def cmd_table(a):
 def selftest(a):
     """Films a made-up shooter (drag, lift, scatter, blur, a moving distraction) and must get its numbers back."""
     rng = np.random.default_rng(4)
-    true = {"kd": 1.7e-3, "kl": 0.3e-3, "speed": [30.0, .038], "angle": [6.0, 1.05]}
+    true = {"kd": 1.7e-3, "kl": 0.3e-3, "speed": [30.0, 14.5], "angle": [-10.5, 1.05]}
     size, f, pos = (1280, 720), 690.0, np.array([85., -54, 21])
     look = np.array([88., 60, 42]) - pos
     zc = look / np.linalg.norm(look)
@@ -710,9 +726,9 @@ def selftest(a):
         marks = {n: (project([p], cam)[0] + rng.normal(0, 1, 2)).tolist() for n, p in FIELD_LANDMARKS}
         marks = {n: u for n, u in marks.items() if 0 < u[0] < 1280 and 0 < u[1] < 720}
         clips, truth = [], []
-        for rpm in (3900, 4300, 4700):
-            for hood in (10, 17, 24):
-                sp = true["speed"][0] + true["speed"][1] * rpm + rng.normal(0, 1)
+        for wheel in (10.2, 11.25, 12.3):
+            for hood in (66, 73, 80):
+                sp = true["speed"][0] + true["speed"][1] * wheel + rng.normal(0, 1)
                 an = true["angle"][0] + true["angle"][1] * hood + rng.normal(0, .7)
                 X0 = np.r_[robot, 0] + 2 * ax[0] + 20 * ax[2]
                 tt, xs, _ = fly([X0], [launch_velocity(sp, an, rng.normal(0, 1), ax)], .9, true["kd"], true["kl"], 1 / 960)
@@ -729,7 +745,7 @@ def selftest(a):
                                    int(16 * 1.4 * f / np.linalg.norm(P - pos)), (30, 210, 235), -1, cv2.LINE_AA, 4)
                     w.write(cv2.GaussianBlur(im, (3, 3), 0))
                 w.release()
-                clips.append({"file": str(file), "shots": [{"rpm": rpm, "hood": hood, "result": ""}]})
+                clips.append({"file": str(file), "shots": [{"wheel_mps": wheel, "hood_horiz": hood, "result": ""}]})
                 truth.append((sp, an))
         clips[0]["marks"] = {"size": list(size), "px": marks}
         s = {"fps": None, "ball_d": 2.8, "release_z": 20, "robot": robot, "goal": goal, "camera": {"height": 21},
@@ -747,18 +763,18 @@ def selftest(a):
         ea = [float(r["angle"]) - t[1] for r, t in zip(rows, truth)]
         check("worst launch speed error (%)", max(es, key=abs) * 100, 0, 4)
         check("worst launch angle error (deg)", max(ea, key=abs), 0, 2)
-        check("model speed at 4300 rpm", m["speed"][0] + m["speed"][1] * 4300, 30 + .038 * 4300, 5)
-        check("model angle at hood 17", m["angle"][0] + m["angle"][1] * 17, 6 + 1.05 * 17, 1.5)
+        check("model speed at 11.25 m/s", m["speed"][0] + m["speed"][1] * 11.25, 30 + 14.5 * 11.25, 5)
+        check("model angle at hood 73", m["angle"][0] + m["angle"][1] * 73, -10.5 + 1.05 * 73, 1.5)
         exact = dict(m, kd=true["kd"], kl=true["kl"], speed=true["speed"], angle=true["angle"], release_x=2.0)
         for dist in (36, 60, 78):
             r = solve(m, dist, 4)
-            z = height_at(exact, 30 + .038 * r[0], 6 + 1.05 * r[1], dist - LIP_AHEAD)[0][0]
+            z = height_at(exact, 30 + 14.5 * r[0], -10.5 + 1.05 * r[1], dist - LIP_AHEAD)[0][0]
             check(f"height at the lip from {dist} in", z, LIP_Z + 1.4 + 4, 3)
         # Same shooter as "old": the solver must hand its own table back.
-        tab = np.array([[24, 4100, 8, 0], [96, 4900, 22, 0]], float)
+        tab = np.array([[24, 10.73, 82, 0], [96, 12.83, 68, 0]], float)
         r = solve(exact, 60, 4, exact, tab)
-        check("--like gives the old rpm back", r[0], 4500, 25)
-        check("--like gives the old hood back", r[1], 15, .5)
+        check("--like gives the old speed back", r[0], 11.78, .07)
+        check("--like gives the old hood back", r[1], 75, .5)
     print("All good" if all(ok) else "FAILED")
     sys.exit(not all(ok))
 

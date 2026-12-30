@@ -9,7 +9,7 @@ to /sdcard/FIRST/shooter_cal.csv on the Control Hub.  This tool:
   2. uses every saved best shot (comp rows are skipped; nothing else is filtered and repeats are all
      kept), wherever it was taken from;
   3. groups the shots by measured distance to the goal into BIN_IN-inch bins and makes one table row
-     per bin: the mean distance, RPM and hood angle of its shots (flight time
+     per bin: the mean distance, wheel speed and hood angle of its shots (flight time
      comes from a fit of MEASURED_TOF, see TOF_DEGREE; the CSV's flight times are ignored);
   4. prints the table and the spread within each bin, and rewrites the lines between
      "// BEGIN GENERATED SHOT_TABLE" and "// END GENERATED SHOT_TABLE" in ShooterSubsystem.java.
@@ -20,9 +20,13 @@ Each shooter has its own data file and table: V1 shooter_cal.csv -> SHOT_TABLE_V
 SHOT_TABLE_V2 (between the "GENERATED V2 SHOT_TABLE" markers).  --flywheel says which; without it, the
 one FLYWHEEL_VERSION in ShooterSubsystem.java is set to.
 
---fit replaces step 3: RPM, hood and flight time are each fitted to distance (least squares, a line by
+Units (2026-12-30): flywheel speed is WHEEL SPEED in m/s (the wheel's surface: pi x diameter x RPM / 60, not the
+ball's speed) and hood angle is degrees from HORIZONTAL (90 = straight up).  Rows saved before that have only
+flywheel RPM and degrees from vertical; they are converted when read (shot_units()), the file is not changed.
+
+--fit replaces step 3: speed, hood and flight time are each fitted to distance (least squares, a line by
 default), and the table gets a row every 3 in from 12 to 96 in, extrapolating past the measured shots
-(hood and RPM are clamped to what the hardware can do; those rows are marked in the generated table).
+(hood and speed are clamped to what the hardware can do; those rows are marked in the generated table).
 Then review with git diff, build and deploy.
 
 Removing data: undo the last save on the robot (Options twice), or edit
@@ -35,6 +39,7 @@ pull doesn't bring the deleted lines back.  To use local edits without pushing:
 
 import argparse
 import csv
+import math
 import os
 import re
 import shutil
@@ -63,11 +68,42 @@ MEASURED_TOF_BY_VERSION = {
 MEASURED_TOF = MEASURED_TOF_BY_VERSION["v1"]    # set by use_flywheel()
 # Degree of the flight-time fit (2 = quadratic: the flight is longest close in, where the shot is a
 # lob, and far out), lowered to (number of timed distances - 1) when there are fewer points.  Kept
-# separate from --degree so a straight-line RPM / hood fit doesn't flatten the flight times.
+# separate from --degree so a straight-line speed / hood fit doesn't flatten the flight times.
 TOF_DEGREE = 2
 
-COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "dist", "rpm", "hood_deg",
-           "tof_s", "tof_n", "kind", "rpm_meas", "volts"]
+COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "dist", "rpm", "hood_vert_deg",
+           "tof_s", "tof_n", "kind", "rpm_meas", "volts", "speed_mps", "hood_horiz_deg", "speed_meas_mps"]
+WHEEL_MM = {"v1": 50.0, "v2": 72.0}     # FLYWHEEL_DIAMETER_MM in ShooterSubsystem
+
+
+def rpm_to_mps(rpm, wheel_mm):
+    """Flywheel RPM -> wheel (surface) speed, m/s."""
+    return rpm * math.pi * wheel_mm / 60000
+
+
+def file_flywheel(path):
+    """The shooter a calibration CSV belongs to, by its name (shooter_cal_v2.csv is V2's)."""
+    return "v2" if "_v2" in Path(path).name.lower() else "v1"
+
+
+def shot_units(row, path):
+    """(wheel speed set m/s, hood deg from horizontal, wheel speed measured m/s or None) of one CSV row.
+
+    The last three columns have them; a row without those (saved before 2026-12-30) is converted from RPM and
+    degrees from vertical."""
+    mm = WHEEL_MM[file_flywheel(path)]
+
+    def pick(new, old, convert):
+        v = opt_float(row.get(new))
+        if v is None:
+            v = opt_float(row.get(old))
+            v = None if v is None else convert(v)
+        return v
+    speed = pick("speed_mps", "rpm", lambda r: rpm_to_mps(r, mm))
+    hood = pick("hood_horiz_deg", "hood_vert_deg", lambda h: 90 - h)
+    if speed is None or hood is None:
+        raise ValueError("no speed or hood angle")
+    return speed, hood, pick("speed_meas_mps", "rpm_meas", lambda r: rpm_to_mps(r, mm))
 
 
 def fail(msg):
@@ -149,24 +185,25 @@ def read_points(path):
     points = []
     with open(path, newline="", encoding="utf-8") as f:
         # Columns by position, whatever the header says (an old file may still have the 12-column
-        # header above newer 15-column rows); missing trailing columns read as None.
+        # header above newer, longer rows); missing trailing columns read as None.
         for n, row in enumerate(csv.DictReader(f, fieldnames=COLUMNS), start=1):
             if row["time"] == "time":
                 continue                    # the header line
             if (row.get("kind") or "").strip() == "comp":
-                continue                    # compensation shots (other RPMs) don't build the table
+                continue                    # compensation shots (other speeds) don't build the table
             try:
+                speed, hood, _ = shot_units(row, path)
                 p = {
                     "goal": row["goal"].strip(),
                     "set_angle": opt_float(row.get("set_angle")),   # blank: shot from anywhere
                     "dist": float(row["dist"]),
-                    "rpm": float(row["rpm"]),
-                    "hood": float(row["hood_deg"]),
+                    "speed": speed,
+                    "hood": hood,
                     "tof": float(row["tof_s"]) if row["tof_s"].strip() else None,
                 }
             except (KeyError, ValueError, AttributeError) as e:
                 fail(f"{path}: line {n}: bad row ({e})")
-            if p["rpm"] <= 0:
+            if p["speed"] <= 0:
                 continue
             points.append(p)
     return points
@@ -189,10 +226,6 @@ def read_current_table(text):
         nums = [float(x) for x in m.group(1).split(",") if x.strip()]
         if len(nums) == 4:
             rows.append(nums)
-    if not rows and VERSION == "v2":    # V2 not calibrated yet: its table is worked out from V1's
-        v1 = text.split("// BEGIN GENERATED SHOT_TABLE", 1)[1].split("// END GENERATED SHOT_TABLE", 1)[0]
-        rows = [[float(x) for x in m.group(1).split(",")] for m in re.finditer(r"\{([^{}]*)\}", v1)
-                if m.group(1).count(",") == 3]
     return rows
 
 
@@ -220,7 +253,7 @@ def build_table(points, current):
         rows.append({
             "set_dist": set_dist,
             "dist": mean([p["dist"] for p in ps]),
-            "rpm": mean([p["rpm"] for p in ps]),
+            "speed": mean([p["speed"] for p in ps]),
             "hood": mean([p["hood"] for p in ps]),
             "tof": mean(timed) if timed else None,
             "points": sorted(ps, key=lambda p: p["dist"]),
@@ -247,19 +280,19 @@ def build_table(points, current):
 def report(rows):
     print()
     for r in rows:
-        print(f"{r['set_dist']:>5.0f} in  ({len(r['points'])} shots)  ->  dist {r['dist']:6.1f}  rpm {r['rpm']:6.0f}  "
+        print(f"{r['set_dist']:>5.0f} in  ({len(r['points'])} shots)  ->  dist {r['dist']:6.1f}  speed {r['speed']:6.2f} m/s  "
               f"hood {r['hood']:5.1f}  tof {r['tof']:.3f} ({r['tof_note']})")
         ps = r["points"]
         for p in ps:
             tof = f"{p['tof']:.3f}" if p["tof"] is not None else "  -  "
             ang = f"{p['set_angle']:+4.0f} deg" if p["set_angle"] is not None else "anywhere"
             print(f"         {p['goal']:<8} {ang:>8}  dist {p['dist']:6.1f}  "
-                  f"rpm {p['rpm']:6.0f}  hood {p['hood']:5.1f}  tof {tof}")
+                  f"speed {p['speed']:6.2f}  hood {p['hood']:5.1f}  tof {tof}")
         if len(ps) > 1:
-            rpm_spread = max(p["rpm"] for p in ps) - min(p["rpm"] for p in ps)
+            spread = max(p["speed"] for p in ps) - min(p["speed"] for p in ps)
             hood_spread = max(p["hood"] for p in ps) - min(p["hood"] for p in ps)
-            flag = "   <-- shots disagree" if rpm_spread > 200 or hood_spread > 2 else ""
-            print(f"         spread: rpm {rpm_spread:.0f}, hood {hood_spread:.1f}{flag}")
+            flag = "   <-- shots disagree" if spread > 0.5 or hood_spread > 2 else ""
+            print(f"         spread: speed {spread:.2f}, hood {hood_spread:.1f}{flag}")
     print()
 
 
@@ -314,45 +347,46 @@ def java_const(text, name):
 
 
 def fit_table(points, text, degree):
-    """One row every FIT_STEP in from FIT_MIN to FIT_MAX, from fits of rpm, hood and tof vs distance."""
+    """One row every FIT_STEP in from FIT_MIN to FIT_MAX, from fits of speed, hood and tof vs distance."""
     if len({round(p["dist"], 1) for p in points}) < degree + 2:
         fail(f"--fit degree {degree} needs at least {degree + 2} different distances")
     hood_lo = min(java_const(text, "HOOD_ANGLE_A_DEG"), java_const(text, "HOOD_ANGLE_B_DEG"))
     hood_hi = max(java_const(text, "HOOD_ANGLE_A_DEG"), java_const(text, "HOOD_ANGLE_B_DEG"))
-    rpm_hi = java_const(text, "MOTOR_FREE_RPM") * java_const(text, "FLYWHEEL_GEAR_RATIO")
+    speed_hi = rpm_to_mps(java_const(text, "MOTOR_FREE_RPM") * java_const(text, "FLYWHEEL_GEAR_RATIO"),
+                          java_const(text, "FLYWHEEL_DIAMETER_MM"))
 
     xs = [p["dist"] for p in points]
-    c_rpm = polyfit(xs, [p["rpm"] for p in points], degree)
+    c_speed = polyfit(xs, [p["speed"] for p in points], degree)
     c_hood = polyfit(xs, [p["hood"] for p in points], degree)
     timed = list(MEASURED_TOF)   # CSV flight times are ignored
     c_tof = tof_coeffs()
 
     print(f"\nFit (degree {degree}) of {len(points)} shots, {len(timed)} hand-timed flight times:")
     for p in sorted(points, key=lambda p: p["dist"]):
-        print(f"   dist {p['dist']:5.1f}  rpm {p['rpm']:5.0f} (fit {poly(c_rpm, p['dist']):5.0f})  "
+        print(f"   dist {p['dist']:5.1f}  speed {p['speed']:5.2f} m/s (fit {poly(c_speed, p['dist']):5.2f})  "
               f"hood {p['hood']:4.1f} (fit {poly(c_hood, p['dist']):4.1f})")
 
     lo, hi = min(xs), max(xs)
     rows, d = [], FIT_MIN
     while d <= FIT_MAX + 1e-9:
-        rpm, hood = poly(c_rpm, d), poly(c_hood, d)
+        speed, hood = poly(c_speed, d), poly(c_hood, d)
         notes = []
         if not lo <= d <= hi:
             notes.append("extrapolated")
         if hood < hood_lo or hood > hood_hi:
             notes.append(f"hood {hood:.1f} clamped")
             hood = min(max(hood, hood_lo), hood_hi)
-        if rpm > rpm_hi or rpm < 0:
-            notes.append(f"rpm {rpm:.0f} clamped")
-            rpm = min(max(rpm, 0.0), rpm_hi)
+        if speed > speed_hi or speed < 0:
+            notes.append(f"speed {speed:.2f} clamped")
+            speed = min(max(speed, 0.0), speed_hi)
         tof = max(0.0, poly(c_tof, d)) if c_tof else interpolate(read_current_table(text), d)
         if c_tof and tof_extrapolated(d):
             notes.append("tof extrapolated")
-        rows.append({"dist": d, "rpm": rpm, "hood": hood, "tof": tof, "note": ", ".join(notes)})
+        rows.append({"dist": d, "speed": speed, "hood": hood, "tof": tof, "note": ", ".join(notes)})
         d += FIT_STEP
     print(f"\nMeasured {lo:.1f}-{hi:.1f} in; rows outside that are extrapolated:")
     for r in rows:
-        print(f"   {r['dist']:5.1f} in  rpm {r['rpm']:5.0f}  hood {r['hood']:4.1f}  tof {r['tof']:.3f}  {r['note']}")
+        print(f"   {r['dist']:5.1f} in  speed {r['speed']:5.2f} m/s  hood {r['hood']:4.1f}  tof {r['tof']:.3f}  {r['note']}")
     print()
     return rows
 
@@ -361,7 +395,7 @@ def table_java(rows, indent):
     lines = [f"{indent}private static final double[][] {TABLE_NAME} = {{"]
     for r in rows:
         note = f"   // {r['note']}" if r.get("note") else ""
-        lines.append(f"{indent}    {{ {r['dist']:6.1f}, {r['rpm']:5.0f}, {r['hood']:5.1f}, {r['tof']:.3f} }},{note}")
+        lines.append(f"{indent}    {{ {r['dist']:6.1f}, {r['speed']:6.3f}, {r['hood']:5.1f}, {r['tof']:.3f} }},{note}")
     lines.append(f"{indent}}};")
     return lines
 

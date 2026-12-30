@@ -43,17 +43,21 @@ import java.util.Locale;
  *
  * Shoot from anywhere: drive there by hand, or pick a preset point (a distance and an angle off the
  * front of the goal on the robot's side) and drive to it with Square.  Load ONE ball and shoot it (R1) at
- * the RPM and hood you set.  The shot is saved where it was taken (pose and distance to the goal),
+ * the wheel speed and hood you set.  The shot is saved where it was taken (pose and distance to the goal),
  * whether or not that is a preset point.
- * Press L1 when it enters the goal to time its flight.  Repeat, adjusting RPM and hood, until the
- * shots are consistent, then save.  What is saved is the LAST SHOT (its RPM and hood as they were
+ * Press L1 when it enters the goal to time its flight.  Repeat, adjusting speed and hood, until the
+ * shots are consistent, then save.  What is saved is the LAST SHOT (its speed and hood as they were
  * when it left, the flywheel speed measured then, battery volts, flight time, field position), not
  * the current settings, so you can nudge things after the shot without spoiling the data.
  *
  *   Share      saves it as a best shot (feeds SHOT_TABLE)
- *   L3         saves it as a COMPENSATION shot: an intentionally different RPM (normally lower)
+ *   L3         saves it as a COMPENSATION shot: an intentionally different speed (normally lower)
  *              with the hood that works for it.  Not used for SHOT_TABLE; only for working out hood compensation.
  * Every save adds a row: nothing is replaced, and repeats at the same spot are all kept.
+ *
+ * Units (2026-12-30): the flywheel is set and shown as WHEEL SPEED in m/s (the wheel's surface, so the same number
+ * means the same thing on V1 and V2; not the ball's speed), and the hood in degrees from HORIZONTAL (90 = straight
+ * up; more = steeper, less = flatter).
  *
  * Rows are written to /sdcard/FIRST/shooter_cal.csv on the hub.  On the PC, `python tools/shotcal.py`
  * pulls that file and rewrites SHOT_TABLE in ShooterSubsystem.java.
@@ -66,7 +70,7 @@ import java.util.Locale;
  * it starts at CAL_START_POSE.  If the robot was lifted, put it at CAL_START_POSE and press Touchpad +
  * D-pad up.
  *
- * The turret aims at the goal from START, as in teleop, so the robot can face any way; only the RPM and
+ * The turret aims at the goal from START, as in teleop, so the robot can face any way; only the speed and
  * hood are yours to set.  IT MOVES BY ITSELF as soon as START is pressed.  (With ShooterSubsystem's
  * TURRET_ENABLED false the turret stays at 0 and the chassis turns to aim instead, once R3 turns it on.)
  *
@@ -76,10 +80,10 @@ import java.util.Locale;
  *   Square              : drive to the selected point, keeping the robot's heading; aiming is on when it
  *                         arrives
  *   Circle              : flywheel on / off
- *   Triangle / Cross    : RPM +/- 50
- *   PS                  : RPM and hood from SHOT_TABLE for the current distance (as teleop would
- *                         shoot, SHOT_RPM_SCALE included): a starting point to adjust from
- *   R2 / L2             : hood +/- 1 degree
+ *   Triangle / Cross    : wheel speed +/- 0.1 m/s
+ *   PS                  : speed and hood from SHOT_TABLE for the current distance (as teleop would
+ *                         shoot, SHOT_SPEED_SCALE included): a starting point to adjust from
+ *   R2 / L2             : hood +/- 1 degree (R2 steeper, L2 flatter)
  *   R1 (hold)           : shoot
  *   L1                  : the ball went in (flight time of the last shot)
  *   Share               : save the last shot as a best shot
@@ -118,11 +122,14 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     private static final String CSV_NAME = ShooterSubsystem.isV2() ? "shooter_cal_v2.csv" : "shooter_cal.csv";
     private static final String BACKUP_TAG = ".bak-";       // backups: shooter_cal.csv.bak-yyyyMMdd-HHmmss
     private static final int    MAX_BACKUPS = 5;
-    // Columns: rpm and hood_deg are the settings of the shot; rpm_meas is the measured flywheel speed
-    // as the ball left.  kind is "best" or "comp"; old rows (12 columns) have none and count as best.
+    // Columns: speed_mps and hood_horiz_deg are the settings of the shot, as shown on the screen; speed_meas_mps is
+    // the measured wheel speed as the ball left.  rpm, hood_vert_deg and rpm_meas are the same three in the old units
+    // (flywheel RPM, degrees from vertical): rows from before 2026-12-30 have only those, so their columns keep
+    // their place and meaning.  kind is "best" or "comp"; the oldest rows (12 columns) have none and count as best.
     private static final String CSV_HEADER =
-            "time,goal,set_dist,set_angle,x,y,heading_deg,dist,rpm,hood_deg,tof_s,tof_n,kind,rpm_meas,volts";
-    private static final int    COL_KIND = 12;
+            "time,goal,set_dist,set_angle,x,y,heading_deg,dist,rpm,hood_vert_deg,tof_s,tof_n,kind,rpm_meas,volts,"
+            + "speed_mps,hood_horiz_deg,speed_meas_mps";
+    private static final int    COL_RPM = 8, COL_HOOD_VERT = 9, COL_KIND = 12, COL_SPEED = 15, COL_HOOD = 16;
     private static final String KIND_BEST = "best";
     private static final String KIND_COMP = "comp";
 
@@ -136,15 +143,16 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     // Flight time: an L1 press more than this long after a launch doesn't count.
     private static final double MAX_FLIGHT_S = 2.0;
     // How long the measured flywheel speed is remembered, to look up its value at the moment of a launch.
-    private static final double RPM_HISTORY_S = 1.5;
-    private static final double AT_SPEED_RPM = 100;
+    private static final double SPEED_HISTORY_S = 1.5;
+    private static final double AT_SPEED_RPM = 100;     // flywheel RPM, like ShooterSubsystem's tolerances
+    private static final double SPEED_STEP   = 0.1;     // m/s per Triangle / Cross press
 
     // == State ===============================================================
     private BiobuzzRobot robot;
     private int     distIndex  = (int) Math.round((36 - MIN_DIST) / DIST_STEP);   // start at 36 in
     private int     angleIndex = (int) Math.round(MAX_ANGLE / ANGLE_STEP);         // start at 0 deg
-    private double  rpm        = 3000;
-    private double  hoodDeg    = 12;
+    private double  speed      = 7.9;       // wheel speed, m/s
+    private double  hoodDeg    = 78;        // from horizontal
     private boolean flywheelOn = true;
     // The shooter aims at the goal (R3, or after Square): the turret, or with TURRET_ENABLED false the
     // chassis (then it starts off, so the robot doesn't turn by itself at START).
@@ -158,8 +166,8 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     /** Everything about the last shot, taken as it left; this is what gets saved. */
     private static class Shot {
         double launchT;                 // clock time of the launch (s)
-        double rpmSet, hood;            // the settings it was shot with
-        double rpmMeas;                 // measured flywheel speed as it left
+        double speedSet, hood;          // the settings it was shot with
+        double speedMeas;               // measured wheel speed as it left (m/s)
         double volts;
         double x, y, headingDeg, dist;  // robot pose and distance to the goal
         double tof = Double.NaN;        // flight time, once L1 is pressed
@@ -167,7 +175,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     }
 
     private final ElapsedTime        clock     = new ElapsedTime();
-    private final ArrayDeque<double[]> rpmHistory = new ArrayDeque<>();   // { time (s), measured rpm }
+    private final ArrayDeque<double[]> speedHistory = new ArrayDeque<>();   // { time (s), measured m/s }
     private VoltageSensor battery;
     private Shot    lastShot;                   // null until the first shot
     private int     lastBallCount = 0;
@@ -218,9 +226,9 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         pad.getGamepadButton(GamepadKeys.Button.CIRCLE)
             .whenPressed(new InstantCommand(() -> { flywheelOn = !flywheelOn; applyShooter(); }));
         pad.getGamepadButton(GamepadKeys.Button.TRIANGLE)
-            .whenPressed(new InstantCommand(() -> adjust(50, 0)));
+            .whenPressed(new InstantCommand(() -> adjust(SPEED_STEP, 0)));
         pad.getGamepadButton(GamepadKeys.Button.CROSS)
-            .whenPressed(new InstantCommand(() -> adjust(-50, 0)));
+            .whenPressed(new InstantCommand(() -> adjust(-SPEED_STEP, 0)));
         pad.getGamepadButton(GamepadKeys.Button.RIGHT_BUMPER)
             .whileHeld(robot.intake.shootWhileHeldCommand());
         pad.getGamepadButton(GamepadKeys.Button.LEFT_BUMPER)
@@ -425,20 +433,21 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
 
     // == Shooter =============================================================
 
-    private void adjust(double dRpm, double dHoodDeg) {
-        rpm     = Range.clip(rpm + dRpm, 0, ShooterSubsystem.FLYWHEEL_MAX_RPM);   // flywheel RPM
+    private void adjust(double dSpeed, double dHoodDeg) {
+        // Rounded so that repeated 0.1 steps don't drift (7.999999...)
+        speed   = Range.clip(Math.round((speed + dSpeed) * 100) / 100.0, 0, ShooterSubsystem.FLYWHEEL_MAX_SPEED);
         hoodDeg = Range.clip(hoodDeg + dHoodDeg, ShooterSubsystem.HOOD_MIN_DEG, ShooterSubsystem.HOOD_MAX_DEG);
         applyShooter();     // the last shot keeps the settings it was taken with
         tableNote = "";     // no longer the table's values
     }
 
     private void applyShooter() {
-        double setRpm = flywheelOn ? rpm : 0;
+        double setSpeed = flywheelOn ? speed : 0;
         if (aiming && ShooterSubsystem.TURRET_ENABLED) {
-            robot.shooter.trackManualShot(setRpm, hoodDeg);     // the turret follows the goal
+            robot.shooter.trackManualShot(setSpeed, hoodDeg);     // the turret follows the goal
         } else {
             // The turret is held at 0; a re-zero that is running keeps its own target.
-            robot.shooter.setManual(setRpm, hoodDeg,
+            robot.shooter.setManual(setSpeed, hoodDeg,
                     robot.shooter.isHoming() ? robot.shooter.getTurretTargetRad() : 0);
         }
     }
@@ -466,22 +475,22 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     }
 
     /**
-     * PS: set RPM and hood to what the shot table gives for the distance the shooter is working out
-     * this loop (the same lookup teleop shoots with, SHOT_RPM_SCALE included).  Refused, settings
+     * PS: set speed and hood to what the shot table gives for the distance the shooter is working out
+     * this loop (the same lookup teleop shoots with, SHOT_SPEED_SCALE included).  Refused, settings
      * unchanged, if there is no usable distance (pose not a number, or 0 before the first loop).
      * Outside the table's range the end row is used, and the note says so.
      */
     private void setFromTable() {
         Pose   pose = robot.drive.pose();
         double dist = robot.shooter.getDistance();
-        double tRpm = robot.shooter.getTableRPM(), tHood = robot.shooter.getTableHoodDeg();
+        double tSpeed = robot.shooter.getTableSpeed(), tHood = robot.shooter.getTableHoodDeg();
         if (!Double.isFinite(pose.x()) || !Double.isFinite(pose.y()) || !Double.isFinite(dist) || dist <= 0
-                || !Double.isFinite(tRpm) || !Double.isFinite(tHood)) {
+                || !Double.isFinite(tSpeed) || !Double.isFinite(tHood)) {
             tableNote = "table: NO DISTANCE, unchanged";
             gamepad1.rumbleBlips(3);
             return;
         }
-        rpm     = Range.clip((double) Math.round(tRpm), 0, ShooterSubsystem.FLYWHEEL_MAX_RPM);
+        speed   = Range.clip(Math.round(tSpeed * 100) / 100.0, 0, ShooterSubsystem.FLYWHEEL_MAX_SPEED);
         hoodDeg = Range.clip(Math.round(tHood * 10) / 10.0, ShooterSubsystem.HOOD_MIN_DEG, ShooterSubsystem.HOOD_MAX_DEG);
         applyShooter();
         String end = dist < ShooterSubsystem.tableMinDist() ? " (below table, end row)"
@@ -501,9 +510,9 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         int count = robot.intake.ballCount();
         double now = clock.seconds();
 
-        rpmHistory.addLast(new double[] { now, robot.shooter.getMeasuredRPM() });
-        while (rpmHistory.size() > 1 && now - rpmHistory.peekFirst()[0] > RPM_HISTORY_S) {
-            rpmHistory.removeFirst();
+        speedHistory.addLast(new double[] { now, robot.shooter.getActualSpeed() });
+        while (speedHistory.size() > 1 && now - speedHistory.peekFirst()[0] > SPEED_HISTORY_S) {
+            speedHistory.removeFirst();
         }
 
         if (count < lastBallCount && (robot.intake.getMode() == IntakeSubsystem.Mode.SHOOTING
@@ -511,9 +520,9 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
             Pose pose = robot.drive.pose();
             Shot s = new Shot();
             s.launchT    = now - IntakeSubsystem.COUNT_DEBOUNCE_MS / 1000.0;
-            s.rpmSet     = rpm;
+            s.speedSet   = speed;
             s.hood       = hoodDeg;
-            s.rpmMeas    = rpmAt(s.launchT);
+            s.speedMeas  = speedAt(s.launchT);
             s.volts      = battery.getVoltage();
             s.x          = pose.x();
             s.y          = pose.y();
@@ -524,10 +533,10 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         lastBallCount = count;
     }
 
-    /** Measured flywheel speed at clock time t (nearest remembered sample). */
-    private double rpmAt(double t) {
-        double best = robot.shooter.getMeasuredRPM(), bestDt = Double.MAX_VALUE;
-        for (double[] h : rpmHistory) {
+    /** Measured wheel speed (m/s) at clock time t (nearest remembered sample). */
+    private double speedAt(double t) {
+        double best = robot.shooter.getActualSpeed(), bestDt = Double.MAX_VALUE;
+        for (double[] h : speedHistory) {
             double dt = Math.abs(h[0] - t);
             if (dt < bestDt) { bestDt = dt; best = h[1]; }
         }
@@ -627,17 +636,18 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         String goal = goalName(robot.shooter.getGoal());
         String tof = Double.isNaN(s.tof) ? "" : String.format(Locale.US, "%.3f", s.tof);
         // set_dist and set_angle are left blank: the shot is calibrated where it was taken (x, y, dist).
-        String row = String.format(Locale.US, "%s,%s,,,%.1f,%.1f,%.1f,%.1f,%.0f,%.1f,%s,%d,%s,%.0f,%.2f",
+        String row = String.format(Locale.US, "%s,%s,,,%.1f,%.1f,%.1f,%.1f,%.0f,%.1f,%s,%d,%s,%.0f,%.2f,%.3f,%.1f,%.3f",
                 new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()),
-                goal, s.x, s.y, s.headingDeg, s.dist, s.rpmSet, s.hood, tof,
-                Double.isNaN(s.tof) ? 0 : 1, comp ? KIND_COMP : KIND_BEST, s.rpmMeas, s.volts);
+                goal, s.x, s.y, s.headingDeg, s.dist, ShooterSubsystem.speedToRpm(s.speedSet), 90 - s.hood, tof,
+                Double.isNaN(s.tof) ? 0 : 1, comp ? KIND_COMP : KIND_BEST, ShooterSubsystem.speedToRpm(s.speedMeas), s.volts,
+                s.speedSet, s.hood, s.speedMeas);
         try {
             rewrite(row, null);
             saved.add(row.split(",", -1));
             sessionSaves.add(row);
             if (comp) s.savedComp = true; else s.savedBest = true;
-            lastSave = String.format(Locale.US, "saved %s  %.1f in  rpm %.0f hood %.1f%s",
-                    comp ? "COMP" : "best", s.dist, s.rpmSet, s.hood,
+            lastSave = String.format(Locale.US, "saved %s  %.1f in  %.2f m/s hood %.1f%s",
+                    comp ? "COMP" : "best", s.dist, s.speedSet, s.hood,
                     tof.isEmpty() ? "  (no flight time)" : "");
             gamepad1.rumble(200);
         } catch (Exception e) {
@@ -665,8 +675,8 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
                 if (String.join(",", saved.get(i)).equals(row)) { saved.remove(i); break; }
             }
             String[] f = row.split(",", -1);
-            lastSave = String.format(Locale.US, "undone: %s  %s in  rpm %s hood %s",
-                    isComp(f) ? "COMP" : "best", f[7], f[8], f[9]);
+            lastSave = String.format(Locale.US, "undone: %s  %s in  %s",
+                    isComp(f) ? "COMP" : "best", f[7], settings(f));
             gamepad1.rumbleBlips(2);
         } catch (Exception e) {
             lastSave = "UNDO FAILED: " + e;
@@ -674,7 +684,20 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         deleteArmed = false;
     }
 
-    /** Saved best shots within NEAR_DIST of a distance: "n (rpm/hood, ...)". */
+    /** A saved row's "speed/hood" (m/s, deg from horizontal); rows from before 2026-12-30 are converted. */
+    private static String settings(String[] f) {
+        double mps, hood;
+        if (f.length > COL_HOOD && !f[COL_SPEED].trim().isEmpty() && !f[COL_HOOD].trim().isEmpty()) {
+            mps  = Double.parseDouble(f[COL_SPEED]);
+            hood = Double.parseDouble(f[COL_HOOD]);
+        } else {
+            mps  = ShooterSubsystem.rpmToSpeed(Double.parseDouble(f[COL_RPM]));     // each shooter has its own file
+            hood = 90 - Double.parseDouble(f[COL_HOOD_VERT]);
+        }
+        return String.format(Locale.US, "%.2f/%.1f", mps, hood);
+    }
+
+    /** Saved best shots within NEAR_DIST of a distance: "n (speed/hood, ...)". */
     private String savedNear(double dist) {
         StringBuilder sb = new StringBuilder();
         int n = 0;
@@ -682,10 +705,11 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
             if (isComp(f)) continue;
             try {
                 if (Math.abs(Double.parseDouble(f[7]) - dist) > NEAR_DIST) continue;
+                String s = settings(f);
+                if (n++ < 4) sb.append(sb.length() > 0 ? ", " : "").append(s);
             } catch (NumberFormatException e) {
                 continue;
             }
-            if (n++ < 4) sb.append(sb.length() > 0 ? ", " : "").append(f[8]).append("/").append(f[9]);
         }
         return n == 0 ? "none" : n + "  (" + sb + (n > 4 ? ", ..." : "") + ")";
     }
@@ -708,10 +732,10 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
 
         // The set speed is shown even while off (Triangle/Cross still change it; the Flywheel line
         // above then says 0), so a flywheel switched off with Circle doesn't look stuck at zero.
-        double measured = robot.shooter.getMeasuredRPM();
-        telemetry.addData("Cal", "set %4.0f rpm  %s  %s  %s", rpm,
+        double measured = robot.shooter.getActualSpeed();
+        telemetry.addData("Cal", "set %5.2f m/s  %s  %s  %s", speed,
                 !flywheelOn ? "OFF (Circle to start)"
-                        : Math.abs(measured - rpm) < AT_SPEED_RPM ? "AT SPEED" : "spinning up",
+                        : ShooterSubsystem.speedToRpm(Math.abs(measured - speed)) < AT_SPEED_RPM ? "AT SPEED" : "spinning up",
                 !ShooterSubsystem.TURRET_ENABLED ? (aiming ? "chassis aims" : "aim off")
                         : aiming ? "turret aims" : "turret at 0 (R3 to aim)", tableNote);
         telemetry.addData("Point", "%.0f in @ %+.0f deg -> (%.1f, %.1f) %s",
@@ -721,10 +745,10 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
             telemetry.addData("Last shot", "none yet: load ONE ball and shoot (R1)");
         } else {
             Shot s = lastShot;
-            telemetry.addData("Last shot", "rpm %.0f (meas %.0f)  hood %.1f  %.1f V  tof %s%s",
-                    s.rpmSet, s.rpmMeas, s.hood, s.volts,
+            telemetry.addData("Last shot", "%.2f m/s (meas %.2f)  hood %.1f  %.1f V  tof %s%s",
+                    s.speedSet, s.speedMeas, s.hood, s.volts,
                     Double.isNaN(s.tof) ? "none (L1 when it goes in)" : String.format(Locale.US, "%.3f s", s.tof),
-                    (s.rpmSet != (flywheelOn ? rpm : 0) || s.hood != hoodDeg) ? "  [changed since]" : "");
+                    (s.speedSet != (flywheelOn ? speed : 0) || s.hood != hoodDeg) ? "  [changed since]" : "");
             telemetry.addData("  at", "x %.1f  y %.1f  hdg %.1f  dist %.1f", s.x, s.y, s.headingDeg, s.dist);
         }
         if (deleteArmed && deleteTimer.seconds() <= DELETE_CONFIRM_S) {

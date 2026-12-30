@@ -182,7 +182,7 @@ public class BiobuzzRobot {
         if (scorer != null) scorer.update(intake, shooter, drive);
         if (eventLog != null && !spinupLogged && eventLog.started() && shooter.getTargetRPM() > 0 && shooter.isAtSpeed()) {
             spinupLogged = true;
-            eventLog.spinup(shooter.getActualRPM());
+            eventLog.spinup(shooter.getActualSpeed());
         }
         if (shooterLog != null) shooterLog.row(shooter, intake, drive, vision);   // after the subsystems ran this loop
         if (loopSummary == null) loopSummary = new org.firstinspires.ftc.teamcode.util.LoopSummary(opMode, hubHealth);

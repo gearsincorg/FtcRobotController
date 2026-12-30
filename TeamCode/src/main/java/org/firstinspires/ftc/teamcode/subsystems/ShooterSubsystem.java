@@ -32,7 +32,7 @@ import java.util.function.BooleanSupplier;
  * loop (periodic) computes a firing solution:
  *   - Shoot on the move: the robot's field velocity is carried by the game piece, so we aim at a
  *     "virtual target" = target - robotVelocity * flightTime (iterated a few times).
- *   - Distance to the virtual target selects flywheel RPM, hood angle and flight time from
+ *   - Distance to the virtual target selects flywheel speed, hood angle and flight time from
  *     an interpolated lookup table (SHOT_TABLE).
  *   - The turret angle (from its zero, + is CCW) points at the virtual target, with a
  *     feedforward that counter-rotates the turret while the chassis turns.
@@ -58,6 +58,10 @@ import java.util.function.BooleanSupplier;
  *     the rest (teleop point-at-goal, auto aimAtGoalCommand).
  *
  * Intake and transfer (feeding balls) are handled by IntakeSubsystem.
+ *
+ * Units (2026-12-30): people set and read the flywheel as WHEEL SPEED in m/s, the speed of the wheel's surface
+ * (pi x diameter x RPM / 60; not the ball's speed), and the hood in degrees from HORIZONTAL (90 = straight up,
+ * smaller = flatter).  The speed loop, its gains and tolerances work in flywheel RPM inside.
  */
 public class ShooterSubsystem extends SubsystemBase {
 
@@ -124,8 +128,8 @@ public class ShooterSubsystem extends SubsystemBase {
     public static boolean isV2() { return FLYWHEEL_VERSION == FlywheelVersion.V2; }
 
     // == Shot table ==========================================================
-    // Multiplies every RPM read from the shot table in use (the table itself is unchanged).
-    public static final double SHOT_RPM_SCALE = 1.0;
+    // Multiplies every wheel speed read from the shot table in use (the table itself is unchanged).
+    public static final double SHOT_SPEED_SCALE = 1.0;
 
     // == Field targets ========================================================
     // Goal locations in Pedro coordinates (inches, origin at a field corner, 0-144).
@@ -259,9 +263,10 @@ public class ShooterSubsystem extends SubsystemBase {
     private static final double TURRET_FLIP_MARGIN_RAD = Math.toRadians(30);
 
     // == Flywheel ============================================================
-    // The encoder is on the motor; a belt drives the flywheel.  Every RPM in this code (the shot
-    // table, targets, tolerances, telemetry, the calibration file) is FLYWHEEL RPM; only the
-    // conversions below know about the motor.
+    // The encoder is on the motor; a belt drives the flywheel.  What people see and set (the shot table,
+    // Shooter Calibration, telemetry) is wheel speed in m/s: speedToRpm() / rpmToSpeed() convert it.  The
+    // control loop below (targets, tolerances, gains) is in FLYWHEEL RPM; only the conversions below know
+    // about the motor.
     //   MOTOR_TICKS_PER_REV : encoder ticks per motor rev (28 for a bare goBILDA 5203 / REV motor)
     //   FLYWHEEL_GEAR_RATIO : flywheel revs per motor rev (> 1 for a speed increaser, e.g.
     //                         motor pulley 36T / flywheel pulley 24T = 1.5).  4/3 (1:1.333) since
@@ -281,11 +286,20 @@ public class ShooterSubsystem extends SubsystemBase {
     public static double ticksPerSecToRpm(double tps) {
         return motorToFlywheelRpm(tps * 60.0 / MOTOR_TICKS_PER_REV);
     }
+    /** Diameter of the wheel that touches the ball (mm). */
+    public static final double FLYWHEEL_DIAMETER_MM = byVersion(50.0, 72.0);
+
+    /** Wheel speed (m/s, at the wheel's surface) -> flywheel RPM. */
+    public static double speedToRpm(double mps) { return mps * 60000.0 / (Math.PI * FLYWHEEL_DIAMETER_MM); }
+    /** Flywheel RPM -> wheel speed (m/s, at the wheel's surface). */
+    public static double rpmToSpeed(double flywheelRpm) { return flywheelRpm * Math.PI * FLYWHEEL_DIAMETER_MM / 60000.0; }
+
     public static double flywheelToMotorRpm(double flywheelRpm) { return flywheelRpm / FLYWHEEL_GEAR_RATIO; }
     public static double motorToFlywheelRpm(double motorRpm)    { return motorRpm * FLYWHEEL_GEAR_RATIO; }
 
     /** Flywheel speed with the motor at its free speed (no load); nothing can be asked above this. */
     public static final double FLYWHEEL_MAX_RPM = MOTOR_FREE_RPM * FLYWHEEL_GEAR_RATIO;
+    public static final double FLYWHEEL_MAX_SPEED = rpmToSpeed(FLYWHEEL_MAX_RPM);   // m/s
     private static final double RPM_TOLERANCE          = byVersion(200, 200);   // isAtSpeed(): within this of the target (was 400; 400 tried 2026-12-27 17:24: no SPINUP in a volley, but the last balls were shot 240-385 RPM low and accuracy dropped, and balls still hung)
     private static final double FLYWHEEL_IDLE_POWER    = 0.0;
 
@@ -360,14 +374,15 @@ public class ShooterSubsystem extends SubsystemBase {
     private static final double RAMP_MAX_LEAD_RPM      = 1000;
 
     // == Hood ================================================================
-    // Hood angle is in degrees from vertical, forward positive.  Two measured points define the
+    // Hood angle is in degrees from HORIZONTAL: 90 = straight up, smaller = flatter (since 2026-12-30; it was
+    // degrees from vertical, so new = 90 - old; the servo positions are the same).  Two measured points define the
     // (linear) angle -> servo position conversion; the hood is limited to the range between them.
     // hoodAngleToServo() is the only place that knows about servo positions.
     // HOOD_SERVO_A / _B are only the defaults: values saved on the hub with the Servo Tune opmode
     // (ServoSettings) replace them, loaded in init(); V1 and V2 points are saved separately.
-    public  static final double HOOD_ANGLE_A_DEG = byVersion(0.0, 0.0);
+    public  static final double HOOD_ANGLE_A_DEG = byVersion(90.0, 90.0);
     public  static final double HOOD_SERVO_A     = byVersion(0.64, 0.64);   // V2: V1's until measured
-    public  static final double HOOD_ANGLE_B_DEG = byVersion(25.0, 25.0);
+    public  static final double HOOD_ANGLE_B_DEG = byVersion(65.0, 65.0);
     public  static final double HOOD_SERVO_B     = byVersion(0.96, 0.96);   // V2: V1's until measured
     public  static final double HOOD_MIN_DEG     = Math.min(HOOD_ANGLE_A_DEG, HOOD_ANGLE_B_DEG);
     public  static final double HOOD_MAX_DEG     = Math.max(HOOD_ANGLE_A_DEG, HOOD_ANGLE_B_DEG);
@@ -375,7 +390,7 @@ public class ShooterSubsystem extends SubsystemBase {
     private double hoodServoA = HOOD_SERVO_A;   // in use: saved on the hub, else the defaults
     private double hoodServoB = HOOD_SERVO_B;
 
-    /** Servo position for a hood angle (degrees), clipped to the calibrated range. */
+    /** Servo position for a hood angle (degrees from horizontal), clipped to the calibrated range. */
     private double hoodAngleToServo(double deg) {
         deg = Range.clip(deg, HOOD_MIN_DEG, HOOD_MAX_DEG);
         double t = (deg - HOOD_ANGLE_A_DEG) / (HOOD_ANGLE_B_DEG - HOOD_ANGLE_A_DEG);
@@ -383,72 +398,93 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
 
-    // TODO placeholder: measure with util/ShooterCalibrationOpMode, then run tools/shotcal.py,
-    // which rewrites everything between the BEGIN/END markers below (don't edit by hand there).
-    // Rows sorted by distance: { distance (in), flywheel RPM, hood angle (deg), flight time (s) }
-    // Flight time (4th column) set by hand 2026-12-09: quadratic through three hand-timed flights,
+    // Both tables: rows sorted by distance: { distance (in), WHEEL SPEED (m/s), hood angle (deg from HORIZONTAL),
+    // flight time (s) }.  Wheel speed is the speed of the flywheel's surface (see speedToRpm), so the same number
+    // means the same surface speed on either shooter, and a speed found on one can be typed into both tables.
+    // Measure with util/ShooterCalibrationOpMode, then run tools/shotcal.py, which rewrites everything between the
+    // BEGIN/END markers below.
+    // Units changed 2026-12-30 (were RPM and degrees from vertical); V1's shots are the same to within 0.2 RPM.
+    // V1 flight time (4th column) set by hand 2026-12-09: quadratic through three hand-timed flights,
     // 24 in 0.65 s, 45 in 0.58 s, 83 in 0.73 s: t = 0.0001234 d^2 - 0.011848 d + 0.86327 (lowest ~0.579 s
-    // near 48 in); rows outside 24-83 in are marked tof extrapolated. RPM and hood unchanged.
-    // RPM (2nd column) set by hand 2026-12-10 and FIELD-TESTED OK the same evening: a straight line,
-    // RPM = 13.27 * dist + 3719, for every row from 24 in out, held flat at the 24 in value (4038) below 24 in.
-    // Hood and flight time are unchanged.  Record, data and plots: tools/shotcal_archive/2026-12-10/TESTED.md.
-    // Running tools/shotcal.py again overwrites this tested RPM line, so check that record first.
+    // near 48 in); rows outside 24-83 in are marked tof extrapolated.
+    // V1 speed (2nd column) set by hand 2026-12-10 and FIELD-TESTED OK the same evening: a straight line,
+    // speed = 0.03474 * dist + 9.736 m/s (it was RPM = 13.27 * dist + 3719 on the 50 mm wheel), for every row from
+    // 24 in out, held flat at the 24 in value (10.571 m/s = 4038 RPM) below 24 in.
+    // Record, data and plots (in RPM): BiobuzzLogs/shotcal_archive/2026-12-10/TESTED.md.
+    // Running tools/shotcal.py again overwrites this tested speed line, so check that record first.
     // BEGIN GENERATED SHOT_TABLE
     private static final double[][] SHOT_TABLE_V1 = {
-        {   12.0,  4038,   0.0, 0.739 },   // extrapolated, hood -4.0 clamped, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
-        {   15.0,  4038,   0.0, 0.713 },   // extrapolated, hood -1.6 clamped, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
-        {   18.0,  4038,   0.6, 0.690 },   // extrapolated, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
-        {   21.0,  4038,   2.8, 0.669 },   // extrapolated, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
-        {   24.0,  4038,   4.8, 0.650 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   27.0,  4078,   6.7, 0.633 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   30.0,  4118,   8.5, 0.619 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   33.0,  4157,  10.1, 0.607 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   36.0,  4197,  11.7, 0.597 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   39.0,  4237,  13.2, 0.589 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   42.0,  4277,  14.5, 0.583 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   45.0,  4317,  15.8, 0.580 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   48.0,  4357,  17.0, 0.579 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   51.0,  4396,  18.1, 0.580 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   54.0,  4436,  19.1, 0.583 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   57.0,  4476,  20.0, 0.589 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   60.0,  4516,  20.9, 0.597 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   63.0,  4556,  21.6, 0.607 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   66.0,  4595,  22.3, 0.619 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   69.0,  4635,  22.9, 0.633 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   72.0,  4675,  23.5, 0.650 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   75.0,  4715,  23.9, 0.669 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   78.0,  4755,  24.4, 0.690 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   81.0,  4795,  24.7, 0.713 },   // rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   84.0,  4834,  25.0, 0.739 },   // hood 25.0 clamped, tof extrapolated, rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   87.0,  4874,  25.0, 0.767 },   // extrapolated, hood 25.3 clamped, tof extrapolated, rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   90.0,  4914,  25.0, 0.797 },   // extrapolated, hood 25.5 clamped, tof extrapolated, rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   93.0,  4954,  25.0, 0.829 },   // extrapolated, hood 25.6 clamped, tof extrapolated, rpm = line 13.27/in + 3719 (by hand 2026-12-10)
-        {   96.0,  4994,  25.0, 0.863 },   // extrapolated, hood 25.7 clamped, tof extrapolated, rpm = line 13.27/in + 3719 (by hand 2026-12-10)
+        {   12.0, 10.571,  90.0, 0.739 },   // extrapolated, hood 94.0 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 held at 24 in value (by hand 2026-12-10)
+        {   15.0, 10.571,  90.0, 0.713 },   // extrapolated, hood 91.6 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 held at 24 in value (by hand 2026-12-10)
+        {   18.0, 10.571,  89.4, 0.690 },   // extrapolated, tof extrapolated, speed = line 0.03474/in + 9.736 held at 24 in value (by hand 2026-12-10)
+        {   21.0, 10.571,  87.2, 0.669 },   // extrapolated, tof extrapolated, speed = line 0.03474/in + 9.736 held at 24 in value (by hand 2026-12-10)
+        {   24.0, 10.571,  85.2, 0.650 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   27.0, 10.676,  83.3, 0.633 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   30.0, 10.781,  81.5, 0.619 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   33.0, 10.883,  79.9, 0.607 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   36.0, 10.988,  78.3, 0.597 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   39.0, 11.092,  76.8, 0.589 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   42.0, 11.197,  75.5, 0.583 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   45.0, 11.302,  74.2, 0.580 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   48.0, 11.407,  73.0, 0.579 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   51.0, 11.509,  71.9, 0.580 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   54.0, 11.613,  70.9, 0.583 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   57.0, 11.718,  70.0, 0.589 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   60.0, 11.823,  69.1, 0.597 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   63.0, 11.928,  68.4, 0.607 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   66.0, 12.030,  67.7, 0.619 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   69.0, 12.134,  67.1, 0.633 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   72.0, 12.239,  66.5, 0.650 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   75.0, 12.344,  66.1, 0.669 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   78.0, 12.449,  65.6, 0.690 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   81.0, 12.553,  65.3, 0.713 },   // speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   84.0, 12.655,  65.0, 0.739 },   // hood 65.0 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   87.0, 12.760,  65.0, 0.767 },   // extrapolated, hood 64.7 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   90.0, 12.865,  65.0, 0.797 },   // extrapolated, hood 64.5 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   93.0, 12.970,  65.0, 0.829 },   // extrapolated, hood 64.4 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
+        {   96.0, 13.074,  65.0, 0.863 },   // extrapolated, hood 64.3 clamped, tof extrapolated, speed = line 0.03474/in + 9.736 (by hand 2026-12-10)
     };
     // END GENERATED SHOT_TABLE
 
-    // V2's table.  Until V2 is calibrated it is worked out from V1's: the same flywheel SURFACE speed, so
-    // RPM x (V1 diameter / V2 diameter), with hood and flight time unchanged.  Only a starting point: the
-    // new feed and hood may launch the ball differently.  `python tools/shotcal.py --flywheel v2` replaces it.
-    private static final double FLYWHEEL_DIAMETER_V1_MM = 50;
-    private static final double FLYWHEEL_DIAMETER_V2_MM = 72;
+    // V2's table.  Until V2 is calibrated it is a copy of V1's (2026-12-30): same wheel speed, hood and flight
+    // time.  Only a starting point: the new feed and hood may launch the ball differently.
+    // `python tools/shotcal.py --flywheel v2` replaces it.
     // BEGIN GENERATED V2 SHOT_TABLE
-    private static final double[][] SHOT_TABLE_V2 =
-            scaleRpm(SHOT_TABLE_V1, FLYWHEEL_DIAMETER_V1_MM / FLYWHEEL_DIAMETER_V2_MM);
+    private static final double[][] SHOT_TABLE_V2 = {
+        {   12.0, 10.571,  90.0, 0.739 },
+        {   15.0, 10.571,  90.0, 0.713 },
+        {   18.0, 10.571,  89.4, 0.690 },
+        {   21.0, 10.571,  87.2, 0.669 },
+        {   24.0, 10.571,  85.2, 0.650 },
+        {   27.0, 10.676,  83.3, 0.633 },
+        {   30.0, 10.781,  81.5, 0.619 },
+        {   33.0, 10.883,  79.9, 0.607 },
+        {   36.0, 10.988,  78.3, 0.597 },
+        {   39.0, 11.092,  76.8, 0.589 },
+        {   42.0, 11.197,  75.5, 0.583 },
+        {   45.0, 11.302,  74.2, 0.580 },
+        {   48.0, 11.407,  73.0, 0.579 },
+        {   51.0, 11.509,  71.9, 0.580 },
+        {   54.0, 11.613,  70.9, 0.583 },
+        {   57.0, 11.718,  70.0, 0.589 },
+        {   60.0, 11.823,  69.1, 0.597 },
+        {   63.0, 11.928,  68.4, 0.607 },
+        {   66.0, 12.030,  67.7, 0.619 },
+        {   69.0, 12.134,  67.1, 0.633 },
+        {   72.0, 12.239,  66.5, 0.650 },
+        {   75.0, 12.344,  66.1, 0.669 },
+        {   78.0, 12.449,  65.6, 0.690 },
+        {   81.0, 12.553,  65.3, 0.713 },
+        {   84.0, 12.655,  65.0, 0.739 },
+        {   87.0, 12.760,  65.0, 0.767 },
+        {   90.0, 12.865,  65.0, 0.797 },
+        {   93.0, 12.970,  65.0, 0.829 },
+        {   96.0, 13.074,  65.0, 0.863 },
+    };
     // END GENERATED V2 SHOT_TABLE
 
     /** The table in use. */
     private static final double[][] SHOT_TABLE = isV2() ? SHOT_TABLE_V2 : SHOT_TABLE_V1;
-
-    /** A copy of a shot table with every RPM multiplied by scale. */
-    private static double[][] scaleRpm(double[][] table, double scale) {
-        double[][] out = new double[table.length][];
-        for (int i = 0; i < table.length; i++) {
-            out[i] = table[i].clone();
-            out[i][1] *= scale;
-        }
-        return out;
-    }
 
     // Number of iterations used to converge the shoot-on-the-move solution.
     private static final int LEAD_ITERATIONS = 3;
@@ -484,7 +520,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     // Setpoints
     private double targetRPM        = 0;
-    private double targetHoodDeg    = HOOD_MIN_DEG;
+    private double targetHoodDeg    = HOOD_MAX_DEG;
     private double targetTurretRad  = 0;
     private double actualRPM        = 0;
     private double actualTurretRad  = 0;
@@ -514,7 +550,7 @@ public class ShooterSubsystem extends SubsystemBase {
     private double  poseAgeMs = 0, poseUpdateMs = 0;
     private boolean flywheelInhibited   = false; // tuning: TRACKING without the flywheel
     private boolean manualShot = false;          // TRACKING with these instead of the table (trackManualShot())
-    private double  manualShotRPM = 0, manualShotHoodDeg = HOOD_MIN_DEG;
+    private double  manualShotRPM = 0, manualShotHoodDeg = HOOD_MAX_DEG;
     private final ElapsedTime turretTimer = new ElapsedTime();
 
     // Static: the hub keeps the encoder count between opmodes, so one homing lasts until the app
@@ -550,7 +586,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     // Latest solution (also computed when not tracking, for telemetry and tuning)
     private double distance         = 0;
-    private Shot   shot             = new Shot(0, 0, 0, HOOD_MIN_DEG);
+    private Shot   shot             = new Shot(0, 0, 0, HOOD_MAX_DEG);
     private double turretX          = 0;    // turret pivot, field coordinates
     private double turretY          = 0;
 
@@ -561,7 +597,7 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     public void init() {
-        targetHoodDeg = HOOD_MAX_DEG;
+        targetHoodDeg = HOOD_MIN_DEG;
         ServoSettings servoSettings = new ServoSettings();
         servoSettings.load();
         hoodServoA = servoSettings.get(ServoSettings.Item.HOOD_A);
@@ -592,7 +628,7 @@ public class ShooterSubsystem extends SubsystemBase {
                 ? opMode.hardwareMap.voltageSensor.iterator().next() : null;
         readVolts();
 
-        // Move the hood to its minimum angle now, rather than waiting for the first periodic() after start.
+        // Move the hood to its flattest angle now, rather than waiting for the first periodic() after start.
         hood.setPosition(hoodAngleToServo(targetHoodDeg));
 
         idle();
@@ -663,10 +699,10 @@ public class ShooterSubsystem extends SubsystemBase {
         if (shooting.getAsBoolean() && !isReady()) {
             opMode.telemetry.addData("BLOCKED", blockedReason());
         }
-        // Flywheel  2600 T/A 2580 rpm  hood 14.0  (T/A = target / actual; how the speed is held)
-        opMode.telemetry.addData("Flywheel " + FLYWHEEL_VERSION, "%4.0f T/A %4.0f rpm  pwr %.2f  hood %4.1f  %s",
-                targetRPM, getActualRPM(), flywheelPower, targetHoodDeg,
-                ramping ? String.format(Locale.US, "RAMP %.0f", commandRPM) : boosting ? "BOOST" : "");
+        // Flywheel V1  10.57 T/A 10.52 m/s  hood 76.0  (wheel speed, target / actual; hood from horizontal)
+        opMode.telemetry.addData("Flywheel " + FLYWHEEL_VERSION, "%5.2f T/A %5.2f m/s  pwr %.2f  hood %4.1f  %s",
+                getTargetSpeed(), getActualSpeed(), flywheelPower, targetHoodDeg,
+                ramping ? String.format(Locale.US, "RAMP %.1f", rpmToSpeed(commandRPM)) : boosting ? "BOOST" : "");
         // Turret target / actual (deg from its zero).  Turret enabled: want = the angle it would like
         // (before the soft limits), then FLIP (a 360 under way), LIMIT (shooting past a limit: the
         // chassis turns the rest) or turret aims.  Disabled: aim = how far the chassis must turn.
@@ -705,13 +741,13 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     /**
-     * TRACKING with the RPM and hood given here instead of the shot table's: the aim still follows the
+     * TRACKING with the wheel speed (m/s) and hood given here instead of the shot table's: the aim still follows the
      * goal (Shooter Calibration).  Call it again to change them; track() goes back to the table.
      */
-    public void trackManualShot(double rpm, double hoodDeg) {
+    public void trackManualShot(double speedMps, double hoodDeg) {
         mode = Mode.TRACKING;
         manualShot        = true;
-        manualShotRPM     = rpm;
+        manualShotRPM     = speedToRpm(speedMps);
         manualShotHoodDeg = hoodDeg;
     }
 
@@ -725,10 +761,10 @@ public class ShooterSubsystem extends SubsystemBase {
         turretHoldRate = 0;
     }
 
-    /** Fixed shot, for tuning and as a fallback if odometry is lost. */
-    public void setManual(double rpm, double hoodDeg, double turretRad) {
+    /** Fixed shot (wheel speed m/s, hood deg from horizontal), for tuning and as a fallback if odometry is lost. */
+    public void setManual(double speedMps, double hoodDeg, double turretRad) {
         mode            = Mode.MANUAL;
-        targetRPM       = rpm;
+        targetRPM       = speedToRpm(speedMps);
         targetHoodDeg   = hoodDeg;
         if (turretRad != targetTurretRad) turretIntegral = 0;
         targetTurretRad = turretRad;
@@ -867,7 +903,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     /**
      * Why isReady() is false, with the numbers: every check that is failing now, e.g.
-     * "speed 3650/4125 (-475, tol 400)  chassis aim 12.3 deg (tol 10)".  Null when ready.
+     * "speed 9.56/10.80 m/s (-1.24, tol 0.52)  chassis aim 12.3 deg (tol 10)".  Null when ready.
      * Mirrors isReady() check by check; keep the two in step.
      */
     public String blockedReason() {
@@ -875,11 +911,10 @@ public class ShooterSubsystem extends SubsystemBase {
         StringBuilder sb = new StringBuilder();
         if (mode == Mode.IDLE) sb.append("shooter IDLE  ");
         if (isHoming()) sb.append("turret HOMING  ");
-        if (targetRPM <= 0) sb.append("no target rpm  ");
+        if (targetRPM <= 0) sb.append("no target speed  ");
         if (!isAtSpeed()) {
-            double err = getActualRPM() - targetRPM;
-            sb.append(String.format(Locale.US, "speed %.0f/%.0f (%+.0f, tol %.0f)%s  ",
-                    getActualRPM(), targetRPM, err, RPM_TOLERANCE, ramping ? " RAMP" : ""));
+            sb.append(String.format(Locale.US, "speed %.2f/%.2f m/s (%+.2f, tol %.2f)%s  ",
+                    getActualSpeed(), getTargetSpeed(), getActualSpeed() - getTargetSpeed(), rpmToSpeed(RPM_TOLERANCE), ramping ? " RAMP" : ""));
         }
         if (TURRET_ENABLED) {
             double turretErr = Math.toDegrees(targetTurretRad - getactualTurretRad());
@@ -928,11 +963,11 @@ public class ShooterSubsystem extends SubsystemBase {
     }
 
     /**
-     * The shot table's flywheel RPM (with SHOT_RPM_SCALE) and hood angle for this loop's distance,
+     * The shot table's wheel speed (m/s, with SHOT_SPEED_SCALE) and hood angle for this loop's distance,
      * exactly what track() would set; worked out every loop in any mode (Shooter Calibration uses
      * it as a starting point).  Beyond the table's ends it is the end row (see tableMin/MaxDist).
      */
-    public double getTableRPM()     { return shot.rpm; }
+    public double getTableSpeed()   { return rpmToSpeed(shot.rpm); }
     public double getTableHoodDeg() { return shot.hoodDeg; }
     public static double tableMinDist() { return SHOT_TABLE[0][0]; }
     public static double tableMaxDist() { return SHOT_TABLE[SHOT_TABLE.length - 1][0]; }
@@ -946,10 +981,9 @@ public class ShooterSubsystem extends SubsystemBase {
         return actualRPM;
     }
 
-    /** Same as getActualRPM() (kept for the calibration opmode). */
-    public double getMeasuredRPM() {
-        return actualRPM;
-    }
+    /** Wheel speed (m/s) read this loop, and its target. */
+    public double getActualSpeed() { return rpmToSpeed(getActualRPM()); }
+    public double getTargetSpeed() { return rpmToSpeed(targetRPM); }
 
     /** The goal being aimed at: the alliance goal nearer the robot (always on the robot's side). */
     public Pose getGoal() {
@@ -970,6 +1004,7 @@ public class ShooterSubsystem extends SubsystemBase {
     public double getIntegralPower()   { return integralPower; }
     /** Battery volts, read every VOLTS_PERIOD_S (used for the flywheel's voltage compensation). */
     public double getBatteryVolts()    { return volts; }
+    /** Degrees from horizontal. */
     public double getTargetHoodDeg()   { return targetHoodDeg; }
     public double getTargetTurretRad() { return targetTurretRad; }
 
@@ -1017,7 +1052,7 @@ public class ShooterSubsystem extends SubsystemBase {
         }
 
         distance = dist;
-        shot = new Shot(aimX, aimY, row[1] * SHOT_RPM_SCALE, row[2]);
+        shot = new Shot(aimX, aimY, speedToRpm(row[1] * SHOT_SPEED_SCALE), row[2]);
         turretX = tx;
         turretY = ty;
     }
@@ -1599,8 +1634,8 @@ public class ShooterSubsystem extends SubsystemBase {
         return new InstantCommand(this::idle, this);
     }
 
-    public Command manualCommand(double rpm, double hoodDeg, double turretRad) {
-        return new InstantCommand(() -> setManual(rpm, hoodDeg, turretRad), this);
+    public Command manualCommand(double speedMps, double hoodDeg, double turretRad) {
+        return new InstantCommand(() -> setManual(speedMps, hoodDeg, turretRad), this);
     }
 
     /**

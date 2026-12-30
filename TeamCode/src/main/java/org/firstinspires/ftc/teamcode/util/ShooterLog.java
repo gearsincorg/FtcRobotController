@@ -48,9 +48,11 @@ import java.util.Locale;
  *   intake_mode       INTAKING / FULL / EJECTING / PASS / SPINUP / SHOOTING / CLEARING
  *   gate_pos          gate servo position commanded;  gate_open: it is the open position
  *   balls             ball count;  shoot_held: fire held
- *   dist_in, hood_deg, aim_err_deg   distance to the aim point, hood target, chassis aim error
+ *   dist_in, hood_horiz_deg, aim_err_deg   distance to the aim point, hood target (degrees from horizontal; logs
+ *                     from before 2026-12-30 have hood_deg, degrees from vertical), chassis aim error
  *   volts             battery, as the shooter's speed loop uses it (read every 0.25 s; not in the bulk read)
  *   power, ff_power, i_power   flywheel motor power sent, and its feedforward and integral parts
+ *   wheel_mm          flywheel diameter: wheel speed (m/s) = pi x wheel_mm x RPM / 60000
  *   tur_target, tur_actual, tur_want   turret degrees from its zero (want: before the soft limits)
  *   tur_power, tur_p .. tur_ff         turret power sent, and its P, I, D, Ks and Kv parts
  *   tur_rate_trans, tur_rate_rot       rad/s the target moves from driving past the goal / chassis turning
@@ -102,9 +104,9 @@ public class ShooterLog {
 
     private static final String HEADER_TINY = "t_s,dt_ms,shooter_mode,target_rpm,command_rpm,actual_rpm,rpm_err,"
             + "ramping,boosting,at_speed,ready,blocked,intake_mode,gate_pos,gate_open,balls,shoot_held,"
-            + "dist_in,hood_deg,aim_err_deg,volts,power,ff_power,i_power,"
+            + "dist_in,hood_horiz_deg,aim_err_deg,volts,power,ff_power,i_power,"
             + "sched_ms,drive_ms,shooter_ms,intake_ms,vision_ms,tel_ms,sh_read_ms,sh_out_ms,in_read_ms,in_out_ms,cpu_c,cpu_mhz,gc_n,gc_ms,cam_fps,"
-            + "intake_power,intake_tps,intake_amps,transfer_power,transfer_tps,auto_eject,slots_raw";
+            + "intake_power,intake_tps,intake_amps,transfer_power,transfer_tps,auto_eject,slots_raw,wheel_mm";
     private static final String HEADER_FULL = HEADER_TINY + ","
             + "tur_target,tur_actual,tur_want,tur_power,tur_p,tur_i,tur_d,tur_ks,tur_ff,"
             + "tur_rate_trans,tur_rate_rot,tur_flip,x,y,heading_deg,vx,vy,omega,pose_age_ms,pose_update_ms,log_ms,"
@@ -175,9 +177,10 @@ public class ShooterLog {
                 LoopProfiler.get(LoopProfiler.Phase.SH_READ), LoopProfiler.get(LoopProfiler.Phase.SH_OUT),
                 LoopProfiler.get(LoopProfiler.Phase.IN_READ), LoopProfiler.get(LoopProfiler.Phase.IN_OUT),
                 health.cpuC(), health.cpuMhz(), health.gcCount(), health.gcMs(), health.camFps());
-        line += String.format(Locale.US, ",%.2f,%.0f,%.2f,%.2f,%.0f,%d,%s",
+        line += String.format(Locale.US, ",%.2f,%.0f,%.2f,%.2f,%.0f,%d,%s,%.0f",
                 intake.getIntakePower(), intake.getIntakeTps(), intake.getIntakeAmps(),
-                intake.getTransferPower(), intake.getTransferTps(), b(intake.isAutoEjecting()), intake.rawPattern());
+                intake.getTransferPower(), intake.getTransferTps(), b(intake.isAutoEjecting()), intake.rawPattern(),
+                ShooterSubsystem.FLYWHEEL_DIAMETER_MM);
         if (mode == Mode.FULL_LOG) line += fullColumns(shooter, drive, vision);
         try {
             out.write(line);
