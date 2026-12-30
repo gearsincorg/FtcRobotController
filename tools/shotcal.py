@@ -14,7 +14,11 @@ to /sdcard/FIRST/shooter_cal.csv on the Control Hub.  This tool:
   4. prints the table and the spread within each bin, and rewrites the lines between
      "// BEGIN GENERATED SHOT_TABLE" and "// END GENERATED SHOT_TABLE" in ShooterSubsystem.java.
 
-Usage:  python tools/shotcal.py [--csv FILE] [--dry-run] [--fit [--degree 2|3]]
+Usage:  python tools/shotcal.py [--flywheel v1|v2] [--csv FILE] [--dry-run] [--fit [--degree 2|3]]
+
+Each shooter has its own data file and table: V1 shooter_cal.csv -> SHOT_TABLE_V1, V2 shooter_cal_v2.csv ->
+SHOT_TABLE_V2 (between the "GENERATED V2 SHOT_TABLE" markers).  --flywheel says which; without it, the
+one FLYWHEEL_VERSION in ShooterSubsystem.java is set to.
 
 --fit replaces step 3: RPM, hood and flight time are each fitted to distance (least squares, a line by
 default), and the table gets a row every 3 in from 12 to 96 in, extrapolating past the measured shots
@@ -52,7 +56,11 @@ BIN_IN = 3.0        # shots whose distances round to the same multiple of this m
 # fit through these (TOF_DEGREE; one point: scaled from it).  Rows outside the timed distances are marked
 # "tof extrapolated".  2026-12-09 (replaces 2026-11-29's 45 in 0.69 s, 78 in 0.72 s): ground range to
 # the goal, timed by hand.
-MEASURED_TOF = [(24.0, 0.65), (45.0, 0.58), (83.0, 0.73)]
+MEASURED_TOF_BY_VERSION = {
+    "v1": [(24.0, 0.65), (45.0, 0.58), (83.0, 0.73)],
+    "v2": [],       # none timed yet: V2 takes the flight times of the table it replaces, or V1's
+}
+MEASURED_TOF = MEASURED_TOF_BY_VERSION["v1"]    # set by use_flywheel()
 # Degree of the flight-time fit (2 = quadratic: the flight is longest close in, where the shot is a
 # lob, and far out), lowered to (number of timed distances - 1) when there are fewer points.  Kept
 # separate from --degree so a straight-line RPM / hood fit doesn't flatten the flight times.
@@ -65,6 +73,30 @@ COLUMNS = ["time", "goal", "set_dist", "set_angle", "x", "y", "heading_deg", "di
 def fail(msg):
     print("shotcal: " + msg, file=sys.stderr)
     sys.exit(1)
+
+
+TABLE_NAME = "SHOT_TABLE_V1"
+VERSION = "v1"
+
+
+def use_flywheel(version):
+    """Point the file names, markers and flight times at one shooter's (v1 is what they start as)."""
+    global LOCAL_CSV, HUB_CSV, BEGIN, END, TABLE_NAME, VERSION, MEASURED_TOF
+    VERSION = version
+    MEASURED_TOF = MEASURED_TOF_BY_VERSION[version]
+    if version == "v2":
+        LOCAL_CSV = ROOT / "tools/shooter_cal_v2.csv"
+        HUB_CSV = "/sdcard/FIRST/shooter_cal_v2.csv"
+        BEGIN = "// BEGIN GENERATED V2 SHOT_TABLE"
+        END = "// END GENERATED V2 SHOT_TABLE"
+        TABLE_NAME = "SHOT_TABLE_V2"
+
+
+def source_flywheel():
+    m = re.search(r"\bFLYWHEEL_VERSION\s*=\s*FlywheelVersion\.(V[12])\s*;", SHOOTER.read_text(encoding="utf-8"))
+    if not m:
+        fail(f"{SHOOTER.name}: can't find FLYWHEEL_VERSION; use --flywheel")
+    return m.group(1).lower()
 
 
 def find_adb():
@@ -157,6 +189,10 @@ def read_current_table(text):
         nums = [float(x) for x in m.group(1).split(",") if x.strip()]
         if len(nums) == 4:
             rows.append(nums)
+    if not rows and VERSION == "v2":    # V2 not calibrated yet: its table is worked out from V1's
+        v1 = text.split("// BEGIN GENERATED SHOT_TABLE", 1)[1].split("// END GENERATED SHOT_TABLE", 1)[0]
+        rows = [[float(x) for x in m.group(1).split(",")] for m in re.finditer(r"\{([^{}]*)\}", v1)
+                if m.group(1).count(",") == 3]
     return rows
 
 
@@ -267,6 +303,10 @@ def tof_extrapolated(d):
 
 def java_const(text, name):
     # A number, or simple arithmetic on numbers (e.g. FLYWHEEL_GEAR_RATIO = 4.0 / 3.0).
+    # byVersion(V1 value, V2 value) gives the one for the shooter being calibrated.
+    m = re.search(r"\b" + name + r"\s*=\s*byVersion\(([-0-9.+*/ ]+),([-0-9.+*/ ]+)\)\s*;", text)
+    if m:
+        return float(eval(m.group(2 if VERSION == "v2" else 1).strip(), {"__builtins__": {}}))
     m = re.search(r"\b" + name + r"\s*=\s*([-0-9.+*/() ]+?)\s*;", text)
     if not m:
         fail(f"{SHOOTER.name}: can't find {name}")
@@ -318,7 +358,7 @@ def fit_table(points, text, degree):
 
 
 def table_java(rows, indent):
-    lines = [f"{indent}private static final double[][] SHOT_TABLE = {{"]
+    lines = [f"{indent}private static final double[][] {TABLE_NAME} = {{"]
     for r in rows:
         note = f"   // {r['note']}" if r.get("note") else ""
         lines.append(f"{indent}    {{ {r['dist']:6.1f}, {r['rpm']:5.0f}, {r['hood']:5.1f}, {r['tof']:.3f} }},{note}")
@@ -331,15 +371,19 @@ def main():
     ap.add_argument("--csv", type=Path, help="use this local CSV instead of pulling from the hub")
     ap.add_argument("--dry-run", action="store_true", help="print the table, don't change the source")
     ap.add_argument("--push", action="store_true",
-                    help="copy tools/shooter_cal.csv (after editing it) back to the hub, and stop")
+                    help="copy the local CSV (after editing it) back to the hub, and stop")
     ap.add_argument("--fit", action="store_true",
                     help=f"fill {FIT_MIN:.0f}-{FIT_MAX:.0f} in every {FIT_STEP:.0f} in from a least-squares fit "
                          "(extrapolates past the measured range)")
     ap.add_argument("--degree", type=int, default=1, choices=[1, 2, 3],
                     help="--fit: 1 = straight line (default, safest to extrapolate), 2 = curve, 3 = cubic "
                          "(follows the data closely, but bends sharply past the measured range)")
+    ap.add_argument("--flywheel", choices=["v1", "v2"],
+                    help="which shooter's data and table (default: FLYWHEEL_VERSION in ShooterSubsystem.java)")
     args = ap.parse_args()
 
+    use_flywheel(args.flywheel or source_flywheel())
+    print(f"Flywheel {VERSION.upper()}: {LOCAL_CSV.name} -> {TABLE_NAME}")
     if args.push:
         push()
         return

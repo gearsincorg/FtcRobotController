@@ -58,6 +58,9 @@ import java.util.Locale;
  * Rows are written to /sdcard/FIRST/shooter_cal.csv on the hub.  On the PC, `python tools/shotcal.py`
  * pulls that file and rewrites SHOT_TABLE in ShooterSubsystem.java.
  *
+ * Each shooter has its own file and table (ShooterSubsystem.FLYWHEEL_VERSION): V1's file is shooter_cal.csv, V2's is
+ * shooter_cal_v2.csv (same columns).  The Flywheel line shows which one this build is for.
+ *
  * The pose carries on from where the last opmode left the robot, including being rolled by hand since
  * (as teleop does; the init "Start pose" line shows it).  With no saved pose (the app has just started)
  * it starts at CAL_START_POSE.  If the robot was lifted, put it at CAL_START_POSE and press Touchpad +
@@ -112,7 +115,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     // Points closer than this to a wall (half a robot) are off the field.
     private static final double FIELD_MARGIN = 9;
 
-    private static final String CSV_NAME = "shooter_cal.csv";
+    private static final String CSV_NAME = ShooterSubsystem.isV2() ? "shooter_cal_v2.csv" : "shooter_cal.csv";
     private static final String BACKUP_TAG = ".bak-";       // backups: shooter_cal.csv.bak-yyyyMMdd-HHmmss
     private static final int    MAX_BACKUPS = 5;
     // Columns: rpm and hood_deg are the settings of the shot; rpm_meas is the measured flywheel speed

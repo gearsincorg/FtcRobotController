@@ -67,14 +67,33 @@ public class ShooterSubsystem extends SubsystemBase {
     // ##  Re-deploy after changing one.  "Match" = the setting for a match.
     // #########################################################################
 
+    // ---- FLYWHEEL_VERSION ------------------ Match: the shooter on the robot
+    //  V1    : the original shooter.
+    //  V2    : the new shooter (72 mm flywheel, 1:1 drive; 2026-12-30).
+    //  Picks every byVersion(V1 value, V2 value) setting (search for byVersion:
+    //  flywheel, hood, transfer), the shot table (SHOT_TABLE_V1 / _V2), the saved
+    //  hood points and Shooter Calibration's data file.
+    public enum FlywheelVersion { V1, V2 }
+    public static final FlywheelVersion FLYWHEEL_VERSION = FlywheelVersion.V1;
+
+    // ---- TURRET_MOTOR_OFF -------------------------------------- Match: false
+    //  true  : the turret motor never gets any power, not even to hold its
+    //          position, and the chassis aims (TURRET_ENABLED is false).  Fix the
+    //          turret at its zero (straight backwards) by hand.
+    //  false : the turret motor works.
+    //  Now: off with V2 (first tests, 2026-12-30), on with V1.
+    public static final boolean TURRET_MOTOR_OFF  = byVersion(false, true);
+
     // ---- TURRET_ENABLED ----------------------------------------- Match: true
+    //  Always false while TURRET_MOTOR_OFF.  Set it to false to stop the turret
+    //  aiming but keep its motor holding it at 0.
     //  true  : the turret aims the shooter and the driver controls the heading,
     //          except while shooting with the turret at a soft limit (then the
     //          chassis turns the rest).  isReady() checks the turret is on
     //          target and can reach it.
     //  false : the turret is held at 0 (backwards) and the chassis turns to aim
     //          instead; isReady() checks the heading (if setRequireChassisAim).
-    public static final boolean TURRET_ENABLED    = true;
+    public static final boolean TURRET_ENABLED    = !TURRET_MOTOR_OFF;
 
     // ---- TURRET_SIMULATED -------------------------------------- Match: false
     //  true  : the turret motor and hood servo are still commanded, but the
@@ -98,8 +117,14 @@ public class ShooterSubsystem extends SubsystemBase {
     // ##  END OF FEATURE SWITCHES
     // #########################################################################
 
+    /** The V1 or the V2 value of a setting, whichever FLYWHEEL_VERSION says. */
+    public static double  byVersion(double v1, double v2)   { return isV2() ? v2 : v1; }
+    public static int     byVersion(int v1, int v2)         { return isV2() ? v2 : v1; }
+    public static boolean byVersion(boolean v1, boolean v2) { return isV2() ? v2 : v1; }
+    public static boolean isV2() { return FLYWHEEL_VERSION == FlywheelVersion.V2; }
+
     // == Shot table ==========================================================
-    // Multiplies every RPM read from SHOT_TABLE (the table itself is unchanged).
+    // Multiplies every RPM read from the shot table in use (the table itself is unchanged).
     public static final double SHOT_RPM_SCALE = 1.0;
 
     // == Field targets ========================================================
@@ -246,7 +271,7 @@ public class ShooterSubsystem extends SubsystemBase {
     // the motor's free speed.
     public static final double MOTOR_TICKS_PER_REV  = 28;
     public static final double MOTOR_FREE_RPM       = 5500;
-    public static final double FLYWHEEL_GEAR_RATIO  = 4.0 / 3.0;
+    public static final double FLYWHEEL_GEAR_RATIO  = byVersion(4.0 / 3.0, 1.0);
 
     /** Flywheel RPM -> motor encoder ticks/s (what setVelocity takes). */
     public static double rpmToTicksPerSec(double flywheelRpm) {
@@ -261,7 +286,7 @@ public class ShooterSubsystem extends SubsystemBase {
 
     /** Flywheel speed with the motor at its free speed (no load); nothing can be asked above this. */
     public static final double FLYWHEEL_MAX_RPM = MOTOR_FREE_RPM * FLYWHEEL_GEAR_RATIO;
-    private static final double RPM_TOLERANCE          = 200;   // isAtSpeed(): within this of the target (was 400; 400 tried 2026-12-27 17:24: no SPINUP in a volley, but the last balls were shot 240-385 RPM low and accuracy dropped, and balls still hung)
+    private static final double RPM_TOLERANCE          = byVersion(200, 200);   // isAtSpeed(): within this of the target (was 400; 400 tried 2026-12-27 17:24: no SPINUP in a volley, but the last balls were shot 240-385 RPM low and accuracy dropped, and balls still hung)
     private static final double FLYWHEEL_IDLE_POWER    = 0.0;
 
     // Speed control: our own loop, run once per robot loop in periodic(), with the motor in
@@ -293,11 +318,13 @@ public class ShooterSubsystem extends SubsystemBase {
     // so the noise kept tripping boost (hunting).  Logs from earlier that day (before the battery
     // swap and emptying the transfer) needed 7.1-7.6 V at 4400 RPM and, at 14:51, 9.1 V, so check
     // this against the next logs.
+    // V2 (2026-12-30) is an ESTIMATE until it has been run: the same KS, and V1's KV per MOTOR RPM (x 4/3, since V2
+    // is 1:1).  Get the real pair from the KS / KV fit `python tools/shotlog.py` prints.
     private static final double NOMINAL_VOLTS          = 12.0;
-    private static final double FLYWHEEL_KS            = 3.14;    // volts (the line's offset, not a true stiction value)
-    private static final double FLYWHEEL_KV            = 0.00136;  // volts per flywheel RPM
-    private static final double FLYWHEEL_KP            = 0.0005;  // power per RPM of error (10% per 200 RPM)
-    private static final double FLYWHEEL_KI            = 0.0003;  // power per RPM*s of error
+    private static final double FLYWHEEL_KS            = byVersion(3.14, 3.14);        // volts (the line's offset, not a true stiction value)
+    private static final double FLYWHEEL_KV            = byVersion(0.00136, 0.00181);  // volts per flywheel RPM
+    private static final double FLYWHEEL_KP            = byVersion(0.0005, 0.0005);    // power per RPM of error (10% per 200 RPM)
+    private static final double FLYWHEEL_KI            = byVersion(0.0003, 0.0003);    // power per RPM*s of error
     private static final double FLYWHEEL_I_MAX_POWER   = 0.15;    // integral limit (power)
     private static final double FLYWHEEL_I_ZONE_RPM    = 300;     // integral builds only this near the command
     private static final double MIN_VOLTS              = 8.0;     // floor for the compensation (bad reading)
@@ -329,7 +356,7 @@ public class ShooterSubsystem extends SubsystemBase {
     // ramping.  Once running, speed changes are not ramped.  Tune RAMP_RPM_PER_S up until the belt
     // just starts to slip, then back off.
     private static final double RAMP_START_RPM         = 300;
-    private static final double RAMP_RPM_PER_S         = 4000;
+    private static final double RAMP_RPM_PER_S         = byVersion(4000, 4000);
     private static final double RAMP_MAX_LEAD_RPM      = 1000;
 
     // == Hood ================================================================
@@ -337,11 +364,11 @@ public class ShooterSubsystem extends SubsystemBase {
     // (linear) angle -> servo position conversion; the hood is limited to the range between them.
     // hoodAngleToServo() is the only place that knows about servo positions.
     // HOOD_SERVO_A / _B are only the defaults: values saved on the hub with the Servo Tune opmode
-    // (ServoSettings) replace them, loaded in init().
-    public  static final double HOOD_ANGLE_A_DEG = 0;
-    public  static final double HOOD_SERVO_A     = 0.64;
-    public  static final double HOOD_ANGLE_B_DEG = 25;
-    public  static final double HOOD_SERVO_B     = 0.96;
+    // (ServoSettings) replace them, loaded in init(); V1 and V2 points are saved separately.
+    public  static final double HOOD_ANGLE_A_DEG = byVersion(0.0, 0.0);
+    public  static final double HOOD_SERVO_A     = byVersion(0.64, 0.64);   // V2: V1's until measured
+    public  static final double HOOD_ANGLE_B_DEG = byVersion(25.0, 25.0);
+    public  static final double HOOD_SERVO_B     = byVersion(0.96, 0.96);   // V2: V1's until measured
     public  static final double HOOD_MIN_DEG     = Math.min(HOOD_ANGLE_A_DEG, HOOD_ANGLE_B_DEG);
     public  static final double HOOD_MAX_DEG     = Math.max(HOOD_ANGLE_A_DEG, HOOD_ANGLE_B_DEG);
 
@@ -367,7 +394,7 @@ public class ShooterSubsystem extends SubsystemBase {
     // Hood and flight time are unchanged.  Record, data and plots: tools/shotcal_archive/2026-12-10/TESTED.md.
     // Running tools/shotcal.py again overwrites this tested RPM line, so check that record first.
     // BEGIN GENERATED SHOT_TABLE
-    private static final double[][] SHOT_TABLE = {
+    private static final double[][] SHOT_TABLE_V1 = {
         {   12.0,  4038,   0.0, 0.739 },   // extrapolated, hood -4.0 clamped, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
         {   15.0,  4038,   0.0, 0.713 },   // extrapolated, hood -1.6 clamped, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
         {   18.0,  4038,   0.6, 0.690 },   // extrapolated, tof extrapolated, rpm = line 13.27/in + 3719 held at 24 in value (by hand 2026-12-10)
@@ -399,6 +426,29 @@ public class ShooterSubsystem extends SubsystemBase {
         {   96.0,  4994,  25.0, 0.863 },   // extrapolated, hood 25.7 clamped, tof extrapolated, rpm = line 13.27/in + 3719 (by hand 2026-12-10)
     };
     // END GENERATED SHOT_TABLE
+
+    // V2's table.  Until V2 is calibrated it is worked out from V1's: the same flywheel SURFACE speed, so
+    // RPM x (V1 diameter / V2 diameter), with hood and flight time unchanged.  Only a starting point: the
+    // new feed and hood may launch the ball differently.  `python tools/shotcal.py --flywheel v2` replaces it.
+    private static final double FLYWHEEL_DIAMETER_V1_MM = 50;
+    private static final double FLYWHEEL_DIAMETER_V2_MM = 72;
+    // BEGIN GENERATED V2 SHOT_TABLE
+    private static final double[][] SHOT_TABLE_V2 =
+            scaleRpm(SHOT_TABLE_V1, FLYWHEEL_DIAMETER_V1_MM / FLYWHEEL_DIAMETER_V2_MM);
+    // END GENERATED V2 SHOT_TABLE
+
+    /** The table in use. */
+    private static final double[][] SHOT_TABLE = isV2() ? SHOT_TABLE_V2 : SHOT_TABLE_V1;
+
+    /** A copy of a shot table with every RPM multiplied by scale. */
+    private static double[][] scaleRpm(double[][] table, double scale) {
+        double[][] out = new double[table.length][];
+        for (int i = 0; i < table.length; i++) {
+            out[i] = table[i].clone();
+            out[i][1] *= scale;
+        }
+        return out;
+    }
 
     // Number of iterations used to converge the shoot-on-the-move solution.
     private static final int LEAD_ITERATIONS = 3;
@@ -614,7 +664,7 @@ public class ShooterSubsystem extends SubsystemBase {
             opMode.telemetry.addData("BLOCKED", blockedReason());
         }
         // Flywheel  2600 T/A 2580 rpm  hood 14.0  (T/A = target / actual; how the speed is held)
-        opMode.telemetry.addData("Flywheel", "%4.0f T/A %4.0f rpm  pwr %.2f  hood %4.1f  %s",
+        opMode.telemetry.addData("Flywheel " + FLYWHEEL_VERSION, "%4.0f T/A %4.0f rpm  pwr %.2f  hood %4.1f  %s",
                 targetRPM, getActualRPM(), flywheelPower, targetHoodDeg,
                 ramping ? String.format(Locale.US, "RAMP %.0f", commandRPM) : boosting ? "BOOST" : "");
         // Turret target / actual (deg from its zero).  Turret enabled: want = the angle it would like
@@ -629,9 +679,9 @@ public class ShooterSubsystem extends SubsystemBase {
                                                                        Math.toDegrees(turretOverflowRad))
                             : "turret aims");
         } else {
-            opMode.telemetry.addData("Turret", "%4.1f T/A %4.1f  aim %4.1f  CHASSIS aims",
+            opMode.telemetry.addData("Turret", "%4.1f T/A %4.1f  aim %4.1f  CHASSIS aims%s",
                     Math.toDegrees(targetTurretRad), Math.toDegrees(getactualTurretRad()),
-                    Math.toDegrees(getAimError()));
+                    Math.toDegrees(getAimError()), TURRET_MOTOR_OFF ? "  MOTOR OFF" : "");
         }
         // Homing: while it runs and for 5 s after (the result).
         if (isHoming() || (!homeStatus.isEmpty() && homeStatusTimer.seconds() < 5)) {
@@ -1041,6 +1091,7 @@ public class ShooterSubsystem extends SubsystemBase {
      * false, with the reason in getHomeStatus(), if it can't start.
      */
     public boolean rezeroTurret() {
+        if (TURRET_MOTOR_OFF)     return homeRefused("turret motor off (TURRET_MOTOR_OFF)");
         if (homeSensor == null)   return homeRefused("no '" + TURRET_HOME_NAME + "' sensor in the config");
         if (!isHomeCalibrated())  return homeRefused("not calibrated: run Turret Home Cal");
         if (TURRET_SIMULATED)     return homeRefused("turret simulated");
@@ -1054,6 +1105,7 @@ public class ShooterSubsystem extends SubsystemBase {
      * run, to be pasted into the constants.
      */
     public boolean calibrateTurretHome() {
+        if (TURRET_MOTOR_OFF)     return homeRefused("turret motor off (TURRET_MOTOR_OFF)");
         if (homeSensor == null)   return homeRefused("no '" + TURRET_HOME_NAME + "' sensor in the config");
         if (TURRET_SIMULATED)     return homeRefused("turret simulated");
         calUp.clear();
@@ -1483,6 +1535,10 @@ public class ShooterSubsystem extends SubsystemBase {
             if (homeStep != HomeStep.FAST) power = Range.clip(power, -HOME_MAX_POWER, HOME_MAX_POWER);
         } else if ((angle >= TURRET_MAX_RAD && power > 0) || (angle <= TURRET_MIN_RAD && power < 0)) {
             power = 0;
+        }
+        if (TURRET_MOTOR_OFF) {     // in every mode, tuning included
+            power = 0;
+            turretIntegral = 0;
         }
         turretPower = Range.clip(power, -tp.maxPower, tp.maxPower);   // the loop's power, at tp.nominalVolts
         turretMotorPower = Range.clip(turretPower * turretVoltsScale(), -1, 1);
