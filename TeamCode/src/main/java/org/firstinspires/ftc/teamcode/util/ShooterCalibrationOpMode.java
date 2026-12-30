@@ -94,6 +94,9 @@ import java.util.Locale;
  *   D-pad down          : re-zero the turret from its home sensor (IT MOVES BY ITSELF; after START only)
  *   D-pad left          : zero the turret where it is: center it by hand first (during init D-pad left
  *                         alone does it)
+ *
+ * The gamepad LED and the RGB indicators show the ball count as in teleop, in init too (BallCountLeds): red empty,
+ * amber (gamepad) / blue (indicators) some balls, green full.
  */
 @Utility(name = "Shooter Calibration", description = "Shooter tuning")
 public class ShooterCalibrationOpMode extends CommandOpMode {
@@ -177,6 +180,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     private final ElapsedTime        clock     = new ElapsedTime();
     private final ArrayDeque<double[]> speedHistory = new ArrayDeque<>();   // { time (s), measured m/s }
     private VoltageSensor battery;
+    private BallCountLeds ballLeds;             // ball count on the gamepad LED and RGB indicators, as in teleop
     private Shot    lastShot;                   // null until the first shot
     private int     lastBallCount = 0;
     private boolean poseRestored  = false;      // init put back the last opmode's pose
@@ -203,6 +207,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         robot = new BiobuzzRobot(this);
         robot.initialize(25);
         battery = hardwareMap.voltageSensor.iterator().next();
+        ballLeds = new BallCountLeds(hardwareMap, gamepad1, robot.intake);
         // Odometry: carry on from the last opmode's pose, as teleop does (BiobuzzRobot.savedPose).
         poseRestored = robot.restoreSavedPose();
         if (!poseRestored) robot.setStartPose(CAL_START_POSE);
@@ -282,6 +287,11 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
     /** Between INIT and START the scheduler isn't running, so the hand resets are watched here. */
     @Override
     public void initialize_loop() {
+        // The scheduler doesn't run yet, so clear the bulk cache and read the ball sensors here, as teleop does.
+        robot.clearBulkCache();
+        robot.intake.refreshSensors();
+        ballLeds.update();
+
         boolean homeUp = gamepad1.touchpad && gamepad1.dpad_up;
         if (homeUp && !lastInitHomeUp) resetPose();
         lastInitHomeUp = homeUp;
@@ -323,6 +333,7 @@ public class ShooterCalibrationOpMode extends CommandOpMode {
         drive();
         robot.update();
         showTelemetry();
+        ballLeds.update();
     }
 
     // == Driving =============================================================
