@@ -49,7 +49,8 @@ def findPython() {
 
 // Connect ADB to the Control Hub over Wi-Fi so Run/Deploy works without a manual 'adb connect'.
 // Runs before every build (Android Studio's Run button doesn't use Gradle's install tasks), but is
-// harmless: it never fails the build, and skips instantly if the hub isn't reachable or already connected.
+// harmless: it never fails the build, and skips quickly if the hub isn't reachable or already answers.  If the
+// connection is stale (adb lists the hub as offline) it reconnects, and restarts adb if that isn't enough.
 tasks.register('adbConnect') {
     group = 'build'
     description = 'Runs adb connect to the Control Hub (192.168.43.1:5555) if it is reachable'
@@ -85,11 +86,45 @@ tasks.register('adbConnect') {
                 logger.lifecycle("adbConnect: ${hubHost}:${hubPort} not reachable - skipping (not on Control Hub Wi-Fi?).")
                 return
             }
-            def proc = [adb.absolutePath, 'connect', "${hubHost}:${hubPort}"].execute()
-            def out = new StringBuilder()
-            proc.consumeProcessOutput(out, out)
-            proc.waitForOrKill(10000)
-            logger.lifecycle('adbConnect: ' + out.toString().trim())
+            def hub = "${hubHost}:${hubPort}".toString()
+            // Runs one adb command and returns what it printed (cut off after timeoutMs).
+            def runAdb = { int timeoutMs, List args ->
+                def pb = new ProcessBuilder([adb.absolutePath] + args)
+                pb.redirectErrorStream(true)
+                def proc = pb.start()
+                def out = new StringBuffer()
+                def reader = proc.consumeProcessOutputStream(out)
+                proc.waitForOrKill(timeoutMs)
+                reader.join(500)  // not forever: an adb server started by this command can hold the pipe open
+                return out.toString().trim()
+            }
+            // True if the hub really answers.  'adb connect' says "already connected" even when it is offline.
+            def answers = { runAdb(3000, ['-s', hub, 'shell', 'echo', 'hub-ok']).readLines().any { it.trim() == 'hub-ok' } }
+            // After a repair: two good answers 2 s apart, because a new connection can drop straight away.
+            def staysUp = {
+                for (int i = 0; i < 3; i++) {
+                    if (answers()) { Thread.sleep(2000); return answers() }
+                    Thread.sleep(1000)
+                }
+                return false
+            }
+
+            logger.lifecycle('adbConnect: ' + runAdb(10000, ['connect', hub]))
+            if (answers()) { logger.lifecycle('adbConnect: hub is answering.'); return }
+
+            logger.lifecycle('adbConnect: hub is not answering (stale connection?) - reconnecting.')
+            runAdb(5000, ['disconnect', hub])
+            logger.lifecycle('adbConnect: ' + runAdb(10000, ['connect', hub]))
+            if (staysUp()) { logger.lifecycle('adbConnect: reconnected, hub is answering.'); return }
+
+            // Last resort: this also drops any other adb device for a moment.
+            logger.lifecycle('adbConnect: still not answering - restarting adb.')
+            runAdb(5000, ['kill-server'])
+            for (int attempt = 0; attempt < 2; attempt++) {
+                logger.lifecycle('adbConnect: ' + runAdb(10000, ['connect', hub]))
+                if (staysUp()) { logger.lifecycle('adbConnect: adb restarted, hub is answering.'); return }
+            }
+            logger.warn('adbConnect: the hub is on the network but adb gets no answer - the install will probably fail. Power cycle the robot and try again.')
         } catch (Exception e) {
             logger.warn('adbConnect: skipped (' + e.message + ')')
         }
