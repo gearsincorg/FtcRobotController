@@ -78,7 +78,7 @@ public class ShooterSubsystem extends SubsystemBase {
     //  flywheel, hood, transfer), the shot table (SHOT_TABLE_V1 / _V2), the saved
     //  hood points and Shooter Calibration's data file.
     public enum FlywheelVersion { V1, V2 }
-    public static final FlywheelVersion FLYWHEEL_VERSION = FlywheelVersion.V1;
+    public static final FlywheelVersion FLYWHEEL_VERSION = FlywheelVersion.V2;
 
     // ---- TURRET_MOTOR_OFF -------------------------------------- Match: false
     //  true  : the turret motor never gets any power, not even to hold its
@@ -446,40 +446,43 @@ public class ShooterSubsystem extends SubsystemBase {
     };
     // END GENERATED SHOT_TABLE
 
-    // V2's table.  Until V2 is calibrated it is a copy of V1's (2026-12-30): same wheel speed, hood and flight
-    // time.  Only a starting point: the new feed and hood may launch the ball differently.
+    // V2's table: PREDICTED 2026-12-30, not yet shot.  It comes from the flight equation fitted to the filmed V1 and
+    // V2 volleys (BiobuzzLogs/shot_video/2026-12-30-flight-model), for V2 with the added grip at the ball exit: ball
+    // speed 0.408 x wheel speed, launch angle 7 deg flatter than the hood.  All the video is from 70 in.
+    // It needs a WORKING HOOD.  With the hood fixed at 65 deg the speeds are only right from about 84 in out; closer
+    // than that use 14.4 m/s at 60 in, 14.6 at 70 in (15.0 scored 4 of 4) and 14.9 at 78 in.
     // `python tools/shotcal.py --flywheel v2` replaces it.
     // BEGIN GENERATED V2 SHOT_TABLE
     private static final double[][] SHOT_TABLE_V2 = {
-        {   12.0, 10.571,  90.0, 0.739 },
-        {   15.0, 10.571,  90.0, 0.713 },
-        {   18.0, 10.571,  89.4, 0.690 },
-        {   21.0, 10.571,  87.2, 0.669 },
-        {   24.0, 10.571,  85.2, 0.650 },
-        {   27.0, 10.676,  83.3, 0.633 },
-        {   30.0, 10.781,  81.5, 0.619 },
-        {   33.0, 10.883,  79.9, 0.607 },
-        {   36.0, 10.988,  78.3, 0.597 },
-        {   39.0, 11.092,  76.8, 0.589 },
-        {   42.0, 11.197,  75.5, 0.583 },
-        {   45.0, 11.302,  74.2, 0.580 },
-        {   48.0, 11.407,  73.0, 0.579 },
-        {   51.0, 11.509,  71.9, 0.580 },
-        {   54.0, 11.613,  70.9, 0.583 },
-        {   57.0, 11.718,  70.0, 0.589 },
-        {   60.0, 11.823,  69.1, 0.597 },
-        {   63.0, 11.928,  68.4, 0.607 },
-        {   66.0, 12.030,  67.7, 0.619 },
-        {   69.0, 12.134,  67.1, 0.633 },
-        {   72.0, 12.239,  66.5, 0.650 },
-        {   75.0, 12.344,  66.1, 0.669 },
-        {   78.0, 12.449,  65.6, 0.690 },
-        {   81.0, 12.553,  65.3, 0.713 },
-        {   84.0, 12.655,  65.0, 0.739 },
-        {   87.0, 12.760,  65.0, 0.767 },
-        {   90.0, 12.865,  65.0, 0.797 },
-        {   93.0, 12.970,  65.0, 0.829 },
-        {   96.0, 13.074,  65.0, 0.863 },
+        {   12.0, 12.047,  90.0, 0.622 },   // predicted, held at the 24 in speed and flight time
+        {   15.0, 12.047,  90.0, 0.622 },   // predicted, held at the 24 in speed and flight time
+        {   18.0, 12.047,  90.0, 0.622 },   // predicted, held at the 24 in speed and flight time
+        {   21.0, 12.047,  88.6, 0.622 },   // predicted, held at the 24 in speed and flight time
+        {   24.0, 12.047,  87.2, 0.622 },   // predicted
+        {   27.0, 12.157,  85.8, 0.623 },   // predicted
+        {   30.0, 12.267,  84.4, 0.623 },   // predicted
+        {   33.0, 12.390,  83.0, 0.622 },   // predicted
+        {   36.0, 12.512,  81.6, 0.620 },   // predicted
+        {   39.0, 12.635,  80.2, 0.619 },   // predicted
+        {   42.0, 12.782,  78.9, 0.619 },   // predicted
+        {   45.0, 12.917,  77.6, 0.619 },   // predicted
+        {   48.0, 13.064,  76.3, 0.619 },   // predicted
+        {   51.0, 13.223,  75.1, 0.620 },   // predicted
+        {   54.0, 13.382,  73.9, 0.620 },   // predicted
+        {   57.0, 13.554,  72.7, 0.620 },   // predicted
+        {   60.0, 13.725,  71.6, 0.622 },   // predicted
+        {   63.0, 13.909,  70.6, 0.624 },   // predicted
+        {   66.0, 14.093,  69.6, 0.627 },   // predicted
+        {   69.0, 14.277,  68.7, 0.630 },   // predicted
+        {   72.0, 14.461,  67.9, 0.636 },   // predicted
+        {   75.0, 14.645,  67.2, 0.642 },   // predicted
+        {   78.0, 14.828,  66.5, 0.648 },   // predicted
+        {   81.0, 15.025,  65.9, 0.655 },   // predicted
+        {   84.0, 15.196,  65.5, 0.666 },   // predicted
+        {   87.0, 15.380,  65.1, 0.676 },   // predicted
+        {   90.0, 15.551,  65.0, 0.692 },   // predicted
+        {   93.0, 15.735,  65.0, 0.708 },   // predicted
+        {   96.0, 15.907,  65.0, 0.725 },   // predicted
     };
     // END GENERATED V2 SHOT_TABLE
 
